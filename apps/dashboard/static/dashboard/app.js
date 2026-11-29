@@ -365,6 +365,8 @@
           kpi(stats.ai_auto_sent_today, "AI tự trả lời hôm nay", "#/analytics"),
           kpi(stats.pending_owner_sends, "Chờ chủ gửi", "#/owner-sends", stats.pending_owner_sends > 0),
           kpi(stats.conversations_taken_over, "Đang tiếp quản", "#/conversations"),
+          kpi(stats.hot_leads_open || 0, "Lead nóng đang mở", "#/analytics", (stats.hot_leads_open || 0) > 0),
+          kpi(stats.conversations_assigned || 0, "Hội thoại có nhân viên", "#/conversations"),
           kpi(stats.contacts_with_consent + "/" + stats.contacts, "Liên hệ có đồng ý", "#/contacts"),
           kpi(stats.channels_active + "/" + stats.channels, "Kênh hoạt động", "#/channels")),
         control,
@@ -397,6 +399,32 @@
     });
     const legend = h("div", { class: "legend" }, series.map(([, color, name]) => h("span", {}, h("i", { style: null, "data-color": color }), name)));
     // CSP forbids inline styles from attributes in strict mode; set colors via JS instead.
+    legend.querySelectorAll("i").forEach((el) => { el.style.background = el.dataset.color; });
+    return h("div", {}, svg, legend);
+  }
+
+  function lineChart(days, series) {
+    const W = 320, H = 110, pad = 28, n = days.length;
+    const max = Math.max(1, ...series.flatMap((sr) => sr.values));
+    const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Biểu đồ xu hướng" });
+    for (let i = 0; i <= 2; i++) {
+      const y = 8 + ((H - 25) * i) / 2;
+      svg.append(s("line", { x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border)" }));
+      svg.append(s("text", { x: 0, y: y + 3 }, String(Math.round(max * (1 - i / 2)))));
+    }
+    const xOf = (i) => pad + (i + 0.5) * (W - pad) / n;
+    const yOf = (v) => 8 + (H - 25) * (1 - v / max);
+    series.forEach(({ values, color }) => {
+      const pts = values.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+      svg.append(s("polyline", { points: pts, fill: "none", "stroke-width": "2", "stroke-linejoin": "round" }));
+      svg.lastElementChild.style.stroke = color;
+    });
+    const step = Math.max(1, Math.floor(n / 7));
+    days.forEach((day, i) => {
+      if (i % step === 0 || i === n - 1)
+        svg.append(s("text", { x: xOf(i).toFixed(1), y: H - 6, "text-anchor": "middle" }, day.slice(8, 10) + "/" + day.slice(5, 7)));
+    });
+    const legend = h("div", { class: "legend" }, series.map(({ color, name }) => h("span", {}, h("i", { "data-color": color }), name)));
     legend.querySelectorAll("i").forEach((el) => { el.style.background = el.dataset.color; });
     return h("div", {}, svg, legend);
   }
@@ -662,17 +690,44 @@
       const totalIn = sum(data.messages.inbound), aiSent = sum(data.messages.ai_sent), approvedSent = sum(data.messages.approved_sent);
       const outcomes = Object.entries(data.ai_outcomes).filter(([, v]) => v > 0);
       const approvals = Object.entries(data.approvals).filter(([, v]) => v > 0);
-      return h("div", { class: "stack" }, tabs,
+      const hotTotal = data.hot_leads_total || 0;
+      const convCreated = (data.conversations || {}).created || [];
+      const hotLeadsSeries = (data.hot_leads || {}).hot_leads || [];
+      const exportBtn = h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
+      const staffRows = (data.staff_stats || []).length
+        ? h("table", { class: "data-table" },
+            h("thead", {}, h("tr", {}, h("th", { text: "Nhân viên" }), h("th", { text: "Phụ trách" }), h("th", { text: "Đang xử lý" }), h("th", { text: "Đã lưu trữ" }), h("th", { text: "Lead nóng" }))),
+            h("tbody", {}, ...(data.staff_stats || []).map((r) => h("tr", {},
+              h("td", { text: r.username }), h("td", { text: fmtNum(r.total) }),
+              h("td", { text: fmtNum(r.active) }), h("td", { text: fmtNum(r.archived) }), h("td", { text: fmtNum(r.hot) })))))
+        : empty("Chưa có phân công.");
+      const channelRows = (data.channel_stats || []).length
+        ? h("table", { class: "data-table" },
+            h("thead", {}, h("tr", {}, h("th", { text: "Kênh" }), h("th", { text: "Tin nhắn" }), h("th", { text: "Đến" }), h("th", { text: "AI gửi" }))),
+            h("tbody", {}, ...(data.channel_stats || []).map((r) => h("tr", {},
+              h("td", {}, h("span", { text: r.channel_name || "—" }), h("span", { class: "muted small", text: " (" + (r.channel_type || "") + ")" })),
+              h("td", { text: fmtNum(r.messages) }), h("td", { text: fmtNum(r.inbound) }), h("td", { text: fmtNum(r.ai_sent) })))))
+        : empty("Chưa có dữ liệu kênh.");
+      return h("div", { class: "stack" }, h("div", { class: "row spread" }, tabs, exportBtn),
         h("div", { class: "kpis" },
           h("div", { class: "card kpi" }, h("div", { class: "value", text: fmtNum(totalIn) }), h("div", { class: "label", text: "Tin đến" })),
           h("div", { class: "card kpi" }, h("div", { class: "value", text: fmtNum(aiSent) }), h("div", { class: "label", text: "AI tự gửi" })),
           h("div", { class: "card kpi" }, h("div", { class: "value", text: fmtNum(approvedSent) }), h("div", { class: "label", text: "Gửi sau khi duyệt" })),
+          h("div", { class: "card kpi" + (hotTotal > 0 ? " alert" : "") }, h("div", { class: "value", text: fmtNum(hotTotal) }), h("div", { class: "label", text: "Lead nóng" })),
           h("div", { class: "card kpi" }, h("div", { class: "value", text: data.approval_median_minutes === null ? "—" : data.approval_median_minutes + "′" }), h("div", { class: "label", text: "Thời gian duyệt (trung vị)" }))),
-        h("div", { class: "card" }, h("h2", { text: "Tin nhắn theo ngày" }), messageChart(data)),
+        h("div", { class: "grid-2" },
+          h("div", { class: "card" }, h("h2", { text: "Tin nhắn theo ngày" }), messageChart(data)),
+          h("div", { class: "card" }, h("h2", { text: "Xu hướng hội thoại & lead nóng" }),
+            lineChart(data.days, [
+              { name: "Hội thoại mới", color: "var(--primary)", values: convCreated },
+              { name: "Lead nóng", color: "var(--alert, #e55)", values: hotLeadsSeries },
+            ]))),
         h("div", { class: "grid-2" },
           h("div", { class: "card" }, h("h2", { text: "AI đã xử lý thế nào" }), outcomes.length ? bars(outcomes, (k) => label("outcome", k)) : empty("Chưa có dữ liệu."),
             h("p", { class: "muted small", text: "Độ tin cậy trung bình: " + (data.ai_avg_confidence === null ? "—" : Math.round(data.ai_avg_confidence * 100) + "%") })),
           h("div", { class: "card" }, h("h2", { text: "Hàng đợi duyệt" }), approvals.length ? bars(approvals, (k) => label("approval_status", k)) : empty("Chưa có dữ liệu."))),
+        h("div", { class: "card" }, h("div", { class: "row spread" }, h("h2", { text: "Hiệu suất nhân viên" })), staffRows),
+        h("div", { class: "card" }, h("h2", { text: "Chi tiết theo kênh" }), channelRows),
         h("div", { class: "grid-2" },
           h("div", { class: "card" }, h("h2", { text: "Theo loại kênh" }), Object.keys(data.messages_by_channel_type).length ? bars(Object.entries(data.messages_by_channel_type), (k) => label("channel_type", k)) : empty("Chưa có dữ liệu.")),
           h("div", { class: "card" }, h("h2", { text: "Sử dụng Claude API" }), h("dl", { class: "kv" },

@@ -28,6 +28,7 @@ from apps.contacts.views import ContactGroupViewSet, ContactViewSet
 from apps.conversations.views import ConversationViewSet, PendingOwnerSendViewSet
 from apps.dashboard.views import (
     ActivityView,
+    AnalyticsExportView,
     AnalyticsView,
     NotificationTicketView,
     StatsView,
@@ -89,6 +90,7 @@ urlpatterns = [
     path("api/ai/preview/", PreviewView.as_view(), name="ai-preview"),
     path("api/dashboard/stats/", StatsView.as_view(), name="dashboard-stats"),
     path("api/dashboard/analytics/", AnalyticsView.as_view(), name="dashboard-analytics"),
+    path("api/dashboard/analytics/export/", AnalyticsExportView.as_view(), name="dashboard-analytics-export"),
     path("api/dashboard/activity/", ActivityView.as_view(), name="dashboard-activity"),
     path("api/notifications/ticket/", NotificationTicketView.as_view(), name="notification-ticket"),
     # Mobile-first admin UI (Phase 4): one static page, client-side routes under /app/.
