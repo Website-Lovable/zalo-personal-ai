@@ -30,7 +30,7 @@ from common.exceptions import FeatureDisabledError
 
 from . import safety
 from .llm import LLMError, get_llm_provider, record_usage
-from .models import AIReplyLog, OwnerProfile
+from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import REPLY_SCHEMA, build_prompt
 
 logger = logging.getLogger(__name__)
@@ -172,10 +172,14 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         return Draft(model=result.model)
     text, confidence, needs_human, intents = _parse_reply(result.text)
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
+    natural = (
+        AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
+    )
     out = safety.check_output(
         text,
         max_chars=settings.AI_MAX_REPLY_CHARS,
         extra_topics=list(profile.topics_to_avoid or []) if profile else [],
+        price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
     )
     checker.check_after_llm(
         decision, flags=out.flags, confidence=confidence, needs_human=needs_human

@@ -23,8 +23,8 @@
     outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
-    handoff_style: { natural: "Tự nhiên: tự trả lời chuyện trò thường ngày, chỉ chờ duyệt khi thật cần", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
-    handoff: { asks_for_person: "Khách muốn gặp người", upset: "Khách không vui", urgent: "Việc gấp", money_or_legal: "Tiền / pháp lý", commitment: "Cần chủ quyết định", sensitive: "Chuyện nhạy cảm", unsure: "AI chưa chắc" },
+    handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
+    handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
     reason: (r) => {
       const map = {
         handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
@@ -35,6 +35,8 @@
       if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + r.split(":").pop();
       if (r.startsWith("rule:")) return "Quy tắc #" + r.split(":")[1];
       if (r.startsWith("handoff:")) return "Lý do: " + label("handoff", r.slice(8));
+      if (r.startsWith("price_range:")) return "Hỏi giá (trả lời theo khung giá)";
+      if (r === "output:money_amount") return "Có số tiền ngoài khung giá";
       if (r.startsWith("rate_limited")) return "Vượt giới hạn tốc độ";
       if (r.startsWith("non_text")) return "Tin không phải văn bản";
       return r;

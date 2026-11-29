@@ -64,6 +64,20 @@ def test_check_output_flags():
     assert {"sensitive:gia", "money_amount", "link"} <= set(risky.flags)
     assert "promise" in safety.check_output("Em cam kết giao trong 2 ngày", max_chars=100).flags
     assert "ai_meta" in safety.check_output("Là một AI, tôi không thể", max_chars=100).flags
+
+
+def test_check_output_price_range_from_profile():
+    profile = "Gói cơ bản 5 triệu - 8 triệu, gói Pro 15tr"
+    ok = safety.check_output(
+        "Dạ giá dao động 5 triệu - 8 triệu ạ", max_chars=200, price_range_from=profile
+    )
+    assert ok.ok, ok.flags
+    made_up = safety.check_output("Dạ giá 3 triệu ạ", max_chars=200, price_range_from=profile)
+    assert made_up.flags == ["money_amount"]
+    assert (
+        "sensitive:gia_chot"
+        in safety.check_output("Anh giảm giá cho em", max_chars=200, price_range_from=profile).flags
+    )
     assert safety.check_output("  ", max_chars=100).flags == ["empty"]
     long = safety.check_output("chữ " * 100, max_chars=50)
     assert "too_long" in long.flags and len(long.text) <= 51
@@ -179,9 +193,20 @@ def test_group_default_takes_the_strictest(conversation, inbound, tenant_a):
 
 
 def test_sensitive_topic_overrides_auto_rule(conversation, inbound, tenant_a):
+    AIControl.objects.create(tenant=tenant_a, handoff_style="strict")
     PermissionRuleFactory(tenant=tenant_a, priority=100, action="auto_reply")
     decision = checker.check_before_llm(inbound("Báo giá gói Pro giúp em"), conversation)
     assert decision.action == "need_approval" and "sensitive:gia" in decision.reasons
+
+
+def test_natural_style_answers_price_range_but_not_negotiation(conversation, inbound, tenant_a):
+    PermissionRuleFactory(tenant=tenant_a, priority=100, action="auto_reply")
+    decision = checker.check_before_llm(inbound("Dịch vụ bên anh giá bao nhiêu?"), conversation)
+    assert decision.action == "auto_reply" and "price_range:gia" in decision.reasons
+    decision = checker.check_before_llm(inbound("Chiết khấu cho em nhé"), conversation)
+    assert decision.action == "need_approval" and "sensitive:gia_chot" in decision.reasons
+    for text in ("Em chuyển khoản luôn nhé", "Gửi em hợp đồng"):
+        assert checker.check_before_llm(inbound(text), conversation).action == "need_approval"
 
 
 def test_topics_to_avoid_force_approval(conversation, inbound, tenant_a):
@@ -191,6 +216,7 @@ def test_topics_to_avoid_force_approval(conversation, inbound, tenant_a):
 
 
 def test_handoff_and_non_text_escalate(conversation, inbound):
+    AIControl.objects.create(tenant=conversation.tenant, handoff_style="strict")
     assert checker.check_before_llm(inbound("Cho em gặp người thật"), conversation).action == (
         "escalate"
     )

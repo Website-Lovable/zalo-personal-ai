@@ -137,12 +137,20 @@ def check_before_llm(message, conversation, *, now=None) -> Decision:
     if decision.action == NO_REPLY:
         return decision
 
+    natural = _natural_handoff(conversation.tenant)
     if message.message_type != message.MessageType.TEXT or not text.strip():
-        decision.tighten(ESCALATE, f"non_text:{message.message_type}")
+        if natural:
+            # Quy chế v3: acknowledge an image/sticker/voice and ask what it is about.
+            decision.reasons.append(f"non_text:{message.message_type}")
+        else:
+            decision.tighten(ESCALATE, f"non_text:{message.message_type}")
     if safety.asks_for_human(text):
         decision.tighten(ESCALATE, "handoff_requested")
     profile_topics = _topics_to_avoid(conversation.tenant)
     for topic in safety.sensitive_topics(text, profile_topics):
+        if natural and topic in safety.PRICE_RANGE_TOPICS:
+            decision.reasons.append(f"price_range:{topic}")  # answered from the profile range
+            continue
         decision.tighten(APPROVAL, f"sensitive:{topic}")
     return decision
 
@@ -156,6 +164,13 @@ def check_after_llm(decision: Decision, *, flags: list[str], confidence: float, 
     if confidence < settings.AI_MIN_AUTO_CONFIDENCE:
         decision.tighten(APPROVAL, "low_confidence")
     return decision
+
+
+def _natural_handoff(tenant) -> bool:
+    from apps.ai_engine.models import AIControl
+
+    style = AIControl.objects.filter(tenant=tenant).values_list("handoff_style", flat=True)
+    return (style.first() or AIControl.HandoffStyle.NATURAL) == AIControl.HandoffStyle.NATURAL
 
 
 def _topics_to_avoid(tenant) -> list[str]:
