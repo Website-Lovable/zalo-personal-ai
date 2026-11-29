@@ -347,8 +347,9 @@
   async function viewDashboard() {
     current = { live: () => viewDashboard() };
     await page("Tổng quan", async () => {
-      const [stats, data, activity] = await Promise.all([
+      const [stats, data, activity, onboarding] = await Promise.all([
         api("/api/dashboard/stats/"), api("/api/dashboard/analytics/?days=7"), api("/api/dashboard/activity/?limit=15"),
+        api("/api/dashboard/onboarding/"),
       ]);
       state.stats = stats;
       const kpi = (value, text, href, alert) => h(href ? "a" : "div", { class: "card kpi list-item" + (alert ? " alert" : ""), href }, h("div", { class: "value", text: typeof value === "string" ? value : fmtNum(value) }), h("div", { class: "label", text }));
@@ -356,7 +357,18 @@
         ? h("div", { class: "card row spread" }, h("div", { class: "grow" }, h("h2", { text: "Dừng khẩn cấp" }), h("p", { class: "muted small", text: "Tắt ngay mọi tin AI tự gửi trên tất cả kênh." })), h("button", { class: "btn danger", onclick: emergencyStop, text: "Dừng AI" }))
         : null;
       const restricted = stats.channels_restricted ? h("a", { class: "banner warn", href: "#/channels", text: stats.channels_restricted + " kênh đang bị hạn chế. Xem chi tiết →" }) : null;
+      const onboardingWidget = (!onboarding.all_done)
+        ? h("div", { class: "card" },
+            h("h2", { text: "🚀 Bắt đầu nhanh" }),
+            h("p", { class: "muted small", text: "Hoàn thành các bước sau để sử dụng đầy đủ tính năng." }),
+            h("ul", { class: "plain stack" },
+              ...onboarding.steps.map(step =>
+                h("li", { class: "check-item" + (step.done ? " ack" : "") },
+                  h("span", { class: "chip " + (step.done ? "ok" : ""), text: step.done ? "✓" : "○" }),
+                  h("span", { text: step.label })))))
+        : null;
       return h("div", { class: "stack" },
+        onboardingWidget,
         restricted,
         h("div", { class: "kpis" },
           kpi(stats.pending_approvals, "Chờ duyệt", "#/approvals", stats.pending_approvals > 0),

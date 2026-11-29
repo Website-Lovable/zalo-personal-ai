@@ -175,3 +175,44 @@ def app_shell(request, path=""):
     response["X-Content-Type-Options"] = "nosniff"
     response["Referrer-Policy"] = "same-origin"
     return response
+
+
+LANDING_CSP = (
+    "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+)
+
+
+@never_cache
+def landing(request):
+    response = render(request, "dashboard/landing.html", {"asset_version": asset_version()})
+    response["Content-Security-Policy"] = LANDING_CSP
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Referrer-Policy"] = "same-origin"
+    return response
+
+
+class OnboardingView(APIView):
+    """Return onboarding checklist status for the current tenant."""
+
+    permission_classes = [IsTenantMember]
+
+    def get(self, request):
+        from apps.channels.models import Channel
+        from apps.contacts.models import Contact
+        from apps.conversations.models import Conversation
+
+        tenant = get_request_tenant(request)
+        has_channel = Channel.objects.for_tenant(tenant).exists()
+        has_contact = Contact.objects.for_tenant(tenant).exists()
+        has_conversation = Conversation.objects.filter(channel__tenant=tenant).exists()
+        has_staff = tenant.users.filter(role__in=["staff", "team_lead", "admin"]).exists()
+        return Response({
+            "steps": [
+                {"id": "channel",      "label": "Kết nối kênh Zalo",         "done": has_channel},
+                {"id": "contact",      "label": "Nhập danh sách liên hệ",    "done": has_contact},
+                {"id": "conversation", "label": "Nhận hội thoại đầu tiên",   "done": has_conversation},
+                {"id": "staff",        "label": "Mời nhân viên vào hệ thống","done": has_staff},
+            ],
+            "all_done": all([has_channel, has_contact, has_conversation, has_staff]),
+        })

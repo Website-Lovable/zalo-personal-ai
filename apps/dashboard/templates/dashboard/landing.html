@@ -1,0 +1,132 @@
+{% load static %}<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b6bcb">
+  <title>Trợ lý Zalo AI — Tự động hóa chăm sóc khách hàng Zalo</title>
+  <meta name="description" content="Trợ lý AI trả lời Zalo 24/7, phân loại lead, chuyển nhân viên khi cần. Dùng thử miễn phí.">
+  <link rel="icon" href="{% static 'dashboard/icon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v={{ asset_version }}">
+  <style>
+    .landing-hero { text-align: center; padding: 64px 16px 48px; }
+    .landing-hero h1 { font-size: clamp(28px, 5vw, 48px); font-weight: 800; line-height: 1.15; margin-bottom: 16px; }
+    .landing-hero p { font-size: 18px; color: var(--muted); max-width: 560px; margin: 0 auto 32px; }
+    .hero-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .hero-actions .btn { min-width: 160px; font-size: 16px; padding: 14px 24px; }
+    .features { display: grid; gap: 16px; padding: 0 16px 64px; max-width: 960px; margin: 0 auto; }
+    @media (min-width: 640px) { .features { grid-template-columns: repeat(3, 1fr); } }
+    .feature-card { text-align: center; padding: 24px 16px; }
+    .feature-icon { font-size: 32px; margin-bottom: 10px; }
+    .feature-card h3 { font-size: 16px; margin-bottom: 6px; color: var(--text); }
+    .feature-card p { font-size: 14px; color: var(--muted); margin: 0; }
+    .pricing { background: var(--surface-2); padding: 48px 16px; }
+    .pricing h2 { text-align: center; font-size: 24px; margin-bottom: 32px; }
+    .plans { display: grid; gap: 16px; max-width: 960px; margin: 0 auto; }
+    @media (min-width: 640px) { .plans { grid-template-columns: repeat(3, 1fr); } }
+    .plan-card { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: 24px; }
+    .plan-card.featured { border-color: var(--primary); }
+    .plan-card .tier { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+    .plan-card .price { font-size: 32px; font-weight: 800; margin: 8px 0 4px; }
+    .plan-card .price small { font-size: 14px; font-weight: 400; color: var(--muted); }
+    .plan-card ul { list-style: none; padding: 0; margin: 16px 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+    .plan-card ul li::before { content: "✓ "; color: var(--ok); font-weight: 700; }
+    .cta { text-align: center; padding: 64px 16px; }
+    .cta h2 { font-size: 28px; margin-bottom: 12px; }
+    .cta p { color: var(--muted); margin-bottom: 24px; }
+    .landing-nav { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .landing-nav .logo-text { font-size: 18px; font-weight: 800; color: var(--text); text-decoration: none; }
+    .landing-nav .nav-links { display: flex; gap: 8px; align-items: center; }
+    .landing-footer { border-top: 1px solid var(--border); padding: 24px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+
+<nav class="landing-nav">
+  <a href="/landing/" class="logo-text">Trợ lý Zalo AI</a>
+  <div class="nav-links">
+    <a href="#pricing" class="btn ghost small">Bảng giá</a>
+    <a href="/app/" class="btn primary small">Đăng nhập</a>
+  </div>
+</nav>
+
+<section class="landing-hero">
+  <h1>Tự động hóa chăm sóc<br>khách hàng Zalo</h1>
+  <p>Trợ lý AI trả lời 24/7, phân loại lead, giao việc cho nhân viên — không để khách đợi, không bỏ lỡ cơ hội.</p>
+  <div class="hero-actions">
+    <a href="/app/#/register" class="btn primary">Dùng thử miễn phí</a>
+    <a href="#features" class="btn">Xem tính năng</a>
+  </div>
+</section>
+
+<section id="features" class="features">
+  <div class="card feature-card">
+    <div class="feature-icon">🤖</div>
+    <h3>AI trả lời tự động</h3>
+    <p>Phân tích tin nhắn, trả lời theo kịch bản, leo thang khi cần nhân viên thật.</p>
+  </div>
+  <div class="card feature-card">
+    <div class="feature-icon">🔥</div>
+    <h3>Phân loại hot lead</h3>
+    <p>Nhận diện khách có nhu cầu cao, ưu tiên xử lý, không để nguội.</p>
+  </div>
+  <div class="card feature-card">
+    <div class="feature-icon">📊</div>
+    <h3>Analytics thời gian thực</h3>
+    <p>Theo dõi hiệu suất nhân viên, kênh Zalo, và xu hướng hội thoại mỗi ngày.</p>
+  </div>
+</section>
+
+<section id="pricing" class="pricing">
+  <h2>Bảng giá</h2>
+  <div class="plans">
+    <div class="plan-card">
+      <div class="tier">Basic</div>
+      <div class="price">Miễn phí <small>/ tháng</small></div>
+      <ul>
+        <li>2 kênh Zalo</li>
+        <li>5 người dùng</li>
+        <li>500 liên hệ</li>
+        <li>AI trả lời tự động</li>
+      </ul>
+      <a href="/app/#/register" class="btn block">Bắt đầu ngay</a>
+    </div>
+    <div class="plan-card featured">
+      <div class="tier">Pro</div>
+      <div class="price">1.200.000 <small>VNĐ / tháng</small></div>
+      <ul>
+        <li>10 kênh Zalo</li>
+        <li>20 người dùng</li>
+        <li>5.000 liên hệ</li>
+        <li>Analytics nâng cao</li>
+        <li>Xuất báo cáo CSV</li>
+      </ul>
+      <a href="/app/#/register" class="btn primary block">Dùng thử 14 ngày</a>
+    </div>
+    <div class="plan-card">
+      <div class="tier">Enterprise</div>
+      <div class="price">Liên hệ</div>
+      <ul>
+        <li>Không giới hạn kênh</li>
+        <li>200 người dùng</li>
+        <li>50.000 liên hệ</li>
+        <li>Tích hợp CRM riêng</li>
+        <li>Hỗ trợ ưu tiên 24/7</li>
+      </ul>
+      <a href="mailto:sales@example.com" class="btn block">Liên hệ tư vấn</a>
+    </div>
+  </div>
+</section>
+
+<section class="cta">
+  <h2>Sẵn sàng bắt đầu?</h2>
+  <p>Thiết lập trong 5 phút, không cần kỹ thuật.</p>
+  <a href="/app/#/register" class="btn primary">Tạo tài khoản miễn phí</a>
+</section>
+
+<footer class="landing-footer">
+  <p>&copy; {% now "Y" %} Trợ lý Zalo AI. Mọi quyền được bảo lưu.</p>
+</footer>
+
+</body>
+</html>
