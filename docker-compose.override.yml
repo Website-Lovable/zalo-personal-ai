@@ -7,7 +7,7 @@ x-personal-env: &personal-env
   # Real Claude; ANTHROPIC_API_KEY comes from .env (never committed).
   LLM_PROVIDER: anthropic
   # AI silence after the owner replies by hand (minutes; whole numbers only).
-  HUMAN_TAKEOVER_AUTO_MINUTES: "0"
+  HUMAN_TAKEOVER_AUTO_MINUTES: "30"
   # Lowest possible: AI auto-sends regardless of its own confidence score.
   AI_MIN_AUTO_CONFIDENCE: "0"
   # "00:00-00:00" = no restriction (user asked for 24/7, confirmed directly in-thread).
