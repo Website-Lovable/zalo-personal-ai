@@ -22,3 +22,4 @@ ZALO_PERSONAL_SIDECAR_URL = "http://zalo-personal.test"
 ZALO_PERSONAL_SIDECAR_SECRET = "test-sidecar-secret"  # noqa: S105
 ZALO_PERSONAL_EMERGENCY_STOP = False
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+SELF_SIGNUP_ENABLED = True  # existing auth/e2e tests create tenants through /register/

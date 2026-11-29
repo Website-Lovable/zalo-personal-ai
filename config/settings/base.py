@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     # third party
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",  # logout revokes the refresh token
     "django_filters",
     "drf_spectacular",
     "channels",
@@ -129,7 +130,10 @@ REST_FRAMEWORK = {
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["apps.accounts.rbac.IsTenantMember"],
-    "DEFAULT_FILTER_BACKENDS": ["django_filters.rest_framework.DjangoFilterBackend"],
+    "DEFAULT_FILTER_BACKENDS": [
+        "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
+    ],
     "DEFAULT_PAGINATION_CLASS": "common.pagination.DefaultPagination",
     "PAGE_SIZE": 50,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -153,6 +157,10 @@ SIMPLE_JWT = {
     "SIGNING_KEY": env("JWT_SECRET_KEY") or SECRET_KEY,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
+
+# Public self-service signup (/api/auth/register/). Off by default: tenants are created by
+# the operator and users join by invitation. Turn on only for a deliberate open trial.
+SELF_SIGNUP_ENABLED = env_bool("SELF_SIGNUP_ENABLED", False)
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Zalo Personal AI Assistant API",

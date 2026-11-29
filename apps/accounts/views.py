@@ -1,10 +1,12 @@
+from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, viewsets
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, NotFound
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from common.audit import log_action
@@ -27,6 +29,12 @@ class RegisterView(generics.CreateAPIView):
     # Brute force / signup spam protection (Phase 5 security review, finding S1).
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth_register"
+
+    def create(self, request, *args, **kwargs):
+        # Closed by default: tenants are created by the operator, users join by invitation.
+        if not settings.SELF_SIGNUP_ENABLED:
+            raise NotFound()
+        return super().create(request, *args, **kwargs)
 
 
 class LoginView(TokenObtainPairView):
@@ -53,6 +61,34 @@ class LoginView(TokenObtainPairView):
 class RefreshTokenView(TokenRefreshView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth_refresh"
+
+
+class LogoutView(APIView):
+    """Revoke the refresh token so it cannot mint new access tokens after logout.
+
+    The short-lived access token (JWT_ACCESS_MINUTES) simply expires. Idempotent: an
+    unknown, expired or already revoked token still answers 204 so logout never fails.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: list = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth_refresh"
+
+    @extend_schema(request=None, responses={204: None})
+    def post(self, request):
+        raw = request.data.get("refresh") if hasattr(request.data, "get") else None
+        if raw:
+            try:
+                token = RefreshToken(str(raw))
+                token.blacklist()
+            except TokenError:
+                return Response(status=204)
+            user = User.objects.filter(id=token.get("user_id")).only("id", "tenant_id").first()
+            log_action(
+                "auth.logout", tenant=user.tenant if user else None, user=user, request=request
+            )
+        return Response(status=204)
 
 
 class MeView(APIView):

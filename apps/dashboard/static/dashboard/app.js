@@ -104,7 +104,8 @@
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
   };
-  const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false };
+  // dirty: the user typed into a field on the current page; live events must not redraw it.
+  const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false };
 
   class ApiError extends Error {
     constructor(status, data) {
@@ -152,6 +153,10 @@
   const can = (min) => ({ viewer: 1, admin: 2, owner: 3 }[state.me && state.me.role] || 0) >= { viewer: 1, admin: 2, owner: 3 }[min];
 
   function logout() {
+    // Revoke the refresh token on the server (best effort) so a copied token stops working.
+    if (state.refresh) {
+      fetch("/api/auth/logout/", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: state.refresh }) }).catch(() => {});
+    }
     state.access = null; state.refresh = null; state.me = null; store.set("zai.refresh", null);
     if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
     render();
@@ -193,8 +198,29 @@
     const msg = messages[ev.type] && messages[ev.type]();
     if (msg) toast(msg, ev.type === "aiva.outbox_dead" || ev.status === "restricted" ? "error" : "");
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => { loadStats(); if (current && current.live) current.live(ev); }, 400);
+    refreshTimer = setTimeout(() => {
+      loadStats();
+      if (!current || !current.live) return;
+      // Never wipe a draft being edited: offer a reload instead of redrawing the page.
+      if (state.dirty) showUpdateBar(ev); else current.live(ev);
+    }, 400);
   }
+  function showUpdateBar(ev) {
+    const main = document.querySelector("main");
+    if (!main || document.getElementById("update-bar")) return;
+    const reload = h("button", { class: "btn small", text: "Tải lại" });
+    reload.addEventListener("click", () => {
+      if (!confirm("Tải lại trang? Nội dung bạn đang soạn sẽ mất.")) return;
+      state.dirty = false;
+      if (current && current.live) current.live(ev);
+    });
+    main.prepend(h("div", { id: "update-bar", class: "banner info", role: "status" },
+      h("span", { class: "grow", text: "Có cập nhật mới. Nội dung bạn đang soạn vẫn được giữ nguyên." }), reload));
+  }
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t && t.closest && t.closest("main") && t.matches("textarea, input:not([type=search]), select")) state.dirty = true;
+  });
 
   // --- Shell -------------------------------------------------------------------------
   const NAV = [
@@ -271,7 +297,45 @@
       holder.replaceChildren(errorBox(e));
     }
   }
-  function mount(node) { document.getElementById("app").replaceChildren(node); }
+  function mount(node) { state.dirty = false; document.getElementById("app").replaceChildren(node); }
+
+  // "Tải thêm" button that follows the API's `next` page link and appends rows to `box`.
+  function moreButton(box, next, renderRow) {
+    if (!next) return null;
+    const btn = h("button", { class: "btn block", text: "Tải thêm" });
+    let url = next;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const u = new URL(url, location.origin);
+        const data = await api(u.pathname + u.search);
+        box.append(...data.results.map(renderRow));
+        url = data.next;
+        if (!url) btn.remove(); else btn.disabled = false;
+      } catch (e) { toast(e.message, "error"); btn.disabled = false; }
+    });
+    return btn;
+  }
+  // Search box + server-side results + "Tải thêm". Keeps the query across live redraws.
+  async function searchableList(o) {
+    const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder });
+    const results = h("div", { class: "stack" });
+    let seq = 0;
+    const load = async () => {
+      const q = search.value.trim();
+      o.setQuery(search.value);
+      const mine = ++seq;
+      let data;
+      try { data = await api(o.url(q)); } catch (e) { if (mine === seq) results.replaceChildren(errorBox(e)); return; }
+      if (mine !== seq) return; // a newer search already answered
+      const box = h("div", { class: "list" }, data.results.map(o.row));
+      results.replaceChildren(data.results.length ? box : empty(o.emptyText(q)), moreButton(box, data.next, o.row) || "");
+    };
+    search.addEventListener("input", debounce(load, 300));
+    await load();
+    return h("div", { class: "stack" }, search, results);
+  }
+  function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   function select(name, options, value, attrs) {
     return h("select", { name, id: name, ...(attrs || {}) }, Object.entries(options).map(([v, t]) => h("option", { value: v, selected: v === value ? true : null, text: t })));
@@ -363,7 +427,7 @@
         [["pending", "Chờ duyệt"], ["mine", "Của tôi"], ["approved", "Đã duyệt"], ["rejected", "Từ chối"], ["expired", "Hết hạn"]].map(([k, t]) =>
           h("button", { class: "btn small", "aria-pressed": String(approvalTab === k), onclick: () => { approvalTab = k; viewApprovals(); }, text: t })));
       const list = data.results.length ? h("div", { class: "list" }, data.results.map(approvalCard)) : empty(approvalTab === "mine" && !(state.me && state.me.staff_ref) ? "Tài khoản của bạn chưa có mã nhân viên (staff_ref) nên chưa có mục được giao." : "Không có mục nào.");
-      return h("div", { class: "stack" }, tabs, list);
+      return h("div", { class: "stack" }, tabs, list, data.results.length ? moreButton(list, data.next, approvalCard) : null);
     });
   }
 
@@ -403,25 +467,28 @@
   }
 
   // Conversations -----------------------------------------------------------------------
+  let conversationQuery = "";
   async function viewConversations() {
     current = { live: (ev) => { if (ev.type === "message.inbound") viewConversations(); } };
     await page("Hội thoại", async () => {
-      const [convs, contacts] = await Promise.all([api("/api/conversations/?status=active"), api("/api/contacts/")]);
-      const names = Object.fromEntries(contacts.results.map((c) => [c.id, c]));
-      if (!convs.results.length) return empty("Chưa có hội thoại nào.");
-      return h("div", { class: "list" }, convs.results.map((c) => h("a", { class: "card list-item row", href: "#/conversations/" + c.id },
+      const row = (c) => h("a", { class: "card list-item row", href: "#/conversations/" + c.id },
         h("div", { class: "grow" },
-          h("div", { class: "row" }, h("strong", { class: "ellipsis grow", text: c.contact_name || (names[c.contact] || {}).display_name || "#" + c.contact }), originChip(c.data_origin)),
+          h("div", { class: "row" }, h("strong", { class: "ellipsis grow", text: c.contact_name || "#" + c.contact }), originChip(c.data_origin)),
           h("div", { class: "row small muted" },
             h("span", { class: "grow", text: "Tin cuối: " + fmtTime(c.last_message_at) }),
-            c.human_takeover ? chip("Đang tiếp quản", "warn") : !c.ai_enabled ? chip("Tắt AI") : chip("AI bật", "ok"))))));
+            c.human_takeover ? chip("Đang tiếp quản", "warn") : !c.ai_enabled ? chip("Tắt AI") : chip("AI bật", "ok"))));
+      return searchableList({
+        placeholder: "Tìm theo tên khách…", query: () => conversationQuery, setQuery: (q) => { conversationQuery = q; },
+        url: (q) => "/api/conversations/?status=active" + (q ? "&search=" + encodeURIComponent(q) : ""),
+        row, emptyText: (q) => (q ? "Không tìm thấy hội thoại." : "Chưa có hội thoại nào."),
+      });
     });
   }
 
   async function viewConversation(id) {
     current = { live: (ev) => { if (ev.conversation_id === Number(id) || (ev.type || "").startsWith("approval")) viewConversation(id); } };
     await page("Hội thoại", async () => {
-      const [conv, msgs] = await Promise.all([api(`/api/conversations/${id}/`), api(`/api/conversations/${id}/messages/?page_size=100`)]);
+      const [conv, msgs] = await Promise.all([api(`/api/conversations/${id}/`), api(`/api/conversations/${id}/messages/?latest=1&page_size=100`)]);
       const contact = await api(`/api/contacts/${conv.contact}/`);
       const list = h("div", { class: "messages" }, msgs.results.map((m) => h("div", { class: "bubble " + (m.direction === "inbound" ? "in" : "out") },
         m.content,
@@ -483,20 +550,14 @@
   async function viewContacts() {
     current = null;
     await page("Liên hệ", async () => {
-      const data = await api("/api/contacts/?page_size=200");
-      const search = h("input", { type: "search", placeholder: "Tìm theo tên…", value: contactQuery, "aria-label": "Tìm liên hệ" });
-      const listBox = h("div", { class: "list" });
-      const draw = () => {
-        const q = search.value.trim().toLowerCase();
-        contactQuery = search.value;
-        const rows = data.results.filter((c) => !q || c.display_name.toLowerCase().includes(q));
-        listBox.replaceChildren(...(rows.length ? rows.map((c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
-          h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
-          h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")))) : [empty("Không tìm thấy liên hệ.")]));
-      };
-      search.addEventListener("input", draw);
-      draw();
-      return h("div", { class: "stack" }, search, listBox);
+      const row = (c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
+        h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
+        h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")));
+      return searchableList({
+        placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
+        url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
+        row, emptyText: (q) => (q ? "Không tìm thấy liên hệ." : "Chưa có liên hệ."),
+      });
     });
   }
 

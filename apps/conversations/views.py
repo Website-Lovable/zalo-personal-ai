@@ -32,6 +32,8 @@ class ConversationViewSet(TenantScopedViewSet):
         "human_takeover",
         "data_origin",
     ]
+    # ?search= on the contact's name or Zalo id (server side, so it scales past one page).
+    search_fields = ["contact__display_name", "contact__zalo_user_id"]
     audit_prefix = "conversation"
 
     @extend_schema(responses=MessageSerializer(many=True))
@@ -39,7 +41,14 @@ class ConversationViewSet(TenantScopedViewSet):
     def messages(self, request, pk=None):
         conversation = self.get_object()
         qs = Message.objects.for_tenant(self.get_tenant()).filter(conversation=conversation)
+        # ?latest=1: the newest page (still returned oldest-to-newest), so a long conversation
+        # shows its recent messages instead of the first 100 ever sent.
+        latest = request.query_params.get("latest") in ("1", "true")
+        if latest:
+            qs = qs.order_by("-created_at", "-id")
         page = self.paginate_queryset(qs)
+        if latest:
+            page = list(reversed(page))
         return self.get_paginated_response(MessageSerializer(page, many=True).data)
 
     @extend_schema(request=ReplySerializer, responses=MessageSerializer)
