@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, viewsets
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
@@ -320,3 +321,45 @@ class OperatorTenantsView(APIView):
                 "created_at": t.created_at.isoformat(),
             })
         return Response({"count": total, "results": rows})
+
+    @transaction.atomic
+    def post(self, request):
+        """Create a new tenant + owner account. Body: {tenant_name, username, email?, password}."""
+        from django.utils.text import slugify
+        tenant_name = str(request.data.get("tenant_name", "")).strip()
+        username = str(request.data.get("username", "")).strip()
+        email = str(request.data.get("email", "")).strip()
+        password = str(request.data.get("password", ""))
+        tier = str(request.data.get("tier", "basic"))
+
+        errors = {}
+        if not tenant_name:
+            errors["tenant_name"] = ["Bắt buộc."]
+        if not username:
+            errors["username"] = ["Bắt buộc."]
+        if User.objects.filter(username=username).exists():
+            errors["username"] = ["Tên đăng nhập đã tồn tại."]
+        if len(password) < 8:
+            errors["password"] = ["Mật khẩu tối thiểu 8 ký tự."]
+        if tier not in ("basic", "pro", "enterprise"):
+            tier = "basic"
+        if errors:
+            raise ValidationError(errors)
+
+        base = slugify(tenant_name) or "tenant"
+        slug, n = base, 1
+        while Tenant.objects.filter(slug=slug).exists():
+            n += 1
+            slug = f"{base}-{n}"
+
+        tenant = Tenant.objects.create(name=tenant_name, slug=slug, subscription_tier=tier)
+        user = User(username=username, email=email, tenant=tenant, role=User.Role.OWNER)
+        user.set_password(password)
+        user.save()
+        log_action("operator.tenant_created", tenant=tenant, user=request.user, obj=tenant,
+                   changes={"tenant_name": tenant_name, "owner": username, "tier": tier},
+                   request=request)
+        return Response({
+            "id": tenant.id, "name": tenant.name, "slug": tenant.slug,
+            "tier": tenant.subscription_tier, "owner_username": user.username,
+        }, status=201)

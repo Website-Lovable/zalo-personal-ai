@@ -357,6 +357,7 @@
         ? h("div", { class: "card row spread" }, h("div", { class: "grow" }, h("h2", { text: "Dừng khẩn cấp" }), h("p", { class: "muted small", text: "Tắt ngay mọi tin AI tự gửi trên tất cả kênh." })), h("button", { class: "btn danger", onclick: emergencyStop, text: "Dừng AI" }))
         : null;
       const restricted = stats.channels_restricted ? h("a", { class: "banner warn", href: "#/channels", text: stats.channels_restricted + " kênh đang bị hạn chế. Xem chi tiết →" }) : null;
+      const onboardingLinks = { channel: "#/channels", contact: "#/contacts", conversation: "#/conversations", staff: "#/settings/staff" };
       const onboardingWidget = (!onboarding.all_done)
         ? h("div", { class: "card" },
             h("h2", { text: "🚀 Bắt đầu nhanh" }),
@@ -365,7 +366,9 @@
               ...onboarding.steps.map(step =>
                 h("li", { class: "check-item" + (step.done ? " ack" : "") },
                   h("span", { class: "chip " + (step.done ? "ok" : ""), text: step.done ? "✓" : "○" }),
-                  h("span", { text: step.label })))))
+                  step.done
+                    ? h("span", { text: step.label })
+                    : h("a", { href: onboardingLinks[step.id], text: step.label + " →" })))))
         : null;
       return h("div", { class: "stack" },
         onboardingWidget,
@@ -954,14 +957,55 @@
     await page("Operator Console", async () => {
       const data = await api("/api/operator/tenants/");
       const rows = (data.results || []);
+
+      // Create tenant form
+      const inTenant = h("input", { id: "op_tenant_name", type: "text", placeholder: "VD: Công ty ABC" });
+      const inUser = h("input", { id: "op_username", type: "text", placeholder: "VD: abc_owner" });
+      const inEmail = h("input", { id: "op_email", type: "email", placeholder: "owner@example.com (tuỳ chọn)" });
+      const inPass = h("input", { id: "op_password", type: "password", placeholder: "Tối thiểu 8 ký tự" });
+      const selTier = select("op_tier", { basic: "Basic (miễn phí)", pro: "Pro", enterprise: "Enterprise" }, "basic");
+      const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
+      const createForm = h("form", { class: "stack" },
+        field("Tên tổ chức / doanh nghiệp", inTenant),
+        field("Tên đăng nhập chủ tài khoản", inUser),
+        field("Email (tuỳ chọn)", inEmail),
+        field("Mật khẩu tạm thời", inPass),
+        field("Gói dịch vụ", selTier),
+        createBtn);
+      createForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        createBtn.disabled = true;
+        try {
+          const body = {
+            tenant_name: inTenant.value,
+            username: inUser.value,
+            email: inEmail.value,
+            password: inPass.value,
+            tier: selTier.value,
+          };
+          const r = await api("/api/operator/tenants/", { method: "POST", body });
+          toast(`Đã tạo tenant "${r.name}" — tài khoản: ${r.owner_username}`);
+          viewOperator();
+        } catch (e) { toast(e.message, "error"); createBtn.disabled = false; }
+      });
+
       return h("div", { class: "stack" },
-        h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
-        h("table", { class: "data-table" },
-          h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Trạng thái" }))),
-          h("tbody", {}, ...rows.map((t) => h("tr", {},
-            h("td", {}, h("strong", { text: t.name }), h("span", { class: "muted small", text: " /" + t.slug })),
-            h("td", { text: t.tier }), h("td", { text: t.channels }), h("td", { text: t.users }),
-            h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger")))))));
+        h("div", { class: "card" },
+          h("h2", { text: "Tạo tenant mới" }),
+          h("p", { class: "muted small", text: "Khởi tạo tổ chức mới và tài khoản chủ sở hữu (owner) của họ." }),
+          createForm),
+        h("div", { class: "card" },
+          h("h2", { text: "Danh sách tenants" }),
+          h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
+          h("div", { class: "table-wrap" },
+            h("table", { class: "data-table" },
+              h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }))),
+              h("tbody", {}, ...rows.map((t) => h("tr", {},
+                h("td", {}, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
+                h("td", {}, chip(t.tier, t.tier === "pro" ? "info" : t.tier === "enterprise" ? "ok" : "")),
+                h("td", { text: t.channels }), h("td", { text: t.users }),
+                h("td", { class: "muted small", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
+                h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger")))))))));
     });
   }
 
