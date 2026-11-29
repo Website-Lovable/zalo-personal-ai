@@ -1,7 +1,7 @@
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, viewsets
-from rest_framework.exceptions import AuthenticationFailed, NotFound
+from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -10,12 +10,16 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from common.audit import log_action
-from common.tenancy import get_request_tenant
+from common.models import AuditLog
+from common.tenancy import TenantScopedViewSet, get_request_tenant
 
-from .models import User
+from .models import ChannelMember, StaffInvite, User
 from .rbac import IsTenantMember, RolePermission
 from .serializers import (
+    AcceptInviteSerializer,
+    ChannelMemberSerializer,
     RegisterSerializer,
+    StaffInviteSerializer,
     TenantSerializer,
     TenantTokenObtainPairSerializer,
     UserSerializer,
@@ -160,3 +164,106 @@ class UserViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         log_action("user.deleted", obj=instance, tenant=instance.tenant, request=self.request)
         instance.delete()
+
+
+class StaffInviteViewSet(viewsets.ModelViewSet):
+    """Create and list staff invite links (admin+)."""
+
+    serializer_class = StaffInviteSerializer
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+    write_role = "admin"
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    queryset = StaffInvite.objects.all().order_by("-created_at")
+
+    def get_queryset(self):
+        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["tenant"] = get_request_tenant(self.request)
+        return ctx
+
+    def perform_destroy(self, instance):
+        log_action("invite.deleted", obj=instance, tenant=instance.tenant, request=self.request)
+        instance.delete()
+
+
+class AcceptInviteView(APIView):
+    """Public endpoint: validate a token and create the invited user account."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: list = []
+
+    @extend_schema(responses={"token": "string", "email": "string", "role": "string", "tenant_name": "string"})
+    def get(self, request, token):
+        invite = StaffInvite.objects.select_related("tenant").filter(token=token).first()
+        if not invite or not invite.is_valid():
+            raise NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
+        return Response({"email": invite.email, "role": invite.role, "tenant_name": invite.tenant.name})
+
+    @extend_schema(request=AcceptInviteSerializer)
+    def post(self, request, token):
+        invite = StaffInvite.objects.select_related("tenant").filter(token=token).first()
+        if not invite or not invite.is_valid():
+            raise NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
+        serializer = AcceptInviteSerializer(data=request.data, context={"invite": invite, "request": request})
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(serializer.to_representation(user), status=201)
+
+
+class ChannelMemberViewSet(viewsets.ModelViewSet):
+    """Manage which channels a staff member can access (admin+)."""
+
+    serializer_class = ChannelMemberSerializer
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+    write_role = "admin"
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    queryset = ChannelMember.objects.select_related("user", "channel").all()
+    filterset_fields = ["channel", "user"]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(user__tenant=get_request_tenant(self.request))
+
+    def perform_create(self, serializer):
+        tenant = get_request_tenant(self.request)
+        user = serializer.validated_data["user"]
+        if user.tenant_id != tenant.id:
+            raise ValidationError({"user": "Người dùng không thuộc tenant này."})
+        serializer.save()
+        log_action("channel_member.added", tenant=tenant, obj=user, request=self.request,
+                   changes={"channel_id": serializer.instance.channel_id})
+
+
+class AuditLogView(APIView):
+    """Paginated audit log for the current tenant (admin+)."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+
+    def get(self, request):
+        tenant = get_request_tenant(request)
+        qs = AuditLog.objects.for_tenant(tenant).order_by("-timestamp")
+        action_filter = request.query_params.get("action")
+        if action_filter:
+            qs = qs.filter(action__startswith=action_filter)
+        limit = min(int(request.query_params.get("page_size", 50)), 200)
+        offset = int(request.query_params.get("offset", 0))
+        total = qs.count()
+        entries = qs[offset: offset + limit]
+        results = [
+            {
+                "id": e.id,
+                "action": e.action,
+                "model_name": e.model_name,
+                "object_id": e.object_id,
+                "changes": e.changes,
+                "user_id": e.user_id,
+                "username": e.user.username if e.user_id else None,
+                "timestamp": e.timestamp.isoformat(),
+            }
+            for e in entries.select_related("user")
+        ]
+        return Response({"count": total, "results": results, "next": offset + limit if offset + limit < total else None})

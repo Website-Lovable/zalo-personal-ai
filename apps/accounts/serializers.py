@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.contrib.auth import password_validation
 from django.db import transaction
+from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -7,7 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from common.audit import log_action
 
-from .models import Tenant, User
+from .models import ChannelMember, StaffInvite, Tenant, User
 
 
 class TenantSerializer(serializers.ModelSerializer):
@@ -132,6 +135,84 @@ class RegisterSerializer(serializers.Serializer):
         return {
             "user": UserSerializer(user).data,
             "tenant": TenantSerializer(user.tenant).data,
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+        }
+
+
+class ChannelMemberSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="user.username", read_only=True)
+    channel_name = serializers.CharField(source="channel.name", read_only=True)
+
+    class Meta:
+        model = ChannelMember
+        fields = ["id", "channel", "channel_name", "user", "username", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
+class StaffInviteSerializer(serializers.ModelSerializer):
+    invite_url = serializers.SerializerMethodField()
+    is_valid = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StaffInvite
+        fields = ["id", "email", "role", "token", "expires_at", "used_at", "invite_url", "is_valid", "created_at"]
+        read_only_fields = ["id", "token", "expires_at", "used_at", "invite_url", "is_valid", "created_at"]
+
+    def get_invite_url(self, obj):
+        request = self.context.get("request")
+        path = f"/app/#/invite/{obj.token}"
+        if request:
+            return request.build_absolute_uri(path)
+        return path
+
+    def get_is_valid(self, obj):
+        return obj.is_valid()
+
+    def create(self, validated_data):
+        validated_data["tenant"] = self.context["tenant"]
+        validated_data["invited_by"] = self.context["request"].user
+        validated_data["expires_at"] = timezone.now() + timedelta(days=7)
+        return super().create(validated_data)
+
+
+class AcceptInviteSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    password = serializers.CharField(write_only=True, min_length=8)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("Tên đăng nhập đã tồn tại.")
+        return value
+
+    def validate_password(self, value):
+        password_validation.validate_password(value)
+        return value
+
+    @transaction.atomic
+    def create(self, validated_data):
+        invite = self.context["invite"]
+        user = User(
+            username=validated_data["username"],
+            first_name=validated_data.get("first_name", ""),
+            email=invite.email,
+            tenant=invite.tenant,
+            role=invite.role,
+        )
+        user.set_password(validated_data["password"])
+        user.save()
+        invite.used_at = timezone.now()
+        invite.save(update_fields=["used_at"])
+        log_action("user.invite_accepted", tenant=invite.tenant, user=user, obj=user,
+                   changes={"role": user.role, "invited_by": invite.invited_by_id},
+                   request=self.context.get("request"))
+        return user
+
+    def to_representation(self, user):
+        refresh = RefreshToken.for_user(user)
+        return {
+            "user": UserSerializer(user).data,
             "access": str(refresh.access_token),
             "refresh": str(refresh),
         }

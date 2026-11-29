@@ -5,6 +5,8 @@ from . import views
 
 router = DefaultRouter()
 router.register("users", views.UserViewSet, basename="user")
+router.register("invites", views.StaffInviteViewSet, basename="invite")
+router.register("channel-members", views.ChannelMemberViewSet, basename="channel-member")
 
 auth_urlpatterns = [
     path("login/", views.LoginView.as_view(), name="auth-login"),
@@ -12,6 +14,11 @@ auth_urlpatterns = [
     path("refresh-token/", views.RefreshTokenView.as_view(), name="auth-refresh"),
     path("logout/", views.LogoutView.as_view(), name="auth-logout"),
     path("me/", views.MeView.as_view(), name="auth-me"),
+    path("invite/<uuid:token>/", views.AcceptInviteView.as_view(), name="auth-accept-invite"),
 ]
 
-urlpatterns = [path("tenant/", views.TenantView.as_view(), name="tenant"), *router.urls]
+urlpatterns = [
+    path("tenant/", views.TenantView.as_view(), name="tenant"),
+    path("audit-log/", views.AuditLogView.as_view(), name="audit-log"),
+    *router.urls,
+]

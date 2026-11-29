@@ -7,7 +7,7 @@
 
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-ROLE_LEVELS = {"viewer": 1, "admin": 2, "owner": 3}
+ROLE_LEVELS = {"viewer": 1, "staff": 2, "team_lead": 3, "admin": 4, "owner": 5}
 
 
 def role_at_least(role: str, minimum: str) -> bool:

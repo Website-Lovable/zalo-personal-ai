@@ -19,7 +19,7 @@
     approval_source: { inbound_reply: "Trả lời tin đến", aiva_outreach: "Tin chăm sóc từ Sales AI" },
     approval_kind: { draft: "Bản nháp", escalation: "Cần người xử lý" },
     rule_action: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời", escalate: "Chuyển cấp trên" },
-    role: { owner: "Chủ tài khoản", admin: "Quản trị", viewer: "Chỉ xem" },
+    role: { owner: "Chủ tài khoản", admin: "Quản trị", team_lead: "Trưởng nhóm", staff: "Nhân viên", viewer: "Chỉ xem" },
     outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
@@ -150,7 +150,8 @@
     if (!res.ok) throw new ApiError(res.status, data);
     return data;
   }
-  const can = (min) => ({ viewer: 1, admin: 2, owner: 3 }[state.me && state.me.role] || 0) >= { viewer: 1, admin: 2, owner: 3 }[min];
+  const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
+  const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
 
   function logout() {
     // Revoke the refresh token on the server (best effort) so a copied token stops working.
@@ -515,8 +516,9 @@
       });
       return h("div", { class: "stack" },
         h("div", { class: "card stack" },
-          h("div", { class: "row spread" }, h("a", { href: "#/contacts/" + contact.id, class: "grow" }, h("strong", { text: contact.display_name })), originChip(conv.data_origin)),
+          h("div", { class: "row spread" }, h("a", { href: "#/contacts/" + contact.id, class: "grow" }, h("strong", { text: contact.display_name })), conv.is_hot_lead ? chip("🔥 Lead nóng", "danger") : null, originChip(conv.data_origin)),
           h("div", { class: "row" }, chip(label("relationship", contact.relationship_type)), chip(label("reply_permission", contact.reply_permission)), chip(label("consent", contact.consent_status), contact.has_consent ? "ok" : "")),
+          conv.assigned_to ? h("div", { class: "row small muted" }, h("span", { text: "Phụ trách: " }), h("strong", { text: conv.assigned_to_name || conv.assigned_to })) : null,
           conv.human_takeover ? h("div", { class: "banner warn small", text: "Đang có người tiếp quản" + (conv.takeover_until ? " đến " + fmtTime(conv.takeover_until) : "") + ". AI không trả lời." }) : null,
           controls),
         msgs.results.length ? list : empty("Chưa có tin nhắn."),
@@ -697,7 +699,9 @@
       ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt"],
       ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi"],
       ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],
-    ];
+      can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách"] : null,
+      can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng"] : null,
+    ].filter(Boolean);
     mount(shell("Cài đặt", h("div", { class: "list" }, items.map(([href, t, d]) => h("a", { class: "card list-item", href }, h("strong", { text: t }), h("div", { class: "muted small", text: d }))))));
   }
 
@@ -862,6 +866,95 @@
     });
   }
 
+  // --- Nhân viên (Staff management) --------------------------------------------------
+  async function viewSettingsStaff() {
+    current = null;
+    await page("Nhân viên", async () => {
+      const [users, invites] = await Promise.all([api("/api/users/"), api("/api/invites/")]);
+      const staffRoles = ["team_lead", "staff", "viewer"];
+      const userRows = users.results.map((u) => {
+        const roleSelect = can("owner") ? select("role_" + u.id, Object.fromEntries(staffRoles.map((r) => [r, label("role", r)])), u.role) : null;
+        if (roleSelect) roleSelect.addEventListener("change", async () => {
+          try { await api(`/api/users/${u.id}/`, { method: "PATCH", body: { role: roleSelect.value } }); toast("Đã cập nhật vai trò."); } catch (e) { toast(e.message, "error"); roleSelect.value = u.role; }
+        });
+        return h("div", { class: "row small card flat" },
+          h("strong", { class: "grow", text: u.username }),
+          u.email ? h("span", { class: "muted small", text: u.email }) : null,
+          roleSelect || chip(label("role", u.role)),
+          u.is_active ? null : chip("Đã khóa", "danger"));
+      });
+      const inviteRows = invites.results.map((inv) => h("div", { class: "row small" },
+        h("span", { class: "grow", text: inv.email || "(chưa gắn email)" }),
+        chip(label("role", inv.role)),
+        inv.is_valid ? chip("Còn hiệu lực", "ok") : chip("Đã dùng / hết hạn"),
+        h("span", { class: "muted small", text: fmtTime(inv.expires_at) }),
+        can("admin") && inv.is_valid ? h("button", { class: "btn small", onclick: () => { navigator.clipboard.writeText(inv.invite_url || "").then(() => toast("Đã copy link mời.")); }, text: "Copy link" }) : null,
+        can("admin") ? h("button", { class: "btn small ghost", onclick: async () => { if (!confirm("Xóa lời mời này?")) return; try { await api(`/api/invites/${inv.id}/`, { method: "DELETE" }); viewSettingsStaff(); } catch (e) { toast(e.message, "error"); } }, text: "Xóa" }) : null));
+      let createInvite = null;
+      if (can("admin")) {
+        const email = h("input", { id: "inv_email", type: "email", placeholder: "email@domain.com (không bắt buộc)" });
+        const role = select("inv_role", { staff: "Nhân viên", team_lead: "Trưởng nhóm", viewer: "Chỉ xem" }, "staff");
+        const btn = h("button", { class: "btn primary block", text: "Tạo link mời" });
+        btn.addEventListener("click", async () => {
+          try {
+            const inv = await api("/api/invites/", { method: "POST", body: { email: email.value.trim(), role: role.value } });
+            await navigator.clipboard.writeText(inv.invite_url || "").catch(() => {});
+            toast("Đã tạo và copy link mời."); viewSettingsStaff();
+          } catch (e) { toast(e.message, "error"); }
+        });
+        createInvite = h("div", { class: "card" }, h("h2", { text: "Mời nhân viên mới" }), field("Email (tùy chọn)", email), field("Vai trò", role), btn);
+      }
+      return h("div", { class: "stack" },
+        h("div", { class: "card" }, h("h2", { text: "Người dùng hiện tại" }), userRows.length ? h("div", { class: "list" }, userRows) : empty("Chưa có người dùng.")),
+        invites.results.length ? h("div", { class: "card" }, h("h2", { text: "Link mời đã tạo" }), h("div", { class: "stack" }, inviteRows)) : null,
+        createInvite);
+    });
+  }
+
+  async function viewSettingsAudit() {
+    current = null;
+    await page("Nhật ký hệ thống", async () => {
+      const data = await api("/api/audit-log/?page_size=50");
+      const rows = data.results.map((e) => h("tr", {},
+        h("td", { class: "small muted", text: fmtTime(e.timestamp) }),
+        h("td", {}, h("code", { class: "small", text: e.action })),
+        h("td", { class: "small", text: e.username || "—" }),
+        h("td", { class: "small muted", text: e.model_name + (e.object_id ? " #" + e.object_id : "") })));
+      const table = h("div", { class: "table-wrap" }, h("table", { class: "simple" },
+        h("thead", {}, h("tr", {}, ["Thời gian", "Hành động", "Người dùng", "Đối tượng"].map((t) => h("th", { text: t })))),
+        h("tbody", {}, rows)));
+      return h("div", { class: "stack" },
+        h("div", { class: "card" }, h("h2", { text: "Lịch sử thao tác (50 mới nhất)" }), rows.length ? table : empty("Chưa có nhật ký.")));
+    });
+  }
+
+  async function viewAcceptInvite(token) {
+    current = null;
+    let invite;
+    try { invite = await fetch(`/api/auth/invite/${token}/`).then((r) => r.ok ? r.json() : Promise.reject(r)); }
+    catch (e) { mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Liên kết không hợp lệ" }), h("p", { class: "muted", text: "Link mời đã được dùng hoặc đã hết hạn." })))); return; }
+    const user = h("input", { id: "inv_username", autocomplete: "username", required: true, placeholder: "Tên đăng nhập" });
+    const name = h("input", { id: "inv_name", placeholder: "Tên hiển thị (không bắt buộc)" });
+    const pass = h("input", { id: "inv_password", type: "password", autocomplete: "new-password", required: true, placeholder: "Mật khẩu" });
+    const btn = h("button", { class: "btn primary block", type: "submit", text: "Tạo tài khoản" });
+    const err = h("div", { class: "banner danger small hidden" });
+    const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Tên hiển thị", name), field("Mật khẩu (tối thiểu 8 ký tự)", pass), err, btn);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault(); btn.disabled = true; err.classList.add("hidden");
+      try {
+        const res = await fetch(`/api/auth/invite/${token}/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user.value, first_name: name.value, password: pass.value }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { err.textContent = apiMessage(data) || "Lỗi tạo tài khoản."; err.classList.remove("hidden"); btn.disabled = false; return; }
+        state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
+        await boot();
+      } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
+    });
+    mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+      h("h1", { text: "Tạo tài khoản nhân viên" }),
+      h("p", { class: "muted", text: "Bạn được mời vào " + invite.tenant_name + " với vai trò " + label("role", invite.role) + (invite.email ? " (" + invite.email + ")" : "") + "." }),
+      form)));
+  }
+
   // --- Login ---------------------------------------------------------------------------
   function viewLogin(errorText) {
     current = null;
@@ -905,6 +998,9 @@
     [/^#\/settings\/rules$/, viewSettingsRules],
     [/^#\/settings\/aiva$/, viewSettingsAIVA],
     [/^#\/settings\/account$/, viewSettingsAccount],
+    [/^#\/settings\/staff$/, viewSettingsStaff],
+    [/^#\/settings\/audit$/, viewSettingsAudit],
+    [/^#\/invite\/([0-9a-f-]{36})$/, viewAcceptInvite],
   ];
   function route() {
     if (!state.me) return viewLogin();
