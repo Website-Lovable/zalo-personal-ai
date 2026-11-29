@@ -56,3 +56,48 @@ def test_owner_can_switch_style_via_api(client_a, tenant_a):
     assert AIControl.for_tenant(tenant_a).handoff_style == "strict"
     bad = client_a.patch("/api/ai/control/", {"handoff_style": "loose"}, format="json")
     assert bad.status_code == 400
+
+
+def test_invitation_prompt_is_not_a_commitment(tenant_a):
+    text = build_stable_prompt(tenant_a)
+    assert "This is NOT a commitment and NOT a reason to hand over" in text
+    assert "Never state facts the profile, memory or this conversation do not give" in text
+    assert "Tối nay mình đi xem phim đi anh" in text
+
+
+@pytest.mark.parametrize("relationship", ["family", "friend", "unknown"])
+def test_business_handoff_is_ignored_outside_business_contacts(
+    llm, inbound, conversation, relationship
+):
+    conversation.contact.relationship_type = relationship
+    conversation.contact.save()
+    llm.reply("Để anh xem rồi báo em nhé", needs_human=True, handoff_reason="business_commitment")
+    run = pipeline.process_inbound_message(inbound("Tối nay mình đi xem phim đi anh").pk)
+    assert run.outcome == Outcome.SENT
+    assert "ignored_handoff:business_commitment" in run.reasons
+
+
+@pytest.mark.parametrize("relationship", ["customer", "partner"])
+def test_business_handoff_still_waits_for_customers(llm, inbound, conversation, relationship):
+    conversation.contact.relationship_type = relationship
+    conversation.contact.save()
+    llm.reply("Để anh xem rồi báo em nhé", needs_human=True, handoff_reason="business_commitment")
+    run = pipeline.process_inbound_message(inbound("Bao giờ giao hàng cho em?").pk)
+    assert run.outcome == Outcome.ESCALATED
+
+
+def test_personal_handoff_reasons_are_kept_for_family(llm, inbound, conversation):
+    conversation.contact.relationship_type = "family"
+    conversation.contact.save()
+    llm.reply("Anh xin lỗi em", needs_human=True, handoff_reason="upset")
+    run = pipeline.process_inbound_message(inbound("Anh chẳng quan tâm em gì cả").pk)
+    assert run.outcome == Outcome.ESCALATED
+
+
+def test_strict_style_never_ignores_a_handoff(llm, inbound, conversation):
+    AIControl.objects.create(tenant=conversation.tenant, handoff_style="strict")
+    conversation.contact.relationship_type = "family"
+    conversation.contact.save()
+    llm.reply("Để anh xem", needs_human=True, handoff_reason="business_commitment")
+    run = pipeline.process_inbound_message(inbound("Tối nay đi xem phim nhé").pk)
+    assert run.outcome == Outcome.ESCALATED
