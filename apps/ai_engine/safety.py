@@ -48,14 +48,21 @@ SENSITIVE_TOPICS: dict[str, tuple[str, ...]] = {
         "gia bao nhieu",
         "bao nhieu tien",
         "het bao nhieu",
-        "chiet khau",
-        "giam gia",
-        "khuyen mai",
-        "uu dai",
         "price",
         "pricing",
-        "discount",
         "quote",
+    ),
+    # Negotiating the final price: always the owner's call, whatever the handoff style.
+    "gia_chot": (
+        "chiet khau",
+        "giam gia",
+        "bot gia",
+        "chot gia",
+        "gia chot",
+        "gia cuoi",
+        "khuyen mai",
+        "uu dai",
+        "discount",
     ),
     "hop_dong": ("hop dong", "ky ket", "dieu khoan", "contract", "cam ket"),
     "tien": (
@@ -146,6 +153,21 @@ def sensitive_topics(text: str, extra_topics: list[str] | None = None) -> list[s
     return hits
 
 
+# Topics the "natural" handoff style (Quy chế v3) lets the AI answer itself: asking for a
+# price range. The reply may only state amounts found in the owner's own profile.
+PRICE_RANGE_TOPICS = frozenset({"gia"})
+
+
+def _amount_key(match: str) -> str:
+    return re.sub(r"[\s.,]", "", _fold(match))
+
+
+def unknown_amounts(text: str, known_text: str) -> list[str]:
+    """Money amounts in ``text`` that do not appear in ``known_text`` (the owner profile)."""
+    known = {_amount_key(m.group(0)) for m in _MONEY.finditer(known_text or "")}
+    return [m.group(0) for m in _MONEY.finditer(text or "") if _amount_key(m.group(0)) not in known]
+
+
 def asks_for_human(text: str) -> bool:
     return any(_has(text or "", p) for p in HANDOFF_PHRASES)
 
@@ -160,8 +182,17 @@ class OutputCheck:
         return not self.flags
 
 
-def check_output(text: str, *, max_chars: int, extra_topics: list[str] | None = None):
-    """Clean the model's reply and list the reasons a human must look at it first."""
+def check_output(
+    text: str,
+    *,
+    max_chars: int,
+    extra_topics: list[str] | None = None,
+    price_range_from: str | None = None,
+):
+    """Clean the model's reply and list the reasons a human must look at it first.
+
+    ``price_range_from``: owner profile text. When given (natural handoff style), a reply that
+    talks about price is fine as long as every amount in it comes from that text."""
     cleaned = (text or "").strip().strip('"').strip()
     flags: list[str] = []
     if not cleaned:
@@ -169,9 +200,14 @@ def check_output(text: str, *, max_chars: int, extra_topics: list[str] | None = 
     if len(cleaned) > max_chars:
         cleaned = cleaned[:max_chars].rsplit(" ", 1)[0] + "…"
         flags.append("too_long")
-    flags += [f"sensitive:{code}" for code in sensitive_topics(cleaned, extra_topics)]
-    if _MONEY.search(cleaned):
+    topics = sensitive_topics(cleaned, extra_topics)
+    if price_range_from is not None:
+        topics = [t for t in topics if t not in PRICE_RANGE_TOPICS]
+        if unknown_amounts(cleaned, price_range_from):
+            flags.append("money_amount")
+    elif _MONEY.search(cleaned):
         flags.append("money_amount")
+    flags += [f"sensitive:{code}" for code in topics]
     if any(_has(cleaned, w) for w in _PROMISE_WORDS):
         flags.append("promise")
     if _URL.search(cleaned):

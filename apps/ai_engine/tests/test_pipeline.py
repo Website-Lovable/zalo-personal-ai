@@ -62,17 +62,32 @@ def test_need_approval_goes_to_queue_with_owner_staff_ref(llm, inbound, conversa
     assert MockChannelProvider.sent == []
 
 
-def test_sensitive_question_never_auto_sent(llm, inbound):
+def test_sensitive_question_never_auto_sent(llm, inbound, conversation):
+    AIControl.objects.create(tenant=conversation.tenant, handoff_style="strict")
     run = pipeline.process_inbound_message(inbound("Giá khóa học bao nhiêu anh?").pk)
     assert run.outcome == Outcome.NEED_APPROVAL and "sensitive:gia" in run.reasons
     assert MockChannelProvider.sent == []
 
 
-def test_risky_output_becomes_draft(llm, inbound):
+def test_price_negotiation_never_auto_sent_in_natural_style(llm, inbound):
+    run = pipeline.process_inbound_message(inbound("Anh giảm giá cho em được không?").pk)
+    assert run.outcome == Outcome.NEED_APPROVAL and "sensitive:gia_chot" in run.reasons
+    assert MockChannelProvider.sent == []
+
+
+def test_risky_output_becomes_draft(llm, inbound, conversation):
+    AIControl.objects.create(tenant=conversation.tenant, handoff_style="strict")
     llm.reply("Dạ bên em giá 2 triệu ạ")
     run = pipeline.process_inbound_message(inbound("Khóa này học mấy buổi?").pk)
     assert run.outcome == Outcome.NEED_APPROVAL
     assert {"output:sensitive:gia", "output:money_amount"} <= set(run.reasons)
+
+
+def test_natural_style_holds_an_amount_not_in_the_owner_profile(llm, inbound):
+    llm.reply("Dạ bên em giá 2 triệu ạ")
+    run = pipeline.process_inbound_message(inbound("Khóa này học mấy buổi?").pk)
+    assert run.outcome == Outcome.NEED_APPROVAL
+    assert "output:money_amount" in run.reasons and "output:sensitive:gia" not in run.reasons
 
 
 def test_low_confidence_and_needs_human(llm, inbound):
@@ -162,10 +177,17 @@ def test_send_failure_keeps_draft_for_a_person(llm, inbound, monkeypatch):
 
 
 def test_non_text_message_escalates_with_a_draft(llm, conversation):
+    AIControl.objects.create(tenant=conversation.tenant, handoff_style="strict")
     image = MessageFactory(conversation=conversation, content="", message_type="image")
     run = pipeline.process_inbound_message(image.pk)
     assert run.outcome == Outcome.ESCALATED and "non_text:image" in run.reasons
     assert llm.main.calls[0]["messages"][0].content == "[Ảnh]"
+
+
+def test_non_text_message_is_acknowledged_in_natural_style(llm, conversation):
+    image = MessageFactory(conversation=conversation, content="", message_type="image")
+    run = pipeline.process_inbound_message(image.pk)
+    assert run.outcome == Outcome.SENT and "non_text:image" in run.reasons
 
 
 def test_nothing_to_answer_escalates_without_llm(llm, conversation, monkeypatch):

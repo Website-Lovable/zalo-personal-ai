@@ -65,8 +65,8 @@ def test_auto_reply_sensitive_topics_and_emergency_stop(stack):
     stack.zalo_sends("u-2", "Cuối tuần này em có mở cửa không?", "m-2")
     assert len(stack.sent_to("u-2")) == 1
 
-    # A price question is never auto-sent, whatever the contact permission says.
-    stack.zalo_sends("u-2", "Bộ ấm chén này giá bao nhiêu vậy?", "m-3")
+    # Price negotiation is never auto-sent, whatever the contact permission says.
+    stack.zalo_sends("u-2", "Bộ ấm chén này giảm giá cho em được không?", "m-3")
     assert len(stack.sent_to("u-2")) == 1
     pending = owner.get("/api/approvals/?status=pending").json()["results"]
     assert len(pending) == 1 and any(r.startswith("sensitive") for r in pending[0]["reasons"])

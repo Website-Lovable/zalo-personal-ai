@@ -30,7 +30,7 @@ from common.exceptions import FeatureDisabledError
 
 from . import safety
 from .llm import LLMError, get_llm_provider, record_usage
-from .models import AIReplyLog, OwnerProfile
+from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import REPLY_SCHEMA, build_prompt
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,15 @@ def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
         bool(data.get("needs_human")),
         intents,
     )
+
+
+def _handoff_reason(text: str) -> str:
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return ""
+    reason = str(data.get("handoff_reason") or "") if isinstance(data, dict) else ""
+    return reason[:40] if reason and reason != "none" else ""
 
 
 def _rate_limited(conversation: Conversation, now) -> str | None:
@@ -163,14 +172,22 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         return Draft(model=result.model)
     text, confidence, needs_human, intents = _parse_reply(result.text)
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
+    natural = (
+        AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
+    )
     out = safety.check_output(
         text,
         max_chars=settings.AI_MAX_REPLY_CHARS,
         extra_topics=list(profile.topics_to_avoid or []) if profile else [],
+        price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
     )
     checker.check_after_llm(
         decision, flags=out.flags, confidence=confidence, needs_human=needs_human
     )
+    reason = _handoff_reason(result.text)
+    if needs_human and reason:
+        # Shown to the owner next to the draft: why the AI asked for a person.
+        decision.tighten(checker.ESCALATE, f"handoff:{reason}")
     return Draft(out.text, confidence, result.model, intents)
 
 

@@ -87,6 +87,18 @@ class AIControl(TimestampMixin):
     # owner's assistant. Kept on by default: denying it would deceive the contact.
     disclose_ai_when_asked = models.BooleanField(default=True)
 
+    class HandoffStyle(models.TextChoices):
+        # Everyday and affectionate chat is answered like the owner would; only real handoff
+        # cases (asks for a person, upset, urgent, money/legal, firm commitment) wait for a
+        # person.
+        NATURAL = "natural", "Tự nhiên"
+        # Previous behaviour: the model hands over whenever it thinks the owner should decide.
+        STRICT = "strict", "Thận trọng"
+
+    handoff_style = models.CharField(
+        max_length=10, choices=HandoffStyle.choices, default=HandoffStyle.NATURAL
+    )
+
     objects = TenantQuerySet.as_manager()
 
     def __str__(self):

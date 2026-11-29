@@ -23,6 +23,8 @@
     outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
+    handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
+    handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
     reason: (r) => {
       const map = {
         handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
@@ -32,6 +34,9 @@
       if (map[r]) return map[r];
       if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + r.split(":").pop();
       if (r.startsWith("rule:")) return "Quy tắc #" + r.split(":")[1];
+      if (r.startsWith("handoff:")) return "Lý do: " + label("handoff", r.slice(8));
+      if (r.startsWith("price_range:")) return "Hỏi giá (trả lời theo khung giá)";
+      if (r === "output:money_amount") return "Có số tiền ngoài khung giá";
       if (r.startsWith("rate_limited")) return "Vượt giới hạn tốc độ";
       if (r.startsWith("non_text")) return "Tin không phải văn bản";
       return r;
@@ -653,6 +658,7 @@
         farewell: h("input", { id: "farewell", value: style.typical_farewell || "" }),
         samples: h("textarea", { id: "samples", value: lines(style.sample_messages) }),
         disclose: h("input", { type: "checkbox", id: "disclose", checked: control.disclose_ai_when_asked ? true : null }),
+        handoff: select("handoff_style", L.handoff_style, control.handoff_style || "natural"),
       };
       if (ro) Object.values(f).forEach((el) => { el.disabled = true; });
       const save = h("button", { class: "btn primary block", text: "Lưu" });
@@ -661,7 +667,7 @@
         try {
           await api("/api/ai/profile/", { method: "PATCH", body: { occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), custom_knowledge: f.knowledge.value, topics_to_avoid: toList(f.avoid.value) } });
           await api("/api/ai/style/", { method: "PATCH", body: { formality_level: Number(f.formality.value), emoji_usage: f.emoji.value, typical_greeting: f.greeting.value, typical_farewell: f.farewell.value, sample_messages: toList(f.samples.value) } });
-          await api("/api/ai/control/", { method: "PATCH", body: { disclose_ai_when_asked: f.disclose.checked } });
+          await api("/api/ai/control/", { method: "PATCH", body: { disclose_ai_when_asked: f.disclose.checked, handoff_style: f.handoff.value } });
           toast("Đã lưu cài đặt AI.");
         } catch (e) { toast(e.message, "error"); }
         save.disabled = false;
@@ -673,7 +679,8 @@
         h("div", { class: "card" }, h("h2", { text: "Phong cách giao tiếp" }),
           field("Mức trang trọng (1–10)", f.formality), field("Dùng emoji", f.emoji), field("Câu chào quen dùng", f.greeting),
           field("Câu kết quen dùng", f.farewell), field("Tin mẫu của bạn (mỗi dòng một tin)", f.samples)),
-        h("div", { class: "card" }, h("label", { class: "check", for: "disclose" }, f.disclose, "Khi khách hỏi thật lòng, trợ lý nói mình là trợ lý AI của bạn")),
+        h("div", { class: "card stack" }, field("Khi nào AI chuyển cho bạn duyệt", f.handoff),
+          h("label", { class: "check", for: "disclose" }, f.disclose, "Khi khách hỏi thật lòng, trợ lý nói mình là trợ lý AI của bạn")),
         ro ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : save);
     });
   }
