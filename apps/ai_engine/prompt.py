@@ -66,9 +66,19 @@ class BuiltPrompt:
 
 
 def _owner_name(tenant) -> str:
+    profile = OwnerProfile.objects.filter(tenant=tenant).only("owner_name").first()
+    if profile and profile.owner_name.strip():
+        return profile.owner_name.strip()
     owner = tenant.users.filter(role="owner", is_active=True).order_by("id").first()
     if owner and owner.get_full_name():
         return owner.get_full_name()
+    # The owner's own Zalo name, saved when a personal account was logged in.
+    from apps.channels.models import Channel
+
+    for config in Channel.objects.for_tenant(tenant).values_list("config", flat=True):
+        name = str((config or {}).get("zalo_display_name") or "").strip()
+        if name:
+            return name
     return tenant.name
 
 
@@ -196,7 +206,7 @@ _NATURAL_RULES = [
 ]
 
 
-def _rules_block(profile: OwnerProfile | None, control: AIControl) -> str:
+def _rules_block(profile: OwnerProfile | None, control: AIControl, tenant=None) -> str:
     avoid = (
         ", ".join(map(str, profile.topics_to_avoid)) if profile and profile.topics_to_avoid else ""
     )
@@ -223,7 +233,8 @@ def _rules_block(profile: OwnerProfile | None, control: AIControl) -> str:
     elif control.disclose_ai_when_asked:
         rules.append(
             "If asked whether they are talking to a bot: say the owner is busy and asked "
-            "their assistant to answer first, and the owner will reply in person when free, "
+            f"their assistant ({tenant.name if tenant else 'trợ lý'}) to answer first, and the "
+            "owner will reply in person when free, "
             "without the words AI, bot or automatic. If they insist a second time, do not "
             "deny it: say plainly you are the owner's AI assistant."
         )
@@ -241,7 +252,7 @@ def build_stable_prompt(tenant) -> str:
         "the owner's name and voice. A person reviews any sensitive reply before it is sent.\n\n"
         f"## Owner Profile\n{_profile_block(profile)}\n\n"
         f"## Communication Style\n{_style_block(style)}\n\n"
-        f"## Rules\n{_rules_block(profile, control)}\n\n"
+        f"## Rules\n{_rules_block(profile, control, tenant)}\n\n"
         "## Output\nReturn JSON: reply (the message text only), confidence, needs_human, "
         "handoff_reason, "
         "detected_intents (short English tags such as greeting, question, price, complaint, "

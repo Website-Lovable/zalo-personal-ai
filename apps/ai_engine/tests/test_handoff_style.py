@@ -138,3 +138,26 @@ def test_prompt_mirrors_the_contacts_pronouns_without_history(tenant_a):
     text = build_stable_prompt(tenant_a)
     assert "take pronouns from the contact's own words" in text
     assert "Never mix pairings in one reply" in text
+
+
+def test_owner_name_from_profile_wins_over_tenant_name(tenant_a, client_a):
+    from apps.ai_engine.models import OwnerProfile
+
+    tenant_a.name = "Trợ lý Zalo AI của Son Nguyen"
+    tenant_a.save()
+    assert "You are Sơn's" not in build_stable_prompt(tenant_a)
+    response = client_a.patch("/api/ai/profile/", {"owner_name": "Sơn"}, format="json")
+    assert response.status_code == 200, response.content
+    assert OwnerProfile.objects.get(tenant=tenant_a).owner_name == "Sơn"
+    assert "You are Sơn's personal assistant" in build_stable_prompt(tenant_a)
+
+
+def test_owner_name_falls_back_to_the_zalo_account_name(tenant_a):
+    from tests.factories import ChannelFactory
+
+    tenant_a.name = "Trợ lý Zalo AI của Son Nguyen"
+    tenant_a.save()
+    ChannelFactory(tenant=tenant_a, config={"zalo_display_name": "Nguyễn Thế Sơn"})
+    text = build_stable_prompt(tenant_a)
+    assert "You are Nguyễn Thế Sơn's personal assistant" in text
+    assert "their assistant (Trợ lý Zalo AI của Son Nguyen)" in text
