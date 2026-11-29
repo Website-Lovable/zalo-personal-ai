@@ -59,6 +59,12 @@ def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
     )
 
 
+BUSINESS_HANDOFF_REASONS = frozenset({"final_price", "business_commitment", "accept_work"})
+# Contacts the owner does business with. With everyone else (family, friends, people not yet
+# classified) a "business" handoff from the model is a misread personal plan.
+BUSINESS_RELATIONSHIPS = frozenset({"customer", "partner"})
+
+
 def _handoff_reason(text: str) -> str:
     try:
         data = json.loads(text)
@@ -181,10 +187,22 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         extra_topics=list(profile.topics_to_avoid or []) if profile else [],
         price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
     )
+    reason = _handoff_reason(result.text)
+    if (
+        natural
+        and needs_human
+        and reason in BUSINESS_HANDOFF_REASONS
+        and conversation.contact.relationship_type not in BUSINESS_RELATIONSHIPS
+    ):
+        # Quy chế v3: price, delivery/refund/warranty and taking on work are business
+        # matters. Outside business contacts the model sometimes reads a plan ("tối nay đi xem
+        # phim") as one; answer it instead. Real price/payment/legal words are still caught
+        # by the keyword checks before and after the model.
+        decision.reasons.append(f"ignored_handoff:{reason}")
+        needs_human = False
     checker.check_after_llm(
         decision, flags=out.flags, confidence=confidence, needs_human=needs_human
     )
-    reason = _handoff_reason(result.text)
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")

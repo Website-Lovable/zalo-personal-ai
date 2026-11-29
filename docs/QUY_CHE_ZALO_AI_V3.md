@@ -17,6 +17,12 @@ Nguồn: tài liệu "Quy chế Zalo Assistant.docx" do GĐ gửi ngày 29/11/20
 | Học từ bản nháp chủ sửa | `apps/ai_engine/learning.py` |
 | Gộp nhiều tin liên tiếp | Có độ trễ giống người thật và bỏ bản trả lời đã cũ (`late:superseded`) |
 
+## Sửa 29/11 (lời mời xem phim bị giữ lại)
+- Lời mời, hẹn đi chơi (kể cả có giờ cụ thể như "tối nay") được nêu rõ trong prompt là việc AI tự trả lời: không nhận lời, không từ chối, hỏi ngược. Prompt có thêm ví dụ của mục 10.
+- Lý do `commitment` đổi thành `business_commitment` (giao hàng, hoàn tiền, bảo hành cho khách).
+- Với liên hệ không phải khách hàng hoặc đối tác (gia đình, bạn bè, chưa phân loại), đề nghị chuyển người xử lý vì lý do kinh doanh (`final_price`, `business_commitment`, `accept_work`) bị bỏ qua và ghi `ignored_handoff:*`. Từ khoá về giá, thanh toán và pháp lý vẫn chặn như cũ.
+- AI không được tự nêu nơi ở, lịch hay việc của chủ hoặc người nhắn nếu thông tin đó không có trong hồ sơ, bộ nhớ hoặc hội thoại.
+
 ## Chưa làm (cần GĐ quyết riêng)
 - Follow-up tự động sau 2-4 giờ và 24 giờ (mục 6). Với Zalo cá nhân, việc này trái quy tắc "chỉ trả lời người nhắn trước, không chủ động gửi" (CLAUDE.md #2). Cần thiết kế riêng: chỉ áp dụng cho khách đã nhắn trước, tối đa 2 tin, không áp dụng cho gia đình hay bạn bè, có giới hạn tốc độ.
 - Lead nóng: thông báo đẩy tức thì, trả lời trong 15 giây.
