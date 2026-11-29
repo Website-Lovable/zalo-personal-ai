@@ -964,3 +964,19 @@ def test_sidecar_typing_is_best_effort(sidecar, live):
 
     with use_transport(httpx.MockTransport(down)):
         SidecarAdapter().typing(live, "u1")  # unreachable: swallowed
+
+
+def test_resume_after_auto_stop_reattaches_session_at_once(
+    enabled, client_a, live, django_capture_on_commit_callbacks
+):
+    """Field case 2026-11-29: the channel auto-stopped (1006) before the fix; the owner resumes
+    it from the app and the session must come back without waiting or a QR scan."""
+    control.auto_stop(live, "disconnected", "listener closed (1006)")
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client_a.post(
+            f"/api/personal-channels/{live.pk}/resume/", {"restriction_reviewed": True}, "json"
+        )
+    assert response.status_code == 200, response.json()
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE and live.mode == "auto"
+    assert FakePersonalAdapter.live == {live.pk}
