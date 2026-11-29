@@ -242,6 +242,10 @@ def resume(channel, user, *, restriction_reviewed: bool = False):
         user=user,
         changes={"restriction_reviewed": restriction_reviewed},
     )
+    # Re-attach the session now instead of waiting for the next keep-alive tick.
+    from .tasks import ensure_personal_session
+
+    transaction.on_commit(lambda: ensure_personal_session.delay(channel.pk))
     return channel
 
 

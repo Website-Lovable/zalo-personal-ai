@@ -547,12 +547,37 @@
           try { await api(`/api/channels/${ch.id}/`, { method: "PATCH", body: { mode } }); toast("Đã đổi chế độ."); viewChannels(); }
           catch (e) { toast(e.message, "error"); }
         };
+        const personal = ch.channel_type === "zalo_personal";
+        const stopped = ch.status === "restricted" || ch.status === "paused";
+        // Personal channel stopped by itself (restriction sign) or by the emergency stop: only
+        // the owner may run it again, after checking the Zalo account on the phone.
+        const resumePersonal = async () => {
+          const reviewed = ch.status === "restricted";
+          const question = reviewed
+            ? "Kênh đã tự dừng vì có dấu hiệu bị hạn chế (" + (ch.last_error || "") + ").\n\nAnh/chị đã mở Zalo trên điện thoại và thấy tài khoản vẫn bình thường (không bị khóa, không có cảnh báo)? Bấm OK để chạy lại kênh."
+            : "Chạy lại kênh này?";
+          if (!confirm(question)) return;
+          try {
+            await api(`/api/personal-channels/${ch.id}/resume/`, { method: "POST", body: { restriction_reviewed: reviewed } });
+            toast("Đã chạy lại kênh. Hệ thống sẽ nối lại phiên Zalo trong ít giây.");
+            viewChannels();
+          } catch (e) { toast(e.message, "error"); }
+        };
+        const stopPersonal = async () => {
+          const reason = prompt("Lý do dừng khẩn cấp kênh này (có thể để trống):", "");
+          if (reason === null) return;
+          try { await api(`/api/personal-channels/${ch.id}/emergency-stop/`, { method: "POST", body: { reason } }); toast("Đã dừng kênh."); viewChannels(); }
+          catch (e) { toast(e.message, "error"); }
+        };
         return h("article", { class: "card stack" },
           h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: ch.name }), chip(label("channel_type", ch.channel_type), "info"), originChip(ch.data_origin)),
           h("div", { class: "row small" }, chip(label("channel_status", ch.status), statusKind), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
           ch.last_error ? h("div", { class: "banner danger small", text: ch.last_error }) : null,
           h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
-          can("admin") ? h("div", { class: "row" }, h("button", { class: "btn small", onclick: toggleMode, text: ch.mode === "auto" ? "Chuyển sang: chủ tự gửi" : "Chuyển sang: tự động gửi" })) : null);
+          can("admin") ? h("div", { class: "row" },
+            h("button", { class: "btn small", onclick: toggleMode, text: ch.mode === "auto" ? "Chuyển sang: chủ tự gửi" : "Chuyển sang: tự động gửi" }),
+            personal && stopped && can("owner") ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
+            personal && ch.status === "active" ? h("button", { class: "btn small danger", onclick: stopPersonal, text: "Dừng khẩn cấp kênh" }) : null) : null);
       }));
     });
   }
