@@ -75,6 +75,27 @@ SENSITIVE_TOPICS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Lead nóng (Quy chế Zalo AI v3 #6): khách dùng từ này -> báo chủ ngay, không chờ duyệt xong.
+HOT_LEAD_PHRASES: tuple[str, ...] = (
+    "gap",
+    "can ngay",
+    "muon dat",
+    "dat hang",
+    "chot don",
+    "mua luon",
+    "lam ngay",
+    "trieu khai ngay",
+)
+
+
+def hot_lead_keyword(text: str) -> str | None:
+    """First hot-lead phrase found in ``text``, or ``None``."""
+    for phrase in HOT_LEAD_PHRASES:
+        if _has(text or "", phrase):
+            return phrase
+    return None
+
+
 # Contact asks for a person: always hand over (escalate).
 HANDOFF_PHRASES: tuple[str, ...] = (
     "gap nguoi that",

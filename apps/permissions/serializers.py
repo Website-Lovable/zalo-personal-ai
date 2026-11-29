@@ -41,6 +41,12 @@ class PermissionRuleSerializer(TenantScopedSerializer):
 class ApprovalSerializer(serializers.ModelSerializer):
     message_text = serializers.CharField(source="message.content", read_only=True, default="")
     contact_name = serializers.CharField(source="contact.display_name", read_only=True, default="")
+    is_hot_lead = serializers.BooleanField(
+        source="conversation.is_hot_lead", read_only=True, default=False
+    )
+    hot_lead_keyword = serializers.CharField(
+        source="conversation.hot_lead_keyword", read_only=True, default=""
+    )
 
     class Meta:
         model = ApprovalQueue
@@ -53,6 +59,8 @@ class ApprovalSerializer(serializers.ModelSerializer):
             "conversation",
             "contact",
             "contact_name",
+            "is_hot_lead",
+            "hot_lead_keyword",
             "reasons",
             "proposed_response",
             "ai_confidence",

@@ -36,6 +36,11 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     sent: list[tuple[int, str, str]] = []
     #: scripted outcomes for the next sends: "error" or a RestrictionDetected kind
     _script: list[str] = []
+    #: channel ids with a live session; ``drop_sessions`` simulates a sidecar restart
+    live: set[int] = set()
+    #: scripted outcomes for the next restores: a RestrictionDetected kind
+    _restore_script: list[str] = []
+    restores: int = 0
     account_id: str = "fake-zalo-account-1"
     display_name: str = "Chủ tài khoản (giả lập)"
 
@@ -76,7 +81,16 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         return AdapterSendResult(ok=True, message_id=f"fake-{uuid.uuid4().hex[:12]}")
 
     def logout(self, channel) -> None:
-        return None
+        FakePersonalAdapter.live.discard(channel.pk)
+
+    def ensure_session(self, channel) -> str:
+        if channel.pk in FakePersonalAdapter.live:
+            return "live"
+        FakePersonalAdapter.restores += 1
+        if FakePersonalAdapter._restore_script:
+            raise RestrictionDetected(FakePersonalAdapter._restore_script.pop(0), "fake restore")
+        FakePersonalAdapter.live.add(channel.pk)
+        return "restored"
 
     # --- test helpers ------------------------------------------------------------------
 
@@ -89,7 +103,14 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._script.extend(outcomes)
 
     @classmethod
+    def fail_next_restore(cls, *kinds: str):
+        cls._restore_script.extend(kinds)
+
+    @classmethod
     def reset(cls):
+        cls.live.clear()
+        cls._restore_script.clear()
+        cls.restores = 0
         cls.logins.clear()
         cls.sent.clear()
         cls._script.clear()

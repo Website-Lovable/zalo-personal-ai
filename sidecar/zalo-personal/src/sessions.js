@@ -129,7 +129,17 @@ export class SessionManager {
     return result;
   }
 
+  // Is there a live listener for this channel? Django asks this to notice a sidecar restart.
+  state(key) {
+    const entry = this.sessions.get(key);
+    return entry ? { live: true, account_id: entry.accountId } : { live: false };
+  }
+
   async restore(key, session) {
+    // Idempotent: a live session is kept as is. Logging in again would open a second
+    // connection for the same account, which Zalo answers by closing one (code 3000).
+    const live = this.sessions.get(key);
+    if (live) return { ok: true, account_id: live.accountId, already: true };
     let credentials;
     try {
       credentials = JSON.parse(session);
@@ -207,6 +217,21 @@ export class SessionManager {
           error: String(error?.message ?? "send failed").slice(0, 200),
           ...(restriction ? { restriction } : {}),
         },
+      };
+    }
+  }
+
+  async typing(key, threadId) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      await entry.api.sendTypingEvent(threadId, THREAD_USER);
+      return { status: 200, body: { ok: true } };
+    } catch (error) {
+      // Cosmetic only: never worth stopping the session or surfacing a restriction over this.
+      return {
+        status: 200,
+        body: { ok: false, error: String(error?.message ?? "typing failed").slice(0, 200) },
       };
     }
   }

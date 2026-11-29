@@ -3,6 +3,8 @@
 Event types (all signed with the shared sidecar secret, see ``provider.verify_signature``):
 - ``message``: a 1-1 message (inbound, or the owner's own when ``is_self``) -> inbox.
 - ``restriction``: a restriction sign (``kind``, ``detail``) -> the channel stops itself.
+  ``kind == "disconnected"`` (dropped connection) reconnects instead, see
+  ``control.handle_disconnect``.
 - ``session_updated``: refreshed session cookies -> stored encrypted.
 """
 
@@ -53,6 +55,13 @@ class PersonalSidecarWebhookView(View):
             return JsonResponse({"status": "stopped"})
         if kind == "restriction":
             restriction = payload.get("restriction") or {}
+            if restriction.get("kind") == "disconnected":
+                # A dropped connection (e.g. listener close 1006) is not a restriction sign:
+                # reconnect from the stored session; repeated drops still stop the channel.
+                detail = str(restriction.get("detail") or "")[:500]
+                if control.handle_disconnect(channel, detail):
+                    return JsonResponse({"status": "reconnecting"})
+                return JsonResponse({"status": "stopped"})
             control.auto_stop(
                 channel,
                 str(restriction.get("kind") or "warning")[:50],

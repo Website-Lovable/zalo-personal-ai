@@ -216,6 +216,9 @@ LLM_REPLY_MAX_TOKENS = int(env("LLM_REPLY_MAX_TOKENS", "2048"))
 AI_ENGINE_ENABLED = env_bool("AI_ENGINE_ENABLED", True)
 # Below this self-reported confidence an auto reply becomes a draft for approval.
 AI_MIN_AUTO_CONFIDENCE = float(env("AI_MIN_AUTO_CONFIDENCE", "0.7"))
+# Longest "try again in N seconds" an automatic reply waits out by itself (e.g. the personal
+# channel's minimum gap between sends); a longer wait goes to a person as a draft.
+AI_SEND_RETRY_MAX_DELAY_SECONDS = int(env("AI_SEND_RETRY_MAX_DELAY_SECONDS", "900"))
 # Auto replies allowed per channel per hour / per conversation per 10 minutes.
 AI_MAX_AUTO_REPLIES_PER_CHANNEL_HOUR = int(env("AI_MAX_AUTO_REPLIES_PER_CHANNEL_HOUR", "60"))
 AI_MAX_AUTO_REPLIES_PER_CONVERSATION_10MIN = int(
@@ -251,6 +254,13 @@ ZALO_PERSONAL_MAX_REPLY_DELAY_SECONDS = int(env("ZALO_PERSONAL_MAX_REPLY_DELAY_S
 ZALO_PERSONAL_TYPING_CHARS_PER_SECOND = int(env("ZALO_PERSONAL_TYPING_CHARS_PER_SECOND", "6"))
 ZALO_PERSONAL_REPLY_WINDOW_HOURS = int(env("ZALO_PERSONAL_REPLY_WINDOW_HOURS", "24"))
 ZALO_PERSONAL_MAX_CONSECUTIVE_FAILURES = int(env("ZALO_PERSONAL_MAX_CONSECUTIVE_FAILURES", "3"))
+# Keep-alive: every N seconds re-attach the session of each active personal channel that the
+# sidecar lost (sidecar/Docker restart). 0 turns the check off (old behaviour).
+ZALO_PERSONAL_SESSION_CHECK_SECONDS = int(env("ZALO_PERSONAL_SESSION_CHECK_SECONDS", "60"))
+# A dropped connection (listener close 1006) reconnects by itself up to N times per hour before
+# the channel stops; false = stop at once (old behaviour). Kicked/duplicate logins always stop.
+ZALO_PERSONAL_AUTO_RECONNECT = env_bool("ZALO_PERSONAL_AUTO_RECONNECT", True)
+ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR = int(env("ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR", "6"))
 
 # --- AIVA integration (off | sandbox | live) ---------------------------------------
 AIVA_INTEGRATION_MODE = env("AIVA_INTEGRATION_MODE", "off")
@@ -396,3 +406,8 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": float(ZALO_BOT_POLL_INTERVAL_SECONDS),
     },
 }
+if ZALO_PERSONAL_SESSION_CHECK_SECONDS > 0:
+    CELERY_BEAT_SCHEDULE["zalo-personal-keep-sessions"] = {
+        "task": "apps.channels.providers.personal_unofficial.tasks.ensure_personal_sessions",
+        "schedule": float(ZALO_PERSONAL_SESSION_CHECK_SECONDS),
+    }

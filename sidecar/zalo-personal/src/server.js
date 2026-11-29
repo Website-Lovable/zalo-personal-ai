@@ -10,7 +10,9 @@ const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/login$`), "login"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/login/([0-9a-fA-F-]{36})/status$`), "status"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/restore$`), "restore"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/state$`), "state"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/send$`), "send"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/typing$`), "typing"],
   ["DELETE", new RegExp(`^/v1/sessions/(${KEY})$`), "stop"],
 ];
 
@@ -89,6 +91,8 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
           const status = manager.loginStatus(key, extra);
           return status ? reply(res, 200, status) : reply(res, 404, { error: "unknown_login" });
         }
+        case "state":
+          return reply(res, 200, manager.state(key));
         case "restore":
           return reply(res, 200, await manager.restore(key, String(payload.session ?? "")));
         case "send": {
@@ -96,6 +100,12 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
           const threadId = String(payload.thread_id ?? "");
           if (!text || !threadId) return reply(res, 400, { error: "missing_fields" });
           const result = await manager.send(key, threadId, text);
+          return reply(res, result.status, result.body);
+        }
+        case "typing": {
+          const threadId = String(payload.thread_id ?? "");
+          if (!threadId) return reply(res, 400, { error: "missing_fields" });
+          const result = await manager.typing(key, threadId);
           return reply(res, result.status, result.body);
         }
         case "stop":

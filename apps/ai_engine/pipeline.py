@@ -210,6 +210,24 @@ def process_inbound_message(message_id: int) -> AIReplyLog | None:
         return _finish(run, Outcome.FAILED, reasons=["internal_error"], error=repr(exc)[:500])
 
 
+def _flag_hot_lead(conversation: Conversation, message: Message, now) -> None:
+    """Quy chế Zalo AI v3 #6: tag the conversation so the owner sees it right away."""
+    if conversation.is_hot_lead:
+        return
+    keyword = safety.hot_lead_keyword(message.content or "")
+    if not keyword:
+        return
+    conversation.is_hot_lead = True
+    conversation.hot_lead_keyword = keyword
+    conversation.hot_lead_at = now
+    conversation.save(update_fields=["is_hot_lead", "hot_lead_keyword", "hot_lead_at"])
+    log_action(
+        "lead.hot_detected",
+        obj=conversation,
+        changes={"keyword": keyword, "message_id": message.pk},
+    )
+
+
 def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     conversation = message.conversation
     now = timezone.now()
@@ -220,6 +238,8 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     if newer:
         # A burst of messages: answer once, to the latest one (it sees the whole burst).
         return _finish(run, Outcome.SKIPPED, reasons=["superseded"])
+
+    _flag_hot_lead(conversation, message, now)
 
     decision = checker.check_before_llm(message, conversation, now=now)
     if decision.skip:
@@ -259,10 +279,51 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     return send_auto_reply(run)
 
 
-#: Send-guard refusals worth a later retry (e.g. personal channel rate limit / time window)
-#: carry ``SendFailed.retry_after``. These prefixes mean "stop", never retry.
-_NO_RETRY_PREFIXES = ("guard:", "restricted:")
+#: Send refusals worth a later retry carry ``SendFailed.retry_after``: the personal channel's
+#: pacing guard (``guard:min_gap``, ``guard:too_fast``, ``guard:rate_minute`` ...) and provider
+#: rate limits. A restriction sign always stops (``restricted:``), and so do the guard's hard
+#: stops below, even if a retry delay were attached by mistake.
+_NO_RETRY_PREFIXES = ("restricted:",)
+_HARD_GUARD_REASONS = frozenset(
+    {
+        "feature_disabled",
+        "global_stop",
+        "channel_stop",
+        "channel_not_active",
+        "risk_not_acknowledged",
+        "unknown_contact",
+        "not_allowed",
+        "no_inbound",
+        "reply_window_passed",
+    }
+)
 MAX_SEND_ATTEMPTS = 3
+
+
+def _retryable(error: str, retry_after) -> bool:
+    """A temporary refusal the pipeline should wait out instead of handing it to a person.
+
+    Before this fix every ``guard:`` refusal went straight to the approval queue, so a reply
+    held back for a few seconds by the minimum gap between two sends (or the per-minute cap)
+    never went out by itself.
+    """
+    if not retry_after or error.startswith(_NO_RETRY_PREFIXES):
+        return False
+    if error.startswith("guard:"):
+        reason = error[len("guard:") :].split(":", 1)[0].strip()
+        if reason in _HARD_GUARD_REASONS:
+            return False
+    # A long wait (outside the send window, daily cap) is a person's call, as before.
+    return int(retry_after) <= settings.AI_SEND_RETRY_MAX_DELAY_SECONDS
+
+
+def _superseded(run: AIReplyLog) -> bool:
+    """A newer inbound message arrived while this reply waited; its own run answers both."""
+    return Message.objects.filter(
+        conversation_id=run.conversation_id,
+        direction=Message.Direction.INBOUND,
+        id__gt=run.inbound_message_id,
+    ).exists()
 
 
 def _personal_human_delay(text: str) -> int:
@@ -272,6 +333,18 @@ def _personal_human_delay(text: str) -> int:
     except ImportError:  # Phase 2b not installed
         return 0
     return max(0, int(human_delay_seconds(text)))
+
+
+def _show_typing(conversation: Conversation) -> None:
+    """Best-effort "typing..." indicator so a reply looks human. Never breaks the send."""
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import get_adapter
+    except ImportError:  # Phase 2b not installed
+        return
+    try:
+        get_adapter().typing(conversation.channel, conversation.contact.zalo_user_id)
+    except Exception:  # noqa: BLE001 - cosmetic only
+        logger.debug("typing indicator failed for conversation %s", conversation.pk, exc_info=True)
 
 
 def _schedule_send(run: AIReplyLog, attempt: int, countdown: int):
@@ -298,6 +371,7 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
     if not delayed and conversation.channel.is_personal:
         wait = _personal_human_delay(run.draft)
         if wait:
+            _show_typing(conversation)
             decision.reasons.append("human_delay")
             _finish(run, Outcome.RETRY_SCHEDULED, decision)
             _schedule_send(run, attempt, wait)
@@ -308,6 +382,9 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
     if late:
         decision.reasons.append(f"late:{late}")
         return _finish(run, Outcome.SKIPPED, decision)
+    if delayed and _superseded(run):
+        decision.reasons.append("late:superseded")
+        return _finish(run, Outcome.SKIPPED, decision)
     try:
         sent = dispatch_reply(conversation, run.draft, reply_to=message, is_ai_generated=True)
     except ReplyNotAllowed:
@@ -316,11 +393,7 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
     except (SendFailed, FeatureDisabledError) as exc:
         error = str(exc)[:500]
         retry_after = getattr(exc, "retry_after", None)
-        if (
-            retry_after
-            and attempt + 1 < MAX_SEND_ATTEMPTS
-            and not error.startswith(_NO_RETRY_PREFIXES)
-        ):
+        if attempt + 1 < MAX_SEND_ATTEMPTS and _retryable(error, retry_after):
             from .tasks import retry_auto_reply
 
             decision.reasons.append(f"retry:{attempt + 1}")

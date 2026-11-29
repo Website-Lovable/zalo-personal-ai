@@ -71,3 +71,11 @@ def poll_bot_channels():
         finally:
             cache.delete(lock)
     return total
+
+
+# Personal Zalo keep-alive lives with the isolated provider (CLAUDE.md rule 2); importing it
+# here registers its Celery tasks with the worker.
+try:
+    from .providers.personal_unofficial import tasks as _personal_tasks  # noqa: F401
+except ImportError:  # pragma: no cover - provider package removed
+    pass

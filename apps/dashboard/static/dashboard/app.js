@@ -382,6 +382,7 @@
     return h("article", { class: "card stack" },
       h("div", { class: "row spread" },
         h("strong", { class: "grow ellipsis", text: a.contact_name || "Liên hệ #" + a.contact }),
+        a.is_hot_lead ? chip("🔥 Lead nóng" + (a.hot_lead_keyword ? ": " + a.hot_lead_keyword : ""), "danger") : null,
         a.kind === "escalation" ? chip("Cần người xử lý", "danger") : chip(label("approval_source", a.source), a.source === "aiva_outreach" ? "info" : ""),
         originChip(a.data_origin)),
       a.message_text ? h("div", {}, h("h3", { text: "Khách nhắn" }), h("div", { class: "quote", text: a.message_text })) : null,
