@@ -121,6 +121,16 @@ def test_app_shell_and_static(client):
         assert finders.find(f"dashboard/{name}")
 
 
+def test_app_shell_versions_assets_so_updates_bypass_browser_cache(client):
+    from apps.dashboard.views import asset_version
+
+    version = asset_version()
+    assert len(version) == 12
+    html = client.get("/app/").content.decode()
+    assert f"dashboard/app.js?v={version}" in html
+    assert f"dashboard/app.css?v={version}" in html
+
+
 # --- Real-time notifications -----------------------------------------------------------
 
 

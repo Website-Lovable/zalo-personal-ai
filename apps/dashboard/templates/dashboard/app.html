@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#0b6bcb">
   <title>Trợ lý Zalo AI</title>
   <link rel="icon" href="{% static 'dashboard/icon.svg' %}" type="image/svg+xml">
-  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}">
+  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v={{ asset_version }}">
 </head>
 <body>
   <noscript>Cần bật JavaScript để dùng giao diện quản trị.</noscript>
   <div id="app" aria-live="polite"></div>
   <div id="toasts" class="toasts" role="status"></div>
-  <script src="{% static 'dashboard/app.js' %}" defer></script>
+  <script src="{% static 'dashboard/app.js' %}?v={{ asset_version }}" defer></script>
 </body>
 </html>

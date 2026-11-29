@@ -1,3 +1,7 @@
+import hashlib
+from functools import lru_cache
+
+from django.contrib.staticfiles import finders
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from drf_spectacular.types import OpenApiTypes
@@ -111,9 +115,25 @@ UI_CSP = (
 )
 
 
+UI_ASSETS = ("dashboard/app.js", "dashboard/app.css")
+
+
+@lru_cache(maxsize=1)
+def asset_version():
+    """Short content hash of the UI assets, appended to their URLs so that a browser
+    fetches the new files after every update instead of reusing a cached old copy."""
+    digest = hashlib.sha256()
+    for name in UI_ASSETS:
+        path = finders.find(name)
+        if path:
+            with open(path, "rb") as fh:
+                digest.update(fh.read())
+    return digest.hexdigest()[:12]
+
+
 @never_cache
 def app_shell(request, path=""):
-    response = render(request, "dashboard/app.html")
+    response = render(request, "dashboard/app.html", {"asset_version": asset_version()})
     response["Content-Security-Policy"] = UI_CSP
     response["X-Content-Type-Options"] = "nosniff"
     response["Referrer-Policy"] = "same-origin"
