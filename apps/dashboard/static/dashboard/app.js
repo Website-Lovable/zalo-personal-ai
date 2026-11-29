@@ -649,6 +649,7 @@
       const [profile, style, control] = await Promise.all([api("/api/ai/profile/"), api("/api/ai/style/"), api("/api/ai/control/")]);
       const ro = !can("admin");
       const f = {
+        owner_name: h("input", { id: "owner_name", value: profile.owner_name || "", placeholder: "Ví dụ: Sơn" }),
         occupation: h("input", { id: "occupation", value: profile.occupation || "" }),
         expertise: h("textarea", { id: "expertise", value: lines(profile.expertise_areas) }),
         knowledge: h("textarea", { id: "custom_knowledge", value: profile.custom_knowledge || "" }),
@@ -666,7 +667,7 @@
       save.addEventListener("click", async () => {
         save.disabled = true;
         try {
-          await api("/api/ai/profile/", { method: "PATCH", body: { occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), custom_knowledge: f.knowledge.value, topics_to_avoid: toList(f.avoid.value) } });
+          await api("/api/ai/profile/", { method: "PATCH", body: { owner_name: f.owner_name.value.trim(), occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), custom_knowledge: f.knowledge.value, topics_to_avoid: toList(f.avoid.value) } });
           await api("/api/ai/style/", { method: "PATCH", body: { formality_level: Number(f.formality.value), emoji_usage: f.emoji.value, typical_greeting: f.greeting.value, typical_farewell: f.farewell.value, sample_messages: toList(f.samples.value) } });
           await api("/api/ai/control/", { method: "PATCH", body: { disclose_ai_when_asked: f.disclose.checked, handoff_style: f.handoff.value } });
           toast("Đã lưu cài đặt AI.");
@@ -675,6 +676,7 @@
       });
       return h("div", { class: "stack" },
         h("div", { class: "card" }, h("h2", { text: "Hồ sơ chủ tài khoản" }),
+          field("Tên của bạn (AI dùng khi nhắc tới bạn với người nhắn)", f.owner_name),
           field("Nghề nghiệp / vai trò", f.occupation), field("Lĩnh vực chuyên môn (mỗi dòng một mục)", f.expertise),
           field("Kiến thức riêng AI cần biết", f.knowledge), field("Chủ đề tránh nói (mỗi dòng một mục)", f.avoid)),
         h("div", { class: "card" }, h("h2", { text: "Phong cách giao tiếp" }),

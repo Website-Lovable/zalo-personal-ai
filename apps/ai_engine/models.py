@@ -11,6 +11,9 @@ class OwnerProfile(TimestampMixin, DataOriginMixin):
     tenant = models.OneToOneField(
         "accounts.Tenant", on_delete=models.CASCADE, related_name="owner_profile"
     )
+    # How contacts know the owner (e.g. "Sơn"). The AI uses it when it speaks of the owner;
+    # the tenant name is the account's label and may be something else entirely.
+    owner_name = models.CharField(max_length=100, blank=True)
     occupation = models.CharField(max_length=255, blank=True)
     expertise_areas = models.JSONField(default=list, blank=True)
     education = models.TextField(blank=True)
