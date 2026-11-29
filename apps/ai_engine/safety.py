@@ -30,6 +30,11 @@ def mask_sensitive(text: str) -> str:
     return _LONG_NUMBER.sub("[số đã ẩn]", text)
 
 
+def fold(text: str) -> str:
+    """Public alias: lowercase, no Vietnamese diacritics."""
+    return _fold(text)
+
+
 def _fold(text: str) -> str:
     """Lowercase and strip Vietnamese diacritics so 'Giá', 'gia', 'GIÁ' all match."""
     text = unicodedata.normalize("NFD", text.lower()).replace("đ", "d")

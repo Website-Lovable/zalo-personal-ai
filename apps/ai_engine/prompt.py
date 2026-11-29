@@ -154,7 +154,17 @@ _NATURAL_RULES = [
     "promise like 'anh sẽ báo lại' alone.",
     "Never invent specific facts (exact figures, confirmed appointments). Speaking "
     "generally, asking back and chatting normally is fine.",
-    "Address and tone from the relationship and chat history: own child -> 'bố/ba', warm; "
+    "Pronouns (xưng hô) come first from the chat history: the assistant turns are the "
+    "owner's own messages, so keep exactly the pairing the owner already used with this "
+    "person (if the owner called them 'anh' and himself 'em', do the same). Follow the "
+    "'Pronouns' line of the relationship section when given. Never mix pairings in one "
+    "reply (e.g. 'anh' and 'mình' for the owner).",
+    "With no earlier owner message, take pronouns from the contact's own words: if they "
+    "speak of themselves as 'anh', 'chị', 'chú', 'cô'... ('Chắc tối mai anh ra', 'chị gửi "
+    "em nhé'), they are older: call them the same and use 'em' (or 'cháu') for the owner. "
+    "If they call the owner 'anh'/'chị', use that for the owner and call them 'em'. If it "
+    "is still unclear, use 'mình' for the owner and 'bạn' for them, consistently.",
+    "Without history, address and tone from the relationship: own child -> 'bố/ba', warm; "
     "spouse -> as in their history or 'anh/em', intimate; friends and colleagues -> "
     "'anh/mình', relaxed; customers -> 'anh' (or 'em' to an older customer), professional "
     "but close; unknown people -> 'mình/anh', polite and friendly.",
@@ -239,6 +249,39 @@ def build_stable_prompt(tenant) -> str:
     )
 
 
+# Vietnamese kinship titles people put in front of a saved contact name ("Anh Thanh 805 B3").
+# They say how the owner addresses that person, and so how the owner refers to himself.
+_ELDER_TITLES = {
+    "anh": ("anh", "em"),
+    "chi": ("chị", "em"),
+    "chu": ("chú", "cháu"),
+    "co": ("cô", "cháu"),
+    "bac": ("bác", "cháu"),
+    "ong": ("ông", "cháu"),
+    "ba": ("bà", "cháu"),
+    "cau": ("cậu", "cháu"),
+    "di": ("dì", "cháu"),
+    "thim": ("thím", "cháu"),
+    "mo": ("mợ", "cháu"),
+}
+
+
+def pronoun_hint(display_name: str) -> str:
+    """From a saved name such as "Anh Thanh 805 B3": call them "anh", the owner is "em"."""
+    words = (display_name or "").split()
+    if len(words) < 2:
+        return ""
+    title = _ELDER_TITLES.get(safety.fold(words[0]))
+    if not title:
+        return ""
+    call, me = title
+    return (
+        f"the owner saved this contact as '{display_name}', so the owner calls them "
+        f"'{call}' and refers to himself as '{me}'. Use '{call}'/'{me}' unless the history "
+        "shows another pairing."
+    )
+
+
 def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now=None) -> str:
     contact = conversation.contact
     style = CommunicationStyle.objects.filter(tenant=conversation.tenant).first()
@@ -250,6 +293,9 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
         f"Name: {contact.display_name}",
         f"Relationship: {contact.get_relationship_type_display()} ({contact.relationship_type})",
     ]
+    hint = pronoun_hint(contact.display_name)
+    if hint:
+        lines.append(f"Pronouns: {hint}")
     if contact.relationship_notes:
         lines.append(f"Notes: {safety.mask_sensitive(contact.relationship_notes)}")
     if tone:

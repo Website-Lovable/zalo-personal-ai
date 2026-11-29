@@ -101,3 +101,40 @@ def test_strict_style_never_ignores_a_handoff(llm, inbound, conversation):
     llm.reply("Để anh xem", needs_human=True, handoff_reason="business_commitment")
     run = pipeline.process_inbound_message(inbound("Tối nay đi xem phim nhé").pk)
     assert run.outcome == Outcome.ESCALATED
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Anh Thanh 805 B3", "'anh' and refers to himself as 'em'"),
+        ("Chị Hoa", "'chị' and refers to himself as 'em'"),
+        ("Chú Ba", "'chú' and refers to himself as 'cháu'"),
+        ("Vo Yeu", ""),
+        ("Anh", ""),
+        ("", ""),
+    ],
+)
+def test_pronoun_hint_from_saved_name(name, expected):
+    from apps.ai_engine.prompt import pronoun_hint
+
+    hint = pronoun_hint(name)
+    assert (expected in hint) if expected else hint == ""
+
+
+def test_pronoun_hint_reaches_the_prompt(conversation):
+    from apps.ai_engine.prompt import build_volatile_prompt
+    from apps.memory.services import MemoryContext
+
+    conversation.contact.display_name = "Anh Thanh 805 B3"
+    conversation.contact.save()
+    text = build_volatile_prompt(conversation, MemoryContext(recent=[]))
+    assert "Pronouns: the owner saved this contact as 'Anh Thanh 805 B3'" in text
+    assert "keep exactly the pairing the owner already used" in build_stable_prompt(
+        conversation.tenant
+    )
+
+
+def test_prompt_mirrors_the_contacts_pronouns_without_history(tenant_a):
+    text = build_stable_prompt(tenant_a)
+    assert "take pronouns from the contact's own words" in text
+    assert "Never mix pairings in one reply" in text
