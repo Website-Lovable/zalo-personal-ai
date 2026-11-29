@@ -59,6 +59,15 @@ def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
     )
 
 
+def _handoff_reason(text: str) -> str:
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return ""
+    reason = str(data.get("handoff_reason") or "") if isinstance(data, dict) else ""
+    return reason[:40] if reason and reason != "none" else ""
+
+
 def _rate_limited(conversation: Conversation, now) -> str | None:
     sent = Message.objects.for_tenant(conversation.tenant).filter(
         direction=Message.Direction.OUTBOUND, is_ai_generated=True, was_approved__isnull=True
@@ -171,6 +180,10 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     checker.check_after_llm(
         decision, flags=out.flags, confidence=confidence, needs_human=needs_human
     )
+    reason = _handoff_reason(result.text)
+    if needs_human and reason:
+        # Shown to the owner next to the draft: why the AI asked for a person.
+        decision.tighten(checker.ESCALATE, f"handoff:{reason}")
     return Draft(out.text, confidence, result.model, intents)
 
 
