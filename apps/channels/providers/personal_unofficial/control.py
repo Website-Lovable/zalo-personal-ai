@@ -347,3 +347,92 @@ def handle_session_update(channel, *, account_id: str, session: str):
         channel.session_data = session
         channel.save(update_fields=["session_data", "updated_at"])
         log_action("channel.personal_session_refreshed", obj=channel)
+
+
+# --- Keep-alive / reconnect -----------------------------------------------------------------
+#
+# The sidecar keeps live sessions in memory only. Before this, nothing re-attached a session
+# after the sidecar (or Docker, or the computer) restarted: the channel still showed
+# "active", but no listener was running, so no message arrived and the AI never answered.
+
+
+def keep_session(channel) -> str:
+    """Re-attach the stored session of an active channel if the sidecar lost it.
+
+    Returns ``live`` | ``restored`` | ``unsupported`` | ``skipped`` | ``unreachable`` |
+    ``stopped`` (the stored session no longer works: the channel stopped itself).
+    Never starts a QR login and never resumes a stopped or paused channel.
+    """
+    from apps.channels.models import Channel
+
+    from .adapter import SidecarError
+
+    if not settings.ZALO_PERSONAL_UNOFFICIAL_ENABLED or settings.ZALO_PERSONAL_EMERGENCY_STOP:
+        return "skipped"
+    config = channel.config or {}
+    if (
+        not channel.is_personal
+        or not channel.is_active
+        or channel.status != Channel.Status.ACTIVE
+        or config.get("emergency_stop")
+        or config.get("auto_stopped")
+        or not channel.risk_acknowledged
+        or not channel.session_data
+    ):
+        return "skipped"
+    try:
+        result = get_adapter().ensure_session(channel)
+    except RestrictionDetected as exc:
+        handle_restriction(channel, exc)
+        return "stopped"
+    except SidecarError as exc:
+        logger.warning("Keep-alive for personal channel %s: %s", channel.pk, exc)
+        return "unreachable"
+    if result == "restored":
+        log_action("channel.personal_session_restored", obj=channel)
+        logger.info("Personal Zalo channel %s: session re-attached", channel.pk)
+    return result
+
+
+def handle_disconnect(channel, detail: str = "") -> bool:
+    """The connection to Zalo dropped (not a kick). Reconnect instead of stopping.
+
+    Returns True when a reconnect was scheduled, False when the channel stopped itself
+    (auto-reconnect off, or too many drops within an hour: treated as a restriction sign).
+    """
+    from apps.channels.models import Channel
+
+    limit = settings.ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR
+    if not settings.ZALO_PERSONAL_AUTO_RECONNECT or limit <= 0:
+        auto_stop(channel, "disconnected", detail)
+        return False
+    now = timezone.now()
+    with transaction.atomic():
+        locked = Channel.objects.select_for_update().get(pk=channel.pk)
+        recent = []
+        for stamp in (locked.config or {}).get("reconnects") or []:
+            try:
+                when = datetime.fromisoformat(stamp)
+            except (TypeError, ValueError):
+                continue
+            if (now - when).total_seconds() < 3600:
+                recent.append(stamp)
+        if len(recent) >= limit:
+            flapping = True
+        else:
+            flapping = False
+            recent.append(now.isoformat())
+            _save_config(locked, reconnects=recent)
+            locked.save(update_fields=["config", "updated_at"])
+    if flapping:
+        auto_stop(channel, "disconnected", f"{detail}; {limit} reconnects within an hour")
+        return False
+    log_action(
+        "channel.personal_disconnected",
+        obj=channel,
+        changes={"detail": detail[:200], "reconnects_last_hour": len(recent)},
+    )
+    from .tasks import ensure_personal_session
+
+    transaction.on_commit(lambda: ensure_personal_session.apply_async((channel.pk,), countdown=5))
+    return True

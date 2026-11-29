@@ -50,8 +50,17 @@ npm (khó kiểm chứng nguồn gốc).
 - Chữ ký hai chiều: `X-ZP-Signature = hex(HMAC-SHA256(secret, "<X-ZP-Timestamp>.<body>"))`,
   lệch giờ tối đa `ZALO_PERSONAL_SIGNATURE_TOLERANCE_SECONDS` (300 s).
 - Sidecar chỉ chuyển tin **1-1**; tin nhóm bị bỏ ngay tại sidecar, không rời khỏi sidecar.
-- Sidecar khởi động lại thì mất phiên trong RAM; lần gửi kế tiếp Django tự khôi phục từ bản
-  mã hóa. Khôi phục thất bại được coi là dấu hiệu hạn chế → kênh tự dừng.
+- Sidecar khởi động lại thì mất phiên trong RAM. **Giữ phiên (từ 29/11/2026):** tác vụ beat
+  `zalo-personal-keep-sessions` mỗi `ZALO_PERSONAL_SESSION_CHECK_SECONDS` (60 s) hỏi sidecar
+  (`POST /v1/sessions/<key>/state`) và gắn lại phiên từ bản mã hóa cho mọi kênh `active` của
+  mọi tenant. Không đụng kênh đang dừng/tự dừng, không bao giờ tự tạo QR. Khôi phục thất bại
+  được coi là dấu hiệu hạn chế → kênh tự dừng. `restore` ở sidecar giữ nguyên phiên đang sống
+  (không mở kết nối thứ hai). Trước bản sửa, phiên chỉ được khôi phục khi *gửi*, mà muốn gửi
+  thì phải có tin đến, nên sau mỗi lần Docker/máy khởi động lại trợ lý im lặng.
+- Mất kết nối (listener đóng mã 1006) không còn làm kênh tự dừng ngay: kênh tự nối lại, tối đa
+  `ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR` (6) lần/giờ, quá số đó mới tự dừng.
+  `ZALO_PERSONAL_AUTO_RECONNECT=false` trở về hành vi cũ. Bị đá khỏi phiên (3003) hoặc đăng
+  nhập trùng (3000) vẫn tự dừng ngay như trước.
 
 ## 3. Các lớp bảo vệ (đối chiếu Kickoff 3)
 

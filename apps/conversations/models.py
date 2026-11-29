@@ -27,6 +27,10 @@ class Conversation(TenantScopedModel):
     takeover_at = models.DateTimeField(null=True, blank=True)
     # null = until released by hand; otherwise the AI may answer again after this time.
     takeover_until = models.DateTimeField(null=True, blank=True)
+    # Lead nóng (Quy chế Zalo AI v3 #6): từ khoá gấp/cần ngay/muốn đặt trong tin khách gửi.
+    is_hot_lead = models.BooleanField(default=False)
+    hot_lead_keyword = models.CharField(max_length=50, blank=True)
+    hot_lead_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-last_message_at", "-id"]

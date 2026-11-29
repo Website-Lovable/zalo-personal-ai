@@ -159,10 +159,51 @@ test("restore: valid session attaches, bad one is a restriction", async () => {
   const manager = new SessionManager({ createZalo, emit: async () => {} });
   const good = await manager.restore(KEY, JSON.stringify({ cookie: [], imei: "imei-1", userAgent: "UA" }));
   assert.deepEqual(good, { ok: true, account_id: "acc-1" });
+  manager.stop(KEY);
   const bad = await manager.restore(KEY, JSON.stringify({ cookie: [], imei: "x", userAgent: "UA" }));
   assert.equal(bad.ok, false);
   assert.equal(bad.restriction, "session_expired");
   assert.equal((await manager.restore(KEY, "not json")).restriction, "session_expired");
+});
+
+test("restore keeps a live session instead of opening a second connection", async () => {
+  const api = fakeApi();
+  let logins = 0;
+  const createZalo = () => ({
+    async login() {
+      logins += 1;
+      return api;
+    },
+  });
+  const manager = new SessionManager({ createZalo, emit: async () => {} });
+  const session = JSON.stringify({ cookie: [], imei: "imei-1", userAgent: "UA" });
+  assert.deepEqual(manager.state(KEY), { live: false });
+  assert.equal((await manager.restore(KEY, session)).ok, true);
+  const again = await manager.restore(KEY, session);
+  assert.deepEqual(again, { ok: true, account_id: "acc-1", already: true });
+  assert.equal(logins, 1);
+  assert.equal(api.listener.started, true);
+  assert.deepEqual(manager.state(KEY), { live: true, account_id: "acc-1" });
+  api.listener.emit("closed", 1006);
+  assert.deepEqual(manager.state(KEY), { live: false });
+});
+
+test("typing indicator is cosmetic: errors never stop the session", async () => {
+  const api = fakeApi();
+  const typed = [];
+  api.sendTypingEvent = async (threadId, type) => {
+    typed.push([threadId, type]);
+    if (threadId === "boom") throw new Error("Tài khoản bị chặn");
+  };
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  assert.equal((await manager.typing(KEY, "u1")).status, 409);
+  manager.attach(KEY, api, "acc-1");
+  assert.deepEqual(await manager.typing(KEY, "u1"), { status: 200, body: { ok: true } });
+  const failed = await manager.typing(KEY, "boom");
+  assert.equal(failed.body.ok, false);
+  assert.equal(failed.body.restriction, undefined);
+  assert.equal(manager.sessions.size, 1);
+  assert.deepEqual(typed[0], ["u1", 0]);
 });
 
 test("HTTP server rejects unsigned requests and serves signed ones", async () => {
@@ -185,6 +226,28 @@ test("HTTP server rejects unsigned requests and serves signed ones", async () =>
     });
     assert.equal(signed.status, 200);
     assert.equal((await signed.json()).ok, true);
+    const stateBody = Buffer.from("{}");
+    const state = await fetch(`${base}/v1/sessions/${KEY}/state`, {
+      method: "POST",
+      body: stateBody,
+      headers: signedHeaders(SECRET, stateBody),
+    });
+    assert.deepEqual(await state.json(), { live: true, account_id: "acc-1" });
+    api.sendTypingEvent = async () => {};
+    const typingBody = Buffer.from(JSON.stringify({ thread_id: "u1" }));
+    const typing = await fetch(`${base}/v1/sessions/${KEY}/typing`, {
+      method: "POST",
+      body: typingBody,
+      headers: signedHeaders(SECRET, typingBody),
+    });
+    assert.equal((await typing.json()).ok, true);
+    const noThread = Buffer.from("{}");
+    const bad = await fetch(`${base}/v1/sessions/${KEY}/typing`, {
+      method: "POST",
+      body: noThread,
+      headers: signedHeaders(SECRET, noThread),
+    });
+    assert.equal(bad.status, 400);
     const missing = await fetch(`${base}/v1/nope`, { method: "POST" });
     assert.equal(missing.status, 404);
   } finally {

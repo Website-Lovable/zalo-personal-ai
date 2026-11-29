@@ -7,6 +7,7 @@ from datetime import timedelta
 import httpx
 import pytest
 from django.core import mail
+from django.core.cache import cache
 from django.db import connection
 from django.test import override_settings
 from django.utils import timezone
@@ -29,6 +30,10 @@ from apps.channels.providers.personal_unofficial.limits import (
     parse_window,
 )
 from apps.channels.providers.personal_unofficial.provider import sign
+from apps.channels.providers.personal_unofficial.tasks import (
+    ensure_personal_session,
+    ensure_personal_sessions,
+)
 from apps.conversations.models import Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
 from common.exceptions import FeatureDisabledError
@@ -615,6 +620,8 @@ class FakeSidecar:
         self.calls = []
         self.sessions = set()
         self.send_response = {"ok": True, "message_id": "77"}
+        self.has_state = True  # False = sidecar built before the keep-alive route
+        self.live_account = "a1"
 
     def handler(self, request: httpx.Request):
         body = request.content
@@ -643,6 +650,10 @@ class FakeSidecar:
                     "session": "s",
                 },
             )
+        if path.endswith("/state") and self.has_state:
+            if key in self.sessions:
+                return httpx.Response(200, json={"live": True, "account_id": self.live_account})
+            return httpx.Response(200, json={"live": False})
         if path.endswith("/restore"):
             if payload.get("session") != "good":
                 return httpx.Response(200, json={"ok": False, "restriction": "session_expired"})
@@ -722,3 +733,234 @@ def test_sidecar_error_is_shown_nicely(enabled, client_a, personal):
     ):
         response = client_a.post(f"/api/personal-channels/{personal.pk}/login/start/")
     assert response.status_code == 400 and "sidecar" in response.json()["detail"]
+
+
+# --- Regression: auto-reply silently stopped after the sidecar / Docker restarted -----------
+#
+# Field report (2026-11-29): the sidecar held 0 sessions after five restarts while the channel
+# still said "active" + "auto"; no inbound message arrived for 36 hours, so the AI never
+# answered. Also a dropped connection (close 1006) stopped the channel until the owner
+# resumed it by hand.
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+# --- Keep-alive beat job -------------------------------------------------------------------
+
+
+def test_lost_session_is_reattached_by_the_beat_job(enabled, live):
+    # Sidecar restarted: it holds no session, the DB still says active.
+    assert ensure_personal_sessions() == {"restored": 1}
+    assert FakePersonalAdapter.live == {live.pk}
+    assert AuditLog.objects.filter(
+        action="channel.personal_session_restored", object_id=str(live.pk)
+    ).exists()
+    # Next tick: nothing to do, no second login.
+    assert ensure_personal_sessions() == {"live": 1}
+    assert FakePersonalAdapter.restores == 1
+
+
+def test_keep_alive_never_touches_stopped_or_unready_channels(enabled, live, owner_a):
+    live.config = {**live.config, "emergency_stop": {"by": owner_a.pk}}
+    live.save()
+    assert control.keep_session(live) == "skipped"
+    live.config = {"auto_stopped": {"kind": "kicked"}}
+    live.save()
+    assert control.keep_session(live) == "skipped"
+    for status in (Channel.Status.PAUSED, Channel.Status.RESTRICTED, Channel.Status.DISCONNECTED):
+        live.config, live.status = {}, status
+        live.save()
+        assert control.keep_session(live) == "skipped"
+    assert ensure_personal_sessions() == {}
+    assert FakePersonalAdapter.restores == 0
+
+
+def test_keep_alive_needs_session_and_risk_acknowledgement(enabled, tenant_a):
+    channel = ChannelFactory(
+        tenant=tenant_a, channel_type="zalo_personal", status=Channel.Status.ACTIVE
+    )
+    channel.session_data = "s"
+    channel.save()
+    assert control.keep_session(channel) == "skipped"  # no risk acknowledgement
+    other = ChannelFactory(tenant=tenant_a, channel_type="zalo_oa", status="active")
+    assert control.keep_session(other) == "skipped"
+
+
+def test_keep_alive_off_with_flag_or_global_stop(live):
+    assert ensure_personal_sessions() == {}  # flag off (test settings)
+    with ENABLED, override_settings(ZALO_PERSONAL_EMERGENCY_STOP=True):
+        assert control.keep_session(live) == "skipped"
+    assert FakePersonalAdapter.restores == 0
+
+
+def test_expired_session_stops_channel_instead_of_looping(enabled, live):
+    FakePersonalAdapter.fail_next_restore("session_expired")
+    assert control.keep_session(live) == "stopped"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+    assert live.config["auto_stopped"]["kind"] == "session_expired"
+    assert ensure_personal_sessions() == {}  # stopped channels are left to the owner
+
+
+def test_keep_alive_covers_every_tenant(enabled, live, owner_a):
+    from tests.factories import TenantFactory, UserFactory
+
+    tenant_b = TenantFactory()
+    owner_b = UserFactory(tenant=tenant_b, role="owner")
+    other = ChannelFactory(tenant=tenant_b, channel_type="zalo_personal", status="active")
+    acknowledge(other, owner_b)
+    other.session_data = "s-b"
+    other.save()
+    assert ensure_personal_sessions() == {"restored": 2}
+    assert FakePersonalAdapter.live == {live.pk, other.pk}
+
+
+def test_single_channel_task_and_lock(enabled, live):
+    assert ensure_personal_session(live.pk) == "restored"
+    assert ensure_personal_session(999999) is None
+    cache.add(f"zalo-personal-keep-{live.pk}", 1)
+    assert ensure_personal_session(live.pk) == "busy"
+
+
+def test_beat_schedule_has_keep_alive():
+    from django.conf import settings
+
+    entry = settings.CELERY_BEAT_SCHEDULE["zalo-personal-keep-sessions"]
+    assert entry["task"] == (
+        "apps.channels.providers.personal_unofficial.tasks.ensure_personal_sessions"
+    )
+    from config.celery import app
+
+    app.loader.import_default_modules()
+    assert entry["task"] in app.tasks
+
+
+# --- Dropped connection: reconnect, do not stop ---------------------------------------------
+
+
+def _disconnect(client, channel, code=1006):
+    return post_event(
+        client,
+        channel,
+        {
+            "type": "restriction",
+            "account_id": "fake-zalo-account-1",
+            "restriction": {"kind": "disconnected", "detail": f"listener closed ({code})"},
+        },
+    )
+
+
+def test_dropped_connection_reconnects(enabled, client, live, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        assert _disconnect(client, live).json()["status"] == "reconnecting"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE and live.mode == "auto"
+    assert "auto_stopped" not in live.config and len(live.config["reconnects"]) == 1
+    assert FakePersonalAdapter.live == {live.pk}  # re-attached right away
+    assert AuditLog.objects.filter(action="channel.personal_disconnected").exists()
+
+
+def test_flapping_connection_still_stops(enabled, client, live):
+    with override_settings(ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR=2):
+        assert _disconnect(client, live).json()["status"] == "reconnecting"
+        assert _disconnect(client, live).json()["status"] == "reconnecting"
+        assert _disconnect(client, live).json()["status"] == "stopped"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+    assert live.config["auto_stopped"]["kind"] == "disconnected"
+
+
+def test_old_reconnects_expire(enabled, client, live):
+    live.config = {**live.config, "reconnects": ["2000-01-01T00:00:00+00:00", "bad"]}
+    live.save()
+    with override_settings(ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR=1):
+        assert _disconnect(client, live).json()["status"] == "reconnecting"
+    live.refresh_from_db()
+    assert len(live.config["reconnects"]) == 1
+
+
+def test_auto_reconnect_off_keeps_old_behaviour(enabled, client, live):
+    with override_settings(ZALO_PERSONAL_AUTO_RECONNECT=False):
+        assert _disconnect(client, live).json()["status"] == "stopped"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+
+
+@pytest.mark.parametrize("kind", ["kicked", "session_conflict", "blocked"])
+def test_kick_and_restrictions_still_stop_at_once(enabled, client, live, kind):
+    payload = {
+        "type": "restriction",
+        "account_id": "fake-zalo-account-1",
+        "restriction": {"kind": kind, "detail": "x"},
+    }
+    assert post_event(client, live, payload).json()["status"] == "stopped"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+
+
+# --- Sidecar adapter contract ----------------------------------------------------------------
+
+
+def test_sidecar_ensure_session_restores_once(sidecar, live):
+    live.session_data = "good"
+    live.config = {"zalo_account_id": "a1"}
+    adapter = SidecarAdapter()
+    assert adapter.ensure_session(live) == "restored"
+    assert adapter.ensure_session(live) == "live"
+    assert [c[1].rsplit("/", 1)[1] for c in sidecar.calls] == ["state", "restore", "state"]
+
+
+def test_sidecar_ensure_session_detects_other_account(sidecar, live):
+    live.session_data = "good"
+    live.config = {"zalo_account_id": "a1"}
+    sidecar.sessions.add(str(live.webhook_key))
+    sidecar.live_account = "someone-else"
+    with pytest.raises(RestrictionDetected, match="account_changed"):
+        SidecarAdapter().ensure_session(live)
+
+
+def test_sidecar_ensure_session_bad_session(sidecar, live):
+    live.session_data = "bad"
+    with pytest.raises(RestrictionDetected, match="session_expired"):
+        SidecarAdapter().ensure_session(live)
+
+
+def test_older_sidecar_without_state_route_is_left_alone(sidecar, live):
+    sidecar.has_state = False
+    live.session_data = "good"
+    assert SidecarAdapter().ensure_session(live) == "unsupported"
+    assert [c[1].rsplit("/", 1)[1] for c in sidecar.calls] == ["state"]  # no blind re-login
+
+
+def test_sidecar_unreachable_is_not_a_restriction(enabled, live):
+    import httpx
+
+    from apps.channels.providers.http import use_transport
+
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    with (
+        override_settings(ZALO_CHANNEL_BACKEND="real"),
+        use_transport(httpx.MockTransport(down)),
+    ):
+        assert control.keep_session(live) == "unreachable"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE
+
+
+def test_sidecar_typing_is_best_effort(sidecar, live):
+    SidecarAdapter().typing(live, "u1")  # unknown route on the fake: ignored
+    assert sidecar.calls[-1] == ("POST", f"/v1/sessions/{live.webhook_key}/typing")
+    FakePersonalAdapter().typing(live, "u1")  # base no-op
+
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    with use_transport(httpx.MockTransport(down)):
+        SidecarAdapter().typing(live, "u1")  # unreachable: swallowed

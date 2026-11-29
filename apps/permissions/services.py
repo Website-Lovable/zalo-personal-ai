@@ -127,6 +127,11 @@ def approve(
         item.send_error = ""
         item.save()
 
+    if modified:
+        from apps.ai_engine.learning import record_owner_edit
+
+        record_owner_edit(item.tenant, item.proposed_response, modified)
+
     conversation = item.conversation
     if item.source == ApprovalQueue.Source.AIVA_OUTREACH:
         if item.contact is None or not item.contact.can_contact_proactively():

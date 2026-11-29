@@ -303,14 +303,91 @@ def test_temporary_refusal_is_retried_then_sent(
     assert len(MockChannelProvider.sent) == 1
 
 
-@pytest.mark.parametrize("error", ["guard:daily_cap", "restricted:blocked"])
-def test_guard_refusals_are_not_retried(llm, inbound, monkeypatch, error):
+@pytest.mark.parametrize(
+    ("error", "retry_after"),
+    [
+        ("restricted:blocked", 30),
+        ("guard:channel_stop: Kênh đang bị dừng khẩn cấp.", 30),
+        ("guard:reply_window_passed: quá 24 giờ", 30),
+        ("guard:not_allowed: chưa nhắn trước", 30),
+        ("guard:outside_hours: Ngoài khung giờ gửi 07:30-21:30.", 9 * 3600),
+        ("guard:rate_day: Đã đạt trần 150 tin/ngày.", 6 * 3600),
+        ("guard:min_gap: Giãn cách giữa hai tin gửi.", None),
+    ],
+)
+def test_hard_stops_and_long_waits_go_to_a_person(llm, inbound, monkeypatch, error, retry_after):
     def refuse(*args, **kwargs):
-        raise _send_failed(error, retry_after=30)
+        raise _send_failed(error, retry_after=retry_after)
 
     monkeypatch.setattr(pipeline, "dispatch_reply", refuse)
     run = pipeline.process_inbound_message(inbound().pk)
     assert run.outcome == Outcome.FAILED and run.approval.send_error == error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "guard:min_gap: Giãn cách giữa hai tin gửi.",
+        "guard:too_fast: Chờ thêm để trả lời giống người.",
+        "guard:rate_minute: Đã đạt trần 4 tin/phút.",
+        "guard:rate_contact: Đã gửi 10 tin/giờ cho người này.",
+    ],
+)
+def test_personal_pacing_guard_is_waited_out_not_sent_to_approval(
+    llm, inbound, monkeypatch, django_capture_on_commit_callbacks, error
+):
+    """Regression: a reply held back a few seconds by the personal channel's pacing guard
+    used to land in "Duyệt & gửi" and never went out by itself."""
+    real = pipeline.dispatch_reply
+    calls = []
+
+    def paced(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise _send_failed(error, retry_after=9)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "dispatch_reply", paced)
+    message = inbound()
+    with django_capture_on_commit_callbacks(execute=True):
+        pipeline.process_inbound_message(message.pk)
+    run = AIReplyLog.objects.get(inbound_message=message)
+    assert run.outcome == Outcome.SENT and "retry:1" in run.reasons
+    assert run.approval is None and not ApprovalQueue.objects.exists()
+    assert len(MockChannelProvider.sent) == 1
+
+
+def test_retry_delay_cap_is_configurable(llm, inbound, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise _send_failed("guard:min_gap: x", retry_after=60)
+
+    monkeypatch.setattr(pipeline, "dispatch_reply", refuse)
+    with override_settings(AI_SEND_RETRY_MAX_DELAY_SECONDS=30):
+        run = pipeline.process_inbound_message(inbound().pk)
+    assert run.outcome == Outcome.FAILED and run.approval is not None
+
+
+def test_waiting_reply_is_dropped_when_a_newer_message_arrives(
+    llm, inbound, monkeypatch, django_capture_on_commit_callbacks
+):
+    from apps.ai_engine.tasks import retry_auto_reply
+
+    monkeypatch.setattr(retry_auto_reply, "apply_async", lambda *a, **k: None)
+
+    def refuse(*args, **kwargs):
+        raise _send_failed("guard:too_fast: x", retry_after=5)
+
+    monkeypatch.setattr(pipeline, "dispatch_reply", refuse)
+    first = inbound("Anh ơi")
+    with django_capture_on_commit_callbacks(execute=True):
+        pipeline.process_inbound_message(first.pk)
+    run = AIReplyLog.objects.get(inbound_message=first)
+    assert run.outcome == Outcome.RETRY_SCHEDULED
+    inbound("Anh có đó không?")  # the newer message gets its own run with the whole burst
+    monkeypatch.undo()
+    assert retry_auto_reply(run.pk, 1) == Outcome.SKIPPED
+    run.refresh_from_db()
+    assert "late:superseded" in run.reasons and MockChannelProvider.sent == []
 
 
 def test_retries_are_capped(llm, inbound, monkeypatch, django_capture_on_commit_callbacks):

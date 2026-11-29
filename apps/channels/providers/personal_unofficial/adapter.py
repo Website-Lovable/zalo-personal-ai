@@ -88,6 +88,19 @@ class PersonalSessionAdapter(ABC):
     def logout(self, channel) -> None:
         """End the session on the sidecar (best effort)."""
 
+    def typing(self, channel, thread_id: str) -> None:
+        """Show a real "typing..." indicator before a reply (cosmetic, best effort)."""
+        return None
+
+    def ensure_session(self, channel) -> str:
+        """Make sure a live session is attached for ``channel`` (keep-alive).
+
+        Returns ``"live"`` (nothing to do), ``"restored"`` (re-attached from the stored
+        session) or ``"unsupported"`` (this adapter cannot tell). Raises
+        ``RestrictionDetected`` when the stored session no longer works.
+        """
+        return "unsupported"
+
 
 class SidecarError(Exception):
     """The sidecar could not be reached or answered with an unexpected response."""
@@ -194,8 +207,30 @@ class SidecarAdapter(PersonalSessionAdapter):
             return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
         return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
 
+    def ensure_session(self, channel) -> str:
+        status, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/state")
+        if status == 404 and data.get("error") == "not_found":
+            # Sidecar older than this keep-alive: its restore is not idempotent, so leave it
+            # alone (sessions are then restored lazily on the next send, as before).
+            return "unsupported"
+        if status == 200 and data.get("live"):
+            known = (channel.config or {}).get("zalo_account_id")
+            if known and data.get("account_id") and str(data["account_id"]) != known:
+                raise RestrictionDetected("account_changed", "live session is another account")
+            return "live"
+        self._restore(channel)
+        return "restored"
+
     def logout(self, channel) -> None:
         self._request("DELETE", f"/v1/sessions/{self._key(channel)}")
+
+    def typing(self, channel, thread_id: str) -> None:
+        try:
+            self._request(
+                "POST", f"/v1/sessions/{self._key(channel)}/typing", {"thread_id": thread_id}
+            )
+        except SidecarError:
+            pass  # cosmetic only: never let this affect the actual send
 
 
 def get_adapter() -> PersonalSessionAdapter:
