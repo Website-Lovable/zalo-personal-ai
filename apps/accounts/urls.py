@@ -20,5 +20,7 @@ auth_urlpatterns = [
 urlpatterns = [
     path("tenant/", views.TenantView.as_view(), name="tenant"),
     path("audit-log/", views.AuditLogView.as_view(), name="audit-log"),
+    path("plan/", views.PlanView.as_view(), name="plan"),
+    path("operator/tenants/", views.OperatorTenantsView.as_view(), name="operator-tenants"),
     *router.urls,
 ]

@@ -756,6 +756,7 @@
       ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],
       can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách"] : null,
       can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng"] : null,
+      (state.me && state.me.is_staff) ? ["#/operator", "Operator Console", "Quản lý tất cả tenants (staff only)"] : null,
     ].filter(Boolean);
     mount(shell("Cài đặt", h("div", { class: "list" }, items.map(([href, t, d]) => h("a", { class: "card list-item", href }, h("strong", { text: t }), h("div", { class: "muted small", text: d }))))));
   }
@@ -906,18 +907,49 @@
   async function viewSettingsAccount() {
     current = null;
     await page("Tài khoản & người dùng", async () => {
-      const [tenant, users] = await Promise.all([api("/api/tenant/"), can("admin") ? api("/api/users/") : Promise.resolve({ results: [] })]);
+      const [tenant, users, plan] = await Promise.all([
+        api("/api/tenant/"),
+        can("admin") ? api("/api/users/") : Promise.resolve({ results: [] }),
+        api("/api/plan/"),
+      ]);
       const name = h("input", { id: "tenant_name", value: tenant.name, disabled: can("owner") ? null : true });
       const ref = h("input", { id: "external_ref", value: tenant.external_ref || "", disabled: can("owner") ? null : true });
       const save = h("button", { class: "btn primary block", text: "Lưu" });
       save.addEventListener("click", async () => {
         try { state.tenant = await api("/api/tenant/", { method: "PATCH", body: { name: name.value, external_ref: ref.value } }); toast("Đã lưu."); } catch (e) { toast(e.message, "error"); }
       });
+      const tierLabel = { basic: "Basic", pro: "Pro", enterprise: "Enterprise" };
+      const usageBar = (used, max, label) => {
+        const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
+        const warn = pct >= 80;
+        const bar = h("div", { class: "track" }, h("div", { class: "fill" + (warn ? " warn" : "") }));
+        bar.querySelector(".fill").style.width = pct + "%";
+        return h("div", { class: "bar-row" }, h("span", { class: "ellipsis", text: label }), bar, h("span", { class: "num", text: used + "/" + (max || "∞") }));
+      };
       return h("div", { class: "stack" },
         h("div", { class: "card" }, h("h2", { text: "Tài khoản" }), field("Tên", name), field("Mã tenant bên CRS (external_ref)", ref),
-          h("p", { class: "muted small", text: "Gói: " + tenant.subscription_tier }), can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
+          can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
+        h("div", { class: "card" }, h("h2", { text: "Gói dịch vụ" }),
+          h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(plan.tier === "basic" ? "Free" : plan.tier === "pro" ? "Pro" : "Enterprise", plan.tier === "basic" ? "" : "ok")),
+          h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
         users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small" },
           h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"))))) : null);
+    });
+  }
+
+  async function viewOperator() {
+    current = null;
+    await page("Operator Console", async () => {
+      const data = await api("/api/operator/tenants/");
+      const rows = (data.results || []);
+      return h("div", { class: "stack" },
+        h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
+        h("table", { class: "data-table" },
+          h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Trạng thái" }))),
+          h("tbody", {}, ...rows.map((t) => h("tr", {},
+            h("td", {}, h("strong", { text: t.name }), h("span", { class: "muted small", text: " /" + t.slug })),
+            h("td", { text: t.tier }), h("td", { text: t.channels }), h("td", { text: t.users }),
+            h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger")))))));
     });
   }
 
@@ -1055,6 +1087,7 @@
     [/^#\/settings\/account$/, viewSettingsAccount],
     [/^#\/settings\/staff$/, viewSettingsStaff],
     [/^#\/settings\/audit$/, viewSettingsAudit],
+    [/^#\/operator$/, viewOperator],
     [/^#\/invite\/([0-9a-f-]{36})$/, viewAcceptInvite],
   ];
   function route() {

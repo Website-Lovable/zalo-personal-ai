@@ -171,6 +171,7 @@ textarea { min-height: 96px; resize: vertical; }
 .bars .bar-row + .bar-row { margin-top: 6px; }
 .bars .track { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }
 .bars .fill { height: 100%; background: var(--primary); border-radius: 5px; }
+.bars .fill.warn { background: var(--warn, #e55); }
 .bars .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }

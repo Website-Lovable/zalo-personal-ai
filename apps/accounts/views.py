@@ -10,10 +10,11 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from common.audit import log_action
+from common.limits import check_limit, get_limits
 from common.models import AuditLog
 from common.tenancy import TenantScopedViewSet, get_request_tenant
 
-from .models import ChannelMember, StaffInvite, User
+from .models import ChannelMember, StaffInvite, Tenant, User
 from .rbac import IsTenantMember, RolePermission
 from .serializers import (
     AcceptInviteSerializer,
@@ -142,7 +143,12 @@ class UserViewSet(viewsets.ModelViewSet):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
 
     def perform_create(self, serializer):
-        user = serializer.save(tenant=get_request_tenant(self.request))
+        tenant = get_request_tenant(self.request)
+        current = User.objects.filter(tenant=tenant).count()
+        ok, msg = check_limit(tenant, "users", current)
+        if not ok:
+            raise ValidationError({"non_field_errors": [msg]})
+        user = serializer.save(tenant=tenant)
         log_action(
             "user.created",
             obj=user,
@@ -267,3 +273,50 @@ class AuditLogView(APIView):
             for e in entries.select_related("user")
         ]
         return Response({"count": total, "results": results, "next": offset + limit if offset + limit < total else None})
+
+
+class PlanView(APIView):
+    """Current tenant plan, limits, and usage (every member can read)."""
+
+    permission_classes = [IsTenantMember]
+
+    def get(self, request):
+        from apps.channels.models import Channel
+        from apps.contacts.models import Contact
+        tenant = get_request_tenant(request)
+        limits = get_limits(tenant)
+        return Response({
+            "tier": tenant.subscription_tier,
+            "limits": limits,
+            "usage": {
+                "channels": Channel.objects.for_tenant(tenant).count(),
+                "users": User.objects.filter(tenant=tenant).count(),
+                "contacts": Contact.objects.for_tenant(tenant).count(),
+            },
+        })
+
+
+class OperatorTenantsView(APIView):
+    """Operator console: list all tenants (Django staff/superuser only)."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    def get(self, request):
+        from apps.channels.models import Channel
+        qs = Tenant.objects.all().order_by("-created_at")
+        limit = min(int(request.query_params.get("page_size", 50)), 200)
+        offset = int(request.query_params.get("offset", 0))
+        total = qs.count()
+        rows = []
+        for t in qs[offset: offset + limit].prefetch_related():
+            rows.append({
+                "id": t.id,
+                "name": t.name,
+                "slug": t.slug,
+                "tier": t.subscription_tier,
+                "is_active": t.is_active,
+                "users": User.objects.filter(tenant=t).count(),
+                "channels": Channel.objects.filter(tenant=t).count(),
+                "created_at": t.created_at.isoformat(),
+            })
+        return Response({"count": total, "results": rows})

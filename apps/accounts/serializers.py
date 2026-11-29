@@ -52,10 +52,11 @@ class UserSerializer(serializers.ModelSerializer):
             "staff_ref",
             "role",
             "is_active",
+            "is_staff",
             "password",
             "tenant",
         ]
-        read_only_fields = ["id", "tenant"]
+        read_only_fields = ["id", "tenant", "is_staff"]
 
     def validate_password(self, value):
         password_validation.validate_password(value)
