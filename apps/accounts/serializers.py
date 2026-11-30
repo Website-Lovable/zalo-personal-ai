@@ -1,3 +1,4 @@
+import os
 from datetime import timedelta
 
 from django.contrib.auth import password_validation
@@ -161,8 +162,11 @@ class StaffInviteSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "token", "expires_at", "used_at", "invite_url", "is_valid", "created_at"]
 
     def get_invite_url(self, obj):
-        request = self.context.get("request")
         path = f"/app/#/invite/{obj.token}"
+        base_url = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+        if base_url:
+            return f"{base_url}{path}"
+        request = self.context.get("request")
         if request:
             return request.build_absolute_uri(path)
         return path
