@@ -1120,8 +1120,68 @@
       }
     });
     const logo = h("img", { class: "logo", src: document.querySelector("link[rel=icon]").href, alt: "" });
-    mount(h("div", { class: "login" }, h("div", { class: "card stack" }, logo, h("h1", { text: "Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Đăng nhập để quản lý trợ lý trả lời tin nhắn." }), form)));
+    const forgot = h("a", { class: "small", href: "#/forgot-password", text: "Quên mật khẩu?" });
+    mount(h("div", { class: "login" }, h("div", { class: "card stack" }, logo, h("h1", { text: "Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Đăng nhập để quản lý trợ lý trả lời tin nhắn." }), form, forgot)));
     user.focus();
+  }
+
+  // --- Forgot / reset password (public pages) ------------------------------------------
+  async function postPublic(url, body) {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 429) throw new Error("Bạn đã yêu cầu quá nhiều lần. Vui lòng thử lại sau.");
+    if (!res.ok) throw new Error(apiMessage(data) || "Lỗi " + res.status);
+    return data;
+  }
+  const backToLogin = () => h("a", { class: "small", href: "#/", text: "← Quay lại đăng nhập" });
+
+  function viewForgotPassword() {
+    current = null;
+    const email = h("input", { id: "fp_email", type: "email", autocomplete: "email", required: true, placeholder: "ten@congty.vn" });
+    const btn = h("button", { class: "btn primary block", type: "submit", text: "Gửi liên kết đặt lại" });
+    const msg = h("div", { class: "banner small hidden" });
+    const form = h("form", { class: "stack" }, field("Email tài khoản", email), msg, btn);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault(); btn.disabled = true; msg.classList.add("hidden");
+      try {
+        const data = await postPublic("/api/auth/password-reset/", { email: email.value.trim() });
+        msg.className = "banner info small"; msg.textContent = data.detail;
+        form.replaceChildren(msg);
+      } catch (e) {
+        msg.className = "banner danger small"; msg.textContent = e.message; btn.disabled = false;
+      }
+    });
+    mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+      h("h1", { text: "Quên mật khẩu" }),
+      h("p", { class: "muted", text: "Nhập email của tài khoản. Chúng tôi sẽ gửi liên kết để đặt mật khẩu mới (hiệu lực 30 phút)." }),
+      form, backToLogin())));
+    email.focus();
+  }
+
+  function viewResetPassword(uid, token) {
+    current = null;
+    const pass = h("input", { id: "rp_password", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+    const pass2 = h("input", { id: "rp_password2", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+    const btn = h("button", { class: "btn primary block", type: "submit", text: "Đặt mật khẩu mới" });
+    const msg = h("div", { class: "banner danger small hidden" });
+    const form = h("form", { class: "stack" }, field("Mật khẩu mới (tối thiểu 8 ký tự)", pass), field("Nhập lại mật khẩu mới", pass2), msg, btn);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault(); msg.classList.add("hidden");
+      if (pass.value !== pass2.value) { msg.textContent = "Hai mật khẩu không khớp."; msg.classList.remove("hidden"); return; }
+      btn.disabled = true;
+      try {
+        const data = await postPublic("/api/auth/password-reset/confirm/", { uid, token, new_password: pass.value });
+        state.refresh = null; state.access = null; state.me = null; store.set("zai.refresh", null);
+        form.replaceChildren(h("div", { class: "banner info small", text: data.detail }), h("a", { class: "btn primary block", href: "#/", text: "Đăng nhập" }));
+      } catch (e) {
+        msg.textContent = e.message; msg.classList.remove("hidden"); btn.disabled = false;
+      }
+    });
+    mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+      h("h1", { text: "Đặt lại mật khẩu" }),
+      h("p", { class: "muted", text: "Sau khi đổi, mọi phiên đăng nhập cũ của tài khoản sẽ bị đăng xuất." }),
+      form, backToLogin())));
+    pass.focus();
   }
 
   // --- Router + boot -----------------------------------------------------------------
@@ -1145,9 +1205,24 @@
     [/^#\/settings\/audit$/, viewSettingsAudit],
     [/^#\/operator$/, viewOperator],
     [/^#\/invite\/([0-9a-f-]{36})$/, viewAcceptInvite],
+    [/^#\/forgot-password$/, viewForgotPassword],
+    [/^#\/reset-password\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9-]{1,128})$/, viewResetPassword],
   ];
+  // Pages that work without being logged in.
+  const PUBLIC_ROUTES = [
+    [/^#\/forgot-password$/, viewForgotPassword],
+    [/^#\/reset-password\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9-]{1,128})$/, viewResetPassword],
+    [/^#\/invite\/([0-9a-f-]{36})$/, viewAcceptInvite],
+  ];
+  function publicRoute() {
+    for (const [re, view] of PUBLIC_ROUTES) {
+      const m = (location.hash || "").match(re);
+      if (m) { window.scrollTo(0, 0); view(...m.slice(1)); return true; }
+    }
+    return false;
+  }
   function route() {
-    if (!state.me) return viewLogin();
+    if (!state.me) return publicRoute() || viewLogin();
     const hash = location.hash || "#/";
     for (const [re, view] of ROUTES) {
       const m = hash.match(re);
@@ -1163,6 +1238,7 @@
       [state.tenant, state.stats] = await Promise.all([api("/api/tenant/"), api("/api/dashboard/stats/")]);
     } catch (e) {
       state.me = null;
+      if (e.status === 401 && publicRoute()) return;
       return viewLogin(e.status === 401 ? "" : "Không kết nối được máy chủ: " + e.message);
     }
     route();
@@ -1170,5 +1246,5 @@
   }
 
   window.addEventListener("hashchange", route);
-  if (state.refresh) boot(); else viewLogin();
+  if (state.refresh) boot(); else route();
 })();

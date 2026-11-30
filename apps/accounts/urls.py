@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from . import views
+from . import password_reset, views
 
 router = DefaultRouter()
 router.register("users", views.UserViewSet, basename="user")
@@ -15,6 +15,16 @@ auth_urlpatterns = [
     path("logout/", views.LogoutView.as_view(), name="auth-logout"),
     path("me/", views.MeView.as_view(), name="auth-me"),
     path("invite/<uuid:token>/", views.AcceptInviteView.as_view(), name="auth-accept-invite"),
+    path(
+        "password-reset/",
+        password_reset.PasswordResetRequestView.as_view(),
+        name="auth-password-reset",
+    ),
+    path(
+        "password-reset/confirm/",
+        password_reset.PasswordResetConfirmView.as_view(),
+        name="auth-password-reset-confirm",
+    ),
 ]
 
 urlpatterns = [
