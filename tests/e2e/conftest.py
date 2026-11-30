@@ -29,7 +29,13 @@ class Stack:
     def signup(self, tenant_name: str, username: str, password: str = "E2e-pass-2026!"):
         response = self.public.post(
             "/api/auth/register/",
-            {"tenant_name": tenant_name, "username": username, "password": password},
+            {
+                "tenant_name": tenant_name,
+                "username": username,
+                "email": f"{username}@example.com",
+                "password": password,
+                "accept_terms": True,
+            },
             format="json",
         )
         assert response.status_code == 201, response.content

@@ -4,7 +4,6 @@ from datetime import timedelta
 from django.contrib.auth import password_validation
 from django.db import transaction
 from django.utils import timezone
-from django.utils.text import slugify
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -81,65 +80,6 @@ class UserSerializer(serializers.ModelSerializer):
             instance.set_password(password)
         instance.save()
         return instance
-
-
-class RegisterSerializer(serializers.Serializer):
-    """Self-service signup: creates a tenant and its owner user."""
-
-    tenant_name = serializers.CharField(max_length=255)
-    username = serializers.CharField(max_length=150)
-    email = serializers.EmailField(required=False, allow_blank=True)
-    password = serializers.CharField(write_only=True, min_length=8)
-
-    def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
-            raise serializers.ValidationError("Tên đăng nhập đã tồn tại.")
-        return value
-
-    def validate_password(self, value):
-        password_validation.validate_password(value)
-        return value
-
-    @staticmethod
-    def _unique_slug(name: str) -> str:
-        base = slugify(name) or "tenant"
-        slug, n = base, 1
-        while Tenant.objects.filter(slug=slug).exists():
-            n += 1
-            slug = f"{base}-{n}"
-        return slug
-
-    @transaction.atomic
-    def create(self, validated_data):
-        tenant = Tenant.objects.create(
-            name=validated_data["tenant_name"],
-            slug=self._unique_slug(validated_data["tenant_name"]),
-        )
-        user = User(
-            username=validated_data["username"],
-            email=validated_data.get("email", ""),
-            tenant=tenant,
-            role=User.Role.OWNER,
-        )
-        user.set_password(validated_data["password"])
-        user.save()
-        log_action(
-            "tenant.registered",
-            tenant=tenant,
-            user=user,
-            obj=tenant,
-            request=self.context.get("request"),
-        )
-        return user
-
-    def to_representation(self, user):
-        refresh = RefreshToken.for_user(user)
-        return {
-            "user": UserSerializer(user).data,
-            "tenant": TenantSerializer(user.tenant).data,
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-        }
 
 
 class ChannelMemberSerializer(serializers.ModelSerializer):

@@ -23,3 +23,5 @@ ZALO_PERSONAL_SIDECAR_SECRET = "test-sidecar-secret"  # noqa: S105
 ZALO_PERSONAL_EMERGENCY_STOP = False
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 SELF_SIGNUP_ENABLED = True  # existing auth/e2e tests create tenants through /register/
+# Legacy register tests log in right after signup; the verification flow has its own tests.
+SIGNUP_EMAIL_VERIFICATION = False

@@ -1,9 +1,8 @@
-from django.conf import settings
 from django.db import transaction
 from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import generics, permissions, viewsets
+from rest_framework import permissions, viewsets
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -22,27 +21,12 @@ from .rbac import IsTenantMember, RolePermission
 from .serializers import (
     AcceptInviteSerializer,
     ChannelMemberSerializer,
-    RegisterSerializer,
     StaffInviteSerializer,
     TenantSerializer,
     TenantTokenObtainPairSerializer,
     UserSerializer,
 )
-
-
-class RegisterView(generics.CreateAPIView):
-    serializer_class = RegisterSerializer
-    permission_classes = [permissions.AllowAny]
-    authentication_classes: list = []
-    # Brute force / signup spam protection (Phase 5 security review, finding S1).
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "auth_register"
-
-    def create(self, request, *args, **kwargs):
-        # Closed by default: tenants are created by the operator, users join by invitation.
-        if not settings.SELF_SIGNUP_ENABLED:
-            raise NotFound()
-        return super().create(request, *args, **kwargs)
+from .signup import is_pending_verification
 
 
 class LoginView(TokenObtainPairView):
@@ -55,7 +39,7 @@ class LoginView(TokenObtainPairView):
             return super().post(request, *args, **kwargs)
         except (AuthenticationFailed, InvalidToken):
             username = str(request.data.get("username", ""))[:150]
-            user = User.objects.filter(username=username).only("id", "tenant_id").first()
+            user = User.objects.filter(username=username).select_related("tenant").first()
             log_action(
                 "auth.login_failed",
                 tenant=user.tenant if user else None,
@@ -63,6 +47,20 @@ class LoginView(TokenObtainPairView):
                 changes={"username": username},
                 request=request,
             )
+            # Right password but e-mail not confirmed yet: say so instead of "wrong password".
+            password = str(request.data.get("password", ""))
+            if user and is_pending_verification(user) and user.check_password(password):
+                return Response(
+                    {
+                        "code": "email_not_verified",
+                        "email": user.email,
+                        "detail": (
+                            "Tài khoản chưa được kích hoạt. Vui lòng bấm vào liên kết kích hoạt "
+                            f"đã gửi tới {user.email}."
+                        ),
+                    },
+                    status=403,
+                )
             raise
 
 
@@ -326,9 +324,11 @@ class PlanView(APIView):
 
         tenant = get_request_tenant(request)
         limits = get_limits(tenant)
+        signup = (tenant.settings or {}).get("signup") or {}
         return Response(
             {
                 "tier": tenant.subscription_tier,
+                "requested_tier": signup.get("requested_tier"),
                 "limits": limits,
                 "usage": {
                     "channels": Channel.objects.for_tenant(tenant).alive().count(),
@@ -365,6 +365,11 @@ class OperatorTenantsView(APIView):
                     "slug": t.slug,
                     "tier": t.subscription_tier,
                     "is_active": t.is_active,
+                    "requested_tier": ((t.settings or {}).get("signup") or {}).get(
+                        "requested_tier"
+                    ),
+                    "self_signup": ((t.settings or {}).get("signup") or {}).get("source")
+                    == "self_signup",
                     "users": User.objects.filter(tenant=t).count(),
                     "channels": Channel.objects.filter(tenant=t).alive().count(),
                     "created_at": t.created_at.isoformat(),
@@ -425,3 +430,35 @@ class OperatorTenantsView(APIView):
             },
             status=201,
         )
+
+
+class OperatorTenantDetailView(APIView):
+    """Operator console: change a tenant's tier (e.g. after a Pro / Enterprise payment)."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
+    def patch(self, request, pk: int):
+        tier = str(request.data.get("tier", ""))
+        if tier not in Tenant.Tier.values:
+            raise ValidationError({"tier": ["Gói không hợp lệ."]})
+        with transaction.atomic():
+            tenant = Tenant.objects.select_for_update().filter(pk=pk).first()
+            if tenant is None:
+                raise NotFound()
+            old = tenant.subscription_tier
+            tenant.subscription_tier = tier
+            signup = dict((tenant.settings or {}).get("signup") or {})
+            if signup.get("requested_tier"):
+                signup["requested_tier"] = None
+                tenant.settings = {**(tenant.settings or {}), "signup": signup}
+            tenant.save(update_fields=["subscription_tier", "settings", "updated_at"])
+            log_action(
+                "operator.tenant_tier_changed",
+                tenant=tenant,
+                user=request.user,
+                obj=tenant,
+                changes={"from": old, "to": tier},
+                request=request,
+            )
+        return Response({"id": tenant.id, "tier": tenant.subscription_tier, "requested_tier": None})

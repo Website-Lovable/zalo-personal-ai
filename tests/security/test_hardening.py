@@ -50,7 +50,13 @@ def test_register_and_refresh_are_throttled():
     codes = [
         client.post(
             "/api/auth/register/",
-            {"tenant_name": f"T{i}", "username": f"u{i}", "password": "Str0ng-pass-2026"},
+            {
+                "tenant_name": f"T{i}",
+                "username": f"u{i}",
+                "email": f"u{i}@example.com",
+                "password": "Str0ng-pass-2026",
+                "accept_terms": True,
+            },
             format="json",
         ).status_code
         for i in range(6)
