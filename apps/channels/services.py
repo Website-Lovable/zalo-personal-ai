@@ -22,7 +22,7 @@ from django.utils import timezone
 
 from common.audit import log_action
 
-from .models import Channel, ChannelType, OAuthState, WebhookEvent
+from .models import Channel, ChannelMode, ChannelType, OAuthState, WebhookEvent
 from .providers import provider_class_for
 from .providers.http import ZaloAPIError, ZaloAuthError
 from .providers.zalo_bot import ZaloBotClient, new_secret_token
@@ -432,3 +432,114 @@ def process_event(event: WebhookEvent) -> WebhookEvent:
         event.error = f"{exc.__class__.__name__}: {exc}"[:2000]
     event.save(update_fields=["status", "attempts", "error", "processed_at", "updated_at"])
     return event
+
+
+def _tenant_owned_models():
+    """Concrete models that carry a ``tenant`` FK (the row-level tenancy column)."""
+    from django.apps import apps as django_apps
+
+    from apps.accounts.models import Tenant
+
+    result = []
+    for model in django_apps.get_models():
+        field = next((f for f in model._meta.concrete_fields if f.name == "tenant"), None)
+        if field is not None and field.related_model is Tenant and model is not Channel:
+            result.append(model)
+    return result
+
+
+def _collect_channel_rows(channel: Channel) -> dict:
+    """Every tenant-owned row hanging off ``channel`` (directly or through other rows).
+
+    Walks FKs generically, so a new model that points at a contact/conversation/message is
+    moved too without touching this code. Returns ``{model: set(pks)}``.
+    """
+    rows: dict = {Channel: {channel.pk}}
+    models_with_tenant = [m for m in _tenant_owned_models() if m._meta.label != "common.AuditLog"]
+    changed = True
+    while changed:
+        changed = False
+        for model in models_with_tenant:
+            for field in model._meta.get_fields():
+                if not (field.many_to_one and field.concrete) or field.name == "tenant":
+                    continue
+                parents = rows.get(field.related_model)
+                if not parents:
+                    continue
+                pks = set(
+                    model._default_manager.filter(
+                        tenant_id=channel.tenant_id, **{f"{field.name}__in": parents}
+                    ).values_list("pk", flat=True)
+                )
+                new = pks - rows.get(model, set())
+                if new:
+                    rows.setdefault(model, set()).update(new)
+                    changed = True
+    return rows
+
+
+def move_channel_to_tenant(channel: Channel, target, *, drop_history: bool = False, user=None):
+    """Hand a channel (with its contacts, conversations and AI data) to another tenant.
+
+    Used when a Zalo account was connected under the wrong tenant, e.g. a staff member's
+    personal Zalo created inside the owner's tenant: its conversations then show up for that
+    owner and the AI answers with the owner's persona. After the move nothing of the channel
+    stays visible in the source tenant.
+
+    Because CLAUDE.md rule 2 requires the *target* tenant's owner to log in and sign the risk
+    statement themselves, a personal channel comes out logged out, in ``assist`` mode, with
+    the source tenant's risk acknowledgements revoked. ``drop_history`` deletes the
+    contacts/conversations instead of moving them.
+    """
+    from apps.accounts.models import ChannelMember
+
+    source = channel.tenant
+    if target.pk == source.pk:
+        raise ValueError("channel already belongs to this tenant")
+    if channel.is_personal:
+        try:
+            from .providers.personal_unofficial import control
+        except ImportError:  # pragma: no cover - package removed
+            control = None
+        if control is not None:
+            control.logout(channel, user)
+        channel.refresh_from_db()
+
+    with transaction.atomic():
+        locked = Channel.objects.select_for_update().get(pk=channel.pk)
+        now = timezone.now()
+        locked.risk_acknowledgements.filter(revoked_at__isnull=True).update(revoked_at=now)
+        ChannelMember.objects.filter(channel=locked).delete()
+        if drop_history:
+            # Cascades to messages, memories, approvals, pending sends, AI logs.
+            from apps.contacts.models import Contact
+
+            Contact.objects.filter(channel=locked).delete()
+        rows = _collect_channel_rows(locked)
+        counts = {}
+        for model, pks in rows.items():
+            if model is Channel:
+                continue
+            counts[model._meta.label] = model._default_manager.filter(pk__in=pks).update(
+                tenant=target
+            )
+        config = dict(locked.config or {})
+        for key in ("logged_in_by", "mode_before_stop", "emergency_stop", "pending_login"):
+            config.pop(key, None)
+        locked.config = config
+        locked.tenant = target
+        locked.mode = ChannelMode.ASSIST
+        locked.session_data = ""
+        if locked.is_personal:
+            locked.status = Channel.Status.DISCONNECTED
+        locked.save()
+        changes = {
+            "from_tenant": source.pk,
+            "to_tenant": target.pk,
+            "drop_history": drop_history,
+            "moved": counts,
+        }
+        # One entry in each tenant's trail.
+        log_action("channel.moved_out", tenant=source, user=user, obj=locked, changes=changes)
+        log_action("channel.moved_in", tenant=target, user=user, obj=locked, changes=changes)
+    return locked, counts
