@@ -48,6 +48,10 @@ class PersonalSidecarWebhookView(View):
             return JsonResponse({"status": "rejected", "reason": "invalid body"}, status=400)
 
         kind = payload.get("type")
+        if (channel.config or {}).get("released"):
+            # Its Zalo account moved to another tenant: a late event from the old session
+            # must not store that account's messages here any more.
+            return JsonResponse({"status": "ignored"})
         known = (channel.config or {}).get("zalo_account_id")
         account_id = str(payload.get("account_id") or "")
         if known and account_id and account_id != known and kind != "restriction":

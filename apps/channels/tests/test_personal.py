@@ -255,22 +255,111 @@ def test_login_times_out_on_our_side(enabled, client_a, personal):
     assert client_a.post(status_url, {"login_id": login_id}, "json").json()["state"] == "expired"
 
 
-def test_same_zalo_account_cannot_be_connected_twice(enabled, client_a, personal, tenant_b):
-    other = ChannelFactory(
+def scan_qr(client, channel):
+    login_id = client.post(f"/api/personal-channels/{channel.pk}/login/start/").json()["login_id"]
+    status_url = f"/api/personal-channels/{channel.pk}/login/status/"
+    client.post(status_url, {"login_id": login_id}, "json")
+    return client.post(status_url, {"login_id": login_id}, "json")
+
+
+def test_account_moves_to_the_tenant_that_scans_it(
+    enabled, client, client_a, personal, tenant_b, owner_b, django_capture_on_commit_callbacks
+):
+    """Regression: a Zalo account connected inside someone else's tenant (the boss set up
+    his assistant's number in his own account) must move to the account owner's tenant when
+    she scans the QR there, instead of being refused while the old tenant keeps receiving
+    her messages and drafting the replies."""
+    owner_b.email = "sep@example.com"
+    owner_b.save()
+    old = ChannelFactory(
         tenant=tenant_b,
         channel_type="zalo_personal",
-        config={"zalo_account_id": "fake-zalo-account-1"},
+        status=Channel.Status.ACTIVE,
+        session_data="old-session",
+        config={"zalo_account_id": "fake-zalo-account-1", "zalo_display_name": "Cô Quyên"},
     )
-    assert other.pk
-    login_id = client_a.post(f"/api/personal-channels/{personal.pk}/login/start/").json()[
-        "login_id"
-    ]
-    status_url = f"/api/personal-channels/{personal.pk}/login/status/"
-    client_a.post(status_url, {"login_id": login_id}, "json")
-    response = client_a.post(status_url, {"login_id": login_id}, "json")
+    FakePersonalAdapter.live.add(old.pk)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = scan_qr(client_a, personal)
+    assert response.status_code == 200, response.json()
+    assert response.json()["state"] == "confirmed"
+    personal.refresh_from_db()
+    assert personal.status == Channel.Status.ACTIVE
+    assert personal.config["zalo_account_id"] == "fake-zalo-account-1"
+    old.refresh_from_db()
+    assert old.status == Channel.Status.DISCONNECTED and old.session_data == ""
+    assert old.mode == "assist" and "zalo_account_id" not in old.config
+    assert old.config["released"]["reason"] == "moved_to_another_account"
+    assert old.pk not in FakePersonalAdapter.live
+    assert mail.outbox and mail.outbox[0].to == ["sep@example.com"]
+    assert "ngắt kết nối" in mail.outbox[0].subject
+    assert AuditLog.objects.filter(
+        action="channel.personal_released", object_id=str(old.pk), tenant=tenant_b
+    ).exists()
+    # A late event on the old channel is dropped; the account's messages land here only.
+    assert post_event(client, old, message_event()).json()["status"] == "ignored"
+    assert not old.webhook_events.exists()
+    assert post_event(client, personal, message_event()).json()["status"] == "ok"
+
+
+def test_rescanning_an_account_already_in_this_tenant_reuses_that_channel(
+    enabled, client_a, personal, owner_a
+):
+    existing = ChannelFactory(
+        tenant=personal.tenant,
+        channel_type="zalo_personal",
+        name="Kênh cũ",
+        status=Channel.Status.RESTRICTED,
+        mode="assist",
+        session_data="dead-session",
+        config={
+            "zalo_account_id": "fake-zalo-account-1",
+            "auto_stopped": {"kind": "session_expired"},
+            "mode_before_stop": "auto",
+        },
+    )
+    acknowledge(existing, owner_a)
+    response = scan_qr(client_a, personal)
     assert response.status_code == 400
+    assert "Kênh cũ" in response.json()["detail"]
     personal.refresh_from_db()
     assert personal.session_data == "" and personal.status != Channel.Status.ACTIVE
+    existing.refresh_from_db()
+    assert existing.status == Channel.Status.ACTIVE
+    assert existing.session_data.startswith("fake-session-")
+    assert existing.mode == "auto" and "auto_stopped" not in existing.config
+
+
+def test_relogin_restores_the_mode_chosen_before_an_auto_stop(enabled, client_a, live):
+    control.auto_stop(live, "session_expired", "restore failed")
+    live.refresh_from_db()
+    assert live.mode == "assist" and live.config["mode_before_stop"] == "auto"
+    assert scan_qr(client_a, live).status_code == 200
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE and live.mode == "auto"
+    assert "mode_before_stop" not in live.config and "auto_stopped" not in live.config
+
+
+def test_resume_refuses_a_dead_session_and_asks_for_a_new_qr(enabled, client_a, live):
+    control.auto_stop(live, "session_expired", "restore failed")
+    response = client_a.post(
+        f"/api/personal-channels/{live.pk}/resume/", {"restriction_reviewed": True}, "json"
+    )
+    assert response.status_code == 400
+    assert "mã QR" in response.json()["detail"]
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+
+
+def test_archived_channel_does_not_claim_the_account(enabled, client_a, personal, tenant_b):
+    ChannelFactory(
+        tenant=tenant_b,
+        channel_type="zalo_personal",
+        is_active=False,
+        deleted_at=timezone.now(),
+        config={"zalo_account_id": "fake-zalo-account-1"},
+    )
+    assert scan_qr(client_a, personal).status_code == 200
 
 
 def test_logout_wipes_session(enabled, client_a, live):
