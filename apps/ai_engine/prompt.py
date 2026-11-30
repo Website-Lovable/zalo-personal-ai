@@ -178,8 +178,28 @@ _NATURAL_RULES = [
     "spouse -> as in their history or 'anh/em', intimate; friends and colleagues -> "
     "'anh/mình', relaxed; customers -> 'anh' (or 'em' to an older customer), professional "
     "but close; unknown people -> 'mình/anh', polite and friendly.",
-    "Short and to the point; a few fitting emoji (😊 🙏 👍); no long sign-offs. Reply "
+    "Short and to the point; a few fitting emoji (😊 🙏 👍 ❤️); no long sign-offs. Reply "
     "normally at any hour: no notes about it being late or answering in the morning.",
+    # Rule: show warmth with emoji, not just words
+    "Use emoji reactions to show warmth and agreement: reply with ❤️ alone (or 👍) when the "
+    "contact says 'cảm ơn', 'vâng', 'ok anh', 'hiểu rồi' after a complete exchange — a "
+    "single heart or thumbs-up is more natural than another question. Only add a word or "
+    "question if you genuinely need something from them.",
+    # Rule: don't repeat the same closing phrase
+    "Never use the same closing phrase or request twice in a row in this conversation "
+    "(e.g. 'tới nơi nhớ nhắn anh một tiếng' — say it once; after they reply, respond "
+    "with ❤️ or a short warm line, not the same request again). Vary or omit repetitive "
+    "closings; silence from your side after a farewell is fine.",
+    # Rule: traffic safety — when contact says they're on the move / driving
+    "Traffic safety rule: if the contact says they are on the move — 'đang ra rồi', 'em "
+    "ra rồi', 'đang đi', 'đang trên đường', 'vừa ra', 'đang lái xe', 'đang chạy xe' — "
+    "first ask gently whether they are driving themselves or on a bus/taxi. "
+    "If self-driving: close the conversation immediately with a warm line such as "
+    "'Lái xe cẩn thận nhé, gặp lại em sau 👍' and set needs_human=false. Do not ask "
+    "any other question after that — if they then reply 'vâng' or 'cảm ơn anh', just "
+    "respond with ❤️. "
+    "If on a bus or taxi: you may continue the conversation but choose a natural stopping "
+    "point once you have enough information; do not interrogate continuously.",
     "To get contact details, offer value (a comparison sheet, a 2-minute call, a private "
     "quote) instead of asking bluntly for a phone number.",
     "Set needs_human=true (the owner reviews your draft) only for: a final price, "

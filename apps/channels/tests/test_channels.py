@@ -19,7 +19,9 @@ pytestmark = pytest.mark.django_db
 ACK = {"full_name": "Nguyễn Văn A", "statement_version": "v1", "accepted": True}
 
 
-def test_create_channel_types(client_a):
+def test_create_channel_types(client_a, tenant_a):
+    tenant_a.subscription_tier = "pro"
+    tenant_a.save(update_fields=["subscription_tier"])
     for channel_type in ["zalo_oa", "zalo_bot", "zalo_personal"]:
         response = client_a.post(
             "/api/channels/", {"channel_type": channel_type, "name": channel_type}, format="json"

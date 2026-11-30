@@ -15,6 +15,8 @@ from .serializers import ContactGroupSerializer, ContactSerializer
 class ContactViewSet(TenantScopedViewSet):
     queryset = Contact.objects.select_related("channel")
     serializer_class = ContactSerializer
+    # ?search= across the whole contact book (server side; the UI no longer filters one page).
+    search_fields = ["display_name", "zalo_user_id", "crs_customer_id", "owner_staff_ref"]
     filterset_fields = [
         "channel",
         "relationship_type",

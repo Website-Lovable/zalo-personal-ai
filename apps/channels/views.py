@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from common.audit import client_ip, log_action
+from common.limits import check_limit
 from common.tenancy import TenantScopedViewSet
 
 from .models import RISK_STATEMENT_TEXT, RISK_STATEMENT_VERSION, Channel, ChannelRiskAcknowledgement
@@ -56,6 +57,14 @@ class ChannelViewSet(TenantScopedViewSet):
             )
             qs = qs.annotate(risk_ack_cached=Exists(current))
         return qs
+
+    def perform_create(self, serializer):
+        tenant = self.get_tenant()
+        current = Channel.objects.for_tenant(tenant).count()
+        ok, msg = check_limit(tenant, "channels", current)
+        if not ok:
+            raise ValidationError({"non_field_errors": [msg]})
+        super().perform_create(serializer)
 
     def perform_update(self, serializer):
         secrets_changed = {"access_token", "refresh_token", "webhook_secret"} & set(

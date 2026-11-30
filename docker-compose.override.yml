@@ -1,0 +1,25 @@
+# Local personal-Zalo trial only. Do not commit.
+x-personal-env: &personal-env
+  ZALO_PERSONAL_UNOFFICIAL_ENABLED: "true"
+  ZALO_CHANNEL_BACKEND: real
+  # The sidecar calls Django at http://web:8000; dev settings only allow localhost.
+  ALLOWED_HOSTS: "localhost,127.0.0.1,web,appzalo.aitangtoc.com"
+  CSRF_TRUSTED_ORIGINS: "https://appzalo.aitangtoc.com"
+  # Public URL sent in invite links and other external-facing URLs.
+  PUBLIC_BASE_URL: "https://appzalo.aitangtoc.com"
+  # Real Claude; ANTHROPIC_API_KEY comes from .env (never committed).
+  LLM_PROVIDER: anthropic
+  # AI silence after the owner replies by hand (minutes; whole numbers only).
+  HUMAN_TAKEOVER_AUTO_MINUTES: "30"
+  # Lowest possible: AI auto-sends regardless of its own confidence score.
+  AI_MIN_AUTO_CONFIDENCE: "0"
+  # "00:00-00:00" = no restriction (user asked for 24/7, confirmed directly in-thread).
+  ZALO_PERSONAL_SEND_WINDOW: "00:00-00:00"
+
+services:
+  web:
+    environment: *personal-env
+  worker:
+    environment: *personal-env
+  beat:
+    environment: *personal-env

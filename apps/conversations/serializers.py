@@ -7,6 +7,7 @@ from .models import Conversation, Message, PendingOwnerSend
 
 class ConversationSerializer(TenantScopedSerializer):
     contact_name = serializers.CharField(source="contact.display_name", read_only=True)
+    assigned_to_name = serializers.CharField(source="assigned_to.username", read_only=True)
 
     class Meta:
         model = Conversation
@@ -22,6 +23,9 @@ class ConversationSerializer(TenantScopedSerializer):
             "takeover_by",
             "takeover_at",
             "takeover_until",
+            "assigned_to",
+            "assigned_to_name",
+            "is_hot_lead",
             "data_origin",
             "created_at",
             "updated_at",
@@ -32,6 +36,7 @@ class ConversationSerializer(TenantScopedSerializer):
             "takeover_by",
             "takeover_at",
             "takeover_until",
+            "is_hot_lead",
             "created_at",
             "updated_at",
         ]

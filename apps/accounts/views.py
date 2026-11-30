@@ -1,19 +1,28 @@
-from drf_spectacular.utils import extend_schema
+from django.conf import settings
+from django.db import transaction
+from drf_spectacular.openapi import OpenApiTypes
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, permissions, viewsets
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from common.audit import log_action
+from common.limits import check_limit, get_limits
+from common.models import AuditLog
 from common.tenancy import get_request_tenant
 
-from .models import User
+from .models import ChannelMember, StaffInvite, Tenant, User
 from .rbac import IsTenantMember, RolePermission
 from .serializers import (
+    AcceptInviteSerializer,
+    ChannelMemberSerializer,
     RegisterSerializer,
+    StaffInviteSerializer,
     TenantSerializer,
     TenantTokenObtainPairSerializer,
     UserSerializer,
@@ -27,6 +36,12 @@ class RegisterView(generics.CreateAPIView):
     # Brute force / signup spam protection (Phase 5 security review, finding S1).
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth_register"
+
+    def create(self, request, *args, **kwargs):
+        # Closed by default: tenants are created by the operator, users join by invitation.
+        if not settings.SELF_SIGNUP_ENABLED:
+            raise NotFound()
+        return super().create(request, *args, **kwargs)
 
 
 class LoginView(TokenObtainPairView):
@@ -53,6 +68,34 @@ class LoginView(TokenObtainPairView):
 class RefreshTokenView(TokenRefreshView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth_refresh"
+
+
+class LogoutView(APIView):
+    """Revoke the refresh token so it cannot mint new access tokens after logout.
+
+    The short-lived access token (JWT_ACCESS_MINUTES) simply expires. Idempotent: an
+    unknown, expired or already revoked token still answers 204 so logout never fails.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: list = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth_refresh"
+
+    @extend_schema(request=None, responses={204: None})
+    def post(self, request):
+        raw = request.data.get("refresh") if hasattr(request.data, "get") else None
+        if raw:
+            try:
+                token = RefreshToken(str(raw))
+                token.blacklist()
+            except TokenError:
+                return Response(status=204)
+            user = User.objects.filter(id=token.get("user_id")).only("id", "tenant_id").first()
+            log_action(
+                "auth.logout", tenant=user.tenant if user else None, user=user, request=request
+            )
+        return Response(status=204)
 
 
 class MeView(APIView):
@@ -102,7 +145,12 @@ class UserViewSet(viewsets.ModelViewSet):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
 
     def perform_create(self, serializer):
-        user = serializer.save(tenant=get_request_tenant(self.request))
+        tenant = get_request_tenant(self.request)
+        current = User.objects.filter(tenant=tenant).count()
+        ok, msg = check_limit(tenant, "users", current)
+        if not ok:
+            raise ValidationError({"non_field_errors": [msg]})
+        user = serializer.save(tenant=tenant)
         log_action(
             "user.created",
             obj=user,
@@ -124,3 +172,234 @@ class UserViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         log_action("user.deleted", obj=instance, tenant=instance.tenant, request=self.request)
         instance.delete()
+
+
+class StaffInviteViewSet(viewsets.ModelViewSet):
+    """Create and list staff invite links (admin+)."""
+
+    serializer_class = StaffInviteSerializer
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+    write_role = "admin"
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    queryset = StaffInvite.objects.all().order_by("-created_at")
+
+    def get_queryset(self):
+        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["tenant"] = get_request_tenant(self.request)
+        return ctx
+
+    def perform_destroy(self, instance):
+        log_action("invite.deleted", obj=instance, tenant=instance.tenant, request=self.request)
+        instance.delete()
+
+
+class AcceptInviteView(APIView):
+    """Public endpoint: validate a token and create the invited user account."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: list = []
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request, token):
+        invite = StaffInvite.objects.select_related("tenant").filter(token=token).first()
+        if not invite or not invite.is_valid():
+            raise NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
+        return Response(
+            {
+                "email": invite.email,
+                "role": invite.role,
+                "tenant_name": invite.tenant.name,
+            }
+        )
+
+    @extend_schema(request=AcceptInviteSerializer, responses={201: OpenApiTypes.OBJECT})
+    def post(self, request, token):
+        invite = StaffInvite.objects.select_related("tenant").filter(token=token).first()
+        if not invite or not invite.is_valid():
+            raise NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
+        serializer = AcceptInviteSerializer(
+            data=request.data, context={"invite": invite, "request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(serializer.to_representation(user), status=201)
+
+
+class ChannelMemberViewSet(viewsets.ModelViewSet):
+    """Manage which channels a staff member can access (admin+)."""
+
+    serializer_class = ChannelMemberSerializer
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+    write_role = "admin"
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    queryset = ChannelMember.objects.select_related("user", "channel").all()
+    filterset_fields = ["channel", "user"]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(user__tenant=get_request_tenant(self.request))
+
+    def perform_create(self, serializer):
+        tenant = get_request_tenant(self.request)
+        user = serializer.validated_data["user"]
+        if user.tenant_id != tenant.id:
+            raise ValidationError({"user": "Người dùng không thuộc tenant này."})
+        serializer.save()
+        log_action(
+            "channel_member.added",
+            tenant=tenant,
+            obj=user,
+            request=self.request,
+            changes={"channel_id": serializer.instance.channel_id},
+        )
+
+
+class AuditLogView(APIView):
+    """Paginated audit log for the current tenant (admin+)."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        tenant = get_request_tenant(request)
+        qs = AuditLog.objects.for_tenant(tenant).order_by("-timestamp")
+        action_filter = request.query_params.get("action")
+        if action_filter:
+            qs = qs.filter(action__startswith=action_filter)
+        limit = min(int(request.query_params.get("page_size", 50)), 200)
+        offset = int(request.query_params.get("offset", 0))
+        total = qs.count()
+        entries = qs[offset : offset + limit]
+        results = [
+            {
+                "id": e.id,
+                "action": e.action,
+                "model_name": e.model_name,
+                "object_id": e.object_id,
+                "changes": e.changes,
+                "user_id": e.user_id,
+                "username": e.user.username if e.user_id else None,
+                "timestamp": e.timestamp.isoformat(),
+            }
+            for e in entries.select_related("user")
+        ]
+        next_offset = offset + limit if offset + limit < total else None
+        return Response({"count": total, "results": results, "next": next_offset})
+
+
+class PlanView(APIView):
+    """Current tenant plan, limits, and usage (every member can read)."""
+
+    permission_classes = [IsTenantMember]
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        from apps.channels.models import Channel
+        from apps.contacts.models import Contact
+
+        tenant = get_request_tenant(request)
+        limits = get_limits(tenant)
+        return Response(
+            {
+                "tier": tenant.subscription_tier,
+                "limits": limits,
+                "usage": {
+                    "channels": Channel.objects.for_tenant(tenant).count(),
+                    "users": User.objects.filter(tenant=tenant).count(),
+                    "contacts": Contact.objects.for_tenant(tenant).count(),
+                },
+            }
+        )
+
+
+@extend_schema_view(
+    get=extend_schema(responses={200: OpenApiTypes.OBJECT}),
+    post=extend_schema(responses={201: OpenApiTypes.OBJECT}),
+)
+class OperatorTenantsView(APIView):
+    """Operator console: list all tenants (Django staff/superuser only)."""
+
+    permission_classes = [permissions.IsAdminUser]
+    serializer_class = None  # suppresses drf_spectacular.W002
+
+    def get(self, request):
+        from apps.channels.models import Channel
+
+        qs = Tenant.objects.all().order_by("-created_at")
+        limit = min(int(request.query_params.get("page_size", 50)), 200)
+        offset = int(request.query_params.get("offset", 0))
+        total = qs.count()
+        rows = []
+        for t in qs[offset : offset + limit].prefetch_related():
+            rows.append(
+                {
+                    "id": t.id,
+                    "name": t.name,
+                    "slug": t.slug,
+                    "tier": t.subscription_tier,
+                    "is_active": t.is_active,
+                    "users": User.objects.filter(tenant=t).count(),
+                    "channels": Channel.objects.filter(tenant=t).count(),
+                    "created_at": t.created_at.isoformat(),
+                }
+            )
+        return Response({"count": total, "results": rows})
+
+    def post(self, request):
+        """Create a new tenant + owner account. Body: {tenant_name, username, email?, password}."""
+        from django.utils.text import slugify
+
+        tenant_name = str(request.data.get("tenant_name", "")).strip()
+        username = str(request.data.get("username", "")).strip()
+        email = str(request.data.get("email", "")).strip()
+        password = str(request.data.get("password", ""))
+        tier = str(request.data.get("tier", "basic"))
+
+        errors = {}
+        if not tenant_name:
+            errors["tenant_name"] = ["Bắt buộc."]
+        if not username:
+            errors["username"] = ["Bắt buộc."]
+        if User.objects.filter(username=username).exists():
+            errors["username"] = ["Tên đăng nhập đã tồn tại."]
+        if len(password) < 8:
+            errors["password"] = ["Mật khẩu tối thiểu 8 ký tự."]
+        if tier not in ("basic", "pro", "enterprise"):
+            tier = "basic"
+        if errors:
+            raise ValidationError(errors)
+
+        with transaction.atomic():
+            base = slugify(tenant_name) or "tenant"
+            slug, n = base, 1
+            while Tenant.objects.filter(slug=slug).exists():
+                n += 1
+                slug = f"{base}-{n}"
+
+            tenant = Tenant.objects.create(name=tenant_name, slug=slug, subscription_tier=tier)
+            user = User(username=username, email=email, tenant=tenant, role=User.Role.OWNER)
+            user.set_password(password)
+            user.save()
+            log_action(
+                "operator.tenant_created",
+                tenant=tenant,
+                user=request.user,
+                obj=tenant,
+                changes={"tenant_name": tenant_name, "owner": username, "tier": tier},
+                request=request,
+            )
+        return Response(
+            {
+                "id": tenant.id,
+                "name": tenant.name,
+                "slug": tenant.slug,
+                "tier": tenant.subscription_tier,
+                "owner_username": user.username,
+            },
+            status=201,
+        )

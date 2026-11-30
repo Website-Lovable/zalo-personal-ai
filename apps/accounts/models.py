@@ -1,5 +1,8 @@
+import uuid
+
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 from common.models import TimestampMixin
 
@@ -28,6 +31,8 @@ class User(AbstractUser):
     class Role(models.TextChoices):
         OWNER = "owner", "Chủ tài khoản"
         ADMIN = "admin", "Quản trị"
+        TEAM_LEAD = "team_lead", "Trưởng nhóm"
+        STAFF = "staff", "Nhân viên"
         VIEWER = "viewer", "Chỉ xem"
 
     tenant = models.ForeignKey(
@@ -42,3 +47,33 @@ class User(AbstractUser):
         from .rbac import role_at_least
 
         return role_at_least(self.role, minimum)
+
+
+class ChannelMember(TimestampMixin):
+    """Controls which channels a staff/team_lead user can access."""
+
+    channel = models.ForeignKey(
+        "zalo_channels.Channel", on_delete=models.CASCADE, related_name="members"
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="channel_memberships")
+
+    class Meta:
+        unique_together = [("channel", "user")]
+        ordering = ["id"]
+
+
+class StaffInvite(TimestampMixin):
+    """Single-use invite token; expires in 7 days. Created by admin/owner."""
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="invites")
+    email = models.EmailField(blank=True)
+    role = models.CharField(max_length=10, choices=User.Role.choices, default=User.Role.STAFF)
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    invited_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sent_invites"
+    )
+
+    def is_valid(self) -> bool:
+        return self.used_at is None and self.expires_at > timezone.now()

@@ -1,7 +1,10 @@
+import csv
 import hashlib
+import io
 from functools import lru_cache
 
 from django.contrib.staticfiles import finders
+from django.http import HttpResponse
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from drf_spectacular.types import OpenApiTypes
@@ -10,7 +13,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.rbac import IsTenantMember
+from apps.accounts.rbac import IsTenantMember, RolePermission
 from common.tenancy import get_request_tenant
 
 from . import analytics
@@ -31,6 +34,8 @@ STAT_FIELDS = [
     "messages_in_today",
     "messages_out_today",
     "ai_auto_sent_today",
+    "hot_leads_open",
+    "conversations_assigned",
 ]
 
 
@@ -81,6 +86,50 @@ class ActivityView(APIView):
         except ValueError:
             limit = 30
         return Response({"results": analytics.activity(get_request_tenant(request), limit)})
+
+
+class AnalyticsExportView(APIView):
+    """Download daily analytics as CSV (admin+)."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    def get(self, request):
+        try:
+            days = max(1, min(int(request.query_params.get("days", 30)), 90))
+        except ValueError:
+            days = 30
+        tenant = get_request_tenant(request)
+        data = analytics.analytics(tenant, days)
+        n = len(data["days"])
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(
+            [
+                "date",
+                "inbound",
+                "ai_sent",
+                "approved_sent",
+                "conversations_created",
+                "hot_leads",
+            ]
+        )
+        zero = [0] * n
+        for i, day in enumerate(data["days"]):
+            w.writerow(
+                [
+                    day,
+                    data["messages"]["inbound"][i],
+                    data["messages"]["ai_sent"][i],
+                    data["messages"]["approved_sent"][i],
+                    data.get("conversations", {}).get("created", zero)[i],
+                    data.get("hot_leads", {}).get("hot_leads", zero)[i],
+                ]
+            )
+        resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="analytics-{days}d.csv"'
+        return resp
 
 
 class NotificationTicketView(APIView):
@@ -138,3 +187,51 @@ def app_shell(request, path=""):
     response["X-Content-Type-Options"] = "nosniff"
     response["Referrer-Policy"] = "same-origin"
     return response
+
+
+LANDING_CSP = (
+    "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+)
+
+
+@never_cache
+def landing(request):
+    response = render(request, "dashboard/landing.html", {"asset_version": asset_version()})
+    response["Content-Security-Policy"] = LANDING_CSP
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Referrer-Policy"] = "same-origin"
+    return response
+
+
+class OnboardingView(APIView):
+    """Return onboarding checklist status for the current tenant."""
+
+    permission_classes = [IsTenantMember]
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        from apps.channels.models import Channel
+        from apps.contacts.models import Contact
+        from apps.conversations.models import Conversation
+
+        tenant = get_request_tenant(request)
+        has_channel = Channel.objects.for_tenant(tenant).exists()
+        has_contact = Contact.objects.for_tenant(tenant).exists()
+        has_conversation = Conversation.objects.filter(channel__tenant=tenant).exists()
+        has_staff = tenant.users.filter(role__in=["staff", "team_lead", "admin"]).exists()
+        return Response(
+            {
+                "steps": [
+                    {"id": "channel", "label": "Kết nối kênh Zalo", "done": has_channel},
+                    {"id": "contact", "label": "Nhập danh sách liên hệ", "done": has_contact},
+                    {
+                        "id": "conversation",
+                        "label": "Nhận hội thoại đầu tiên",
+                        "done": has_conversation,
+                    },  # noqa: E501
+                    {"id": "staff", "label": "Mời nhân viên vào hệ thống", "done": has_staff},
+                ],
+                "all_done": all([has_channel, has_contact, has_conversation, has_staff]),
+            }
+        )

@@ -19,7 +19,7 @@
     approval_source: { inbound_reply: "Trả lời tin đến", aiva_outreach: "Tin chăm sóc từ Sales AI" },
     approval_kind: { draft: "Bản nháp", escalation: "Cần người xử lý" },
     rule_action: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời", escalate: "Chuyển cấp trên" },
-    role: { owner: "Chủ tài khoản", admin: "Quản trị", viewer: "Chỉ xem" },
+    role: { owner: "Chủ tài khoản", admin: "Quản trị", team_lead: "Trưởng nhóm", staff: "Nhân viên", viewer: "Chỉ xem" },
     outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
@@ -104,7 +104,8 @@
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
   };
-  const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false };
+  // dirty: the user typed into a field on the current page; live events must not redraw it.
+  const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false };
 
   class ApiError extends Error {
     constructor(status, data) {
@@ -149,9 +150,14 @@
     if (!res.ok) throw new ApiError(res.status, data);
     return data;
   }
-  const can = (min) => ({ viewer: 1, admin: 2, owner: 3 }[state.me && state.me.role] || 0) >= { viewer: 1, admin: 2, owner: 3 }[min];
+  const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
+  const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
 
   function logout() {
+    // Revoke the refresh token on the server (best effort) so a copied token stops working.
+    if (state.refresh) {
+      fetch("/api/auth/logout/", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: state.refresh }) }).catch(() => {});
+    }
     state.access = null; state.refresh = null; state.me = null; store.set("zai.refresh", null);
     if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
     render();
@@ -193,8 +199,29 @@
     const msg = messages[ev.type] && messages[ev.type]();
     if (msg) toast(msg, ev.type === "aiva.outbox_dead" || ev.status === "restricted" ? "error" : "");
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => { loadStats(); if (current && current.live) current.live(ev); }, 400);
+    refreshTimer = setTimeout(() => {
+      loadStats();
+      if (!current || !current.live) return;
+      // Never wipe a draft being edited: offer a reload instead of redrawing the page.
+      if (state.dirty) showUpdateBar(ev); else current.live(ev);
+    }, 400);
   }
+  function showUpdateBar(ev) {
+    const main = document.querySelector("main");
+    if (!main || document.getElementById("update-bar")) return;
+    const reload = h("button", { class: "btn small", text: "Tải lại" });
+    reload.addEventListener("click", () => {
+      if (!confirm("Tải lại trang? Nội dung bạn đang soạn sẽ mất.")) return;
+      state.dirty = false;
+      if (current && current.live) current.live(ev);
+    });
+    main.prepend(h("div", { id: "update-bar", class: "banner info", role: "status" },
+      h("span", { class: "grow", text: "Có cập nhật mới. Nội dung bạn đang soạn vẫn được giữ nguyên." }), reload));
+  }
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t && t.closest && t.closest("main") && t.matches("textarea, input:not([type=search]), select")) state.dirty = true;
+  });
 
   // --- Shell -------------------------------------------------------------------------
   const NAV = [
@@ -271,7 +298,45 @@
       holder.replaceChildren(errorBox(e));
     }
   }
-  function mount(node) { document.getElementById("app").replaceChildren(node); }
+  function mount(node) { state.dirty = false; document.getElementById("app").replaceChildren(node); }
+
+  // "Tải thêm" button that follows the API's `next` page link and appends rows to `box`.
+  function moreButton(box, next, renderRow) {
+    if (!next) return null;
+    const btn = h("button", { class: "btn block", text: "Tải thêm" });
+    let url = next;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const u = new URL(url, location.origin);
+        const data = await api(u.pathname + u.search);
+        box.append(...data.results.map(renderRow));
+        url = data.next;
+        if (!url) btn.remove(); else btn.disabled = false;
+      } catch (e) { toast(e.message, "error"); btn.disabled = false; }
+    });
+    return btn;
+  }
+  // Search box + server-side results + "Tải thêm". Keeps the query across live redraws.
+  async function searchableList(o) {
+    const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder });
+    const results = h("div", { class: "stack" });
+    let seq = 0;
+    const load = async () => {
+      const q = search.value.trim();
+      o.setQuery(search.value);
+      const mine = ++seq;
+      let data;
+      try { data = await api(o.url(q)); } catch (e) { if (mine === seq) results.replaceChildren(errorBox(e)); return; }
+      if (mine !== seq) return; // a newer search already answered
+      const box = h("div", { class: "list" }, data.results.map(o.row));
+      results.replaceChildren(data.results.length ? box : empty(o.emptyText(q)), moreButton(box, data.next, o.row) || "");
+    };
+    search.addEventListener("input", debounce(load, 300));
+    await load();
+    return h("div", { class: "stack" }, search, results);
+  }
+  function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   function select(name, options, value, attrs) {
     return h("select", { name, id: name, ...(attrs || {}) }, Object.entries(options).map(([v, t]) => h("option", { value: v, selected: v === value ? true : null, text: t })));
@@ -282,8 +347,9 @@
   async function viewDashboard() {
     current = { live: () => viewDashboard() };
     await page("Tổng quan", async () => {
-      const [stats, data, activity] = await Promise.all([
+      const [stats, data, activity, onboarding] = await Promise.all([
         api("/api/dashboard/stats/"), api("/api/dashboard/analytics/?days=7"), api("/api/dashboard/activity/?limit=15"),
+        api("/api/dashboard/onboarding/"),
       ]);
       state.stats = stats;
       const kpi = (value, text, href, alert) => h(href ? "a" : "div", { class: "card kpi list-item" + (alert ? " alert" : ""), href }, h("div", { class: "value", text: typeof value === "string" ? value : fmtNum(value) }), h("div", { class: "label", text }));
@@ -291,7 +357,21 @@
         ? h("div", { class: "card row spread" }, h("div", { class: "grow" }, h("h2", { text: "Dừng khẩn cấp" }), h("p", { class: "muted small", text: "Tắt ngay mọi tin AI tự gửi trên tất cả kênh." })), h("button", { class: "btn danger", onclick: emergencyStop, text: "Dừng AI" }))
         : null;
       const restricted = stats.channels_restricted ? h("a", { class: "banner warn", href: "#/channels", text: stats.channels_restricted + " kênh đang bị hạn chế. Xem chi tiết →" }) : null;
+      const onboardingLinks = { channel: "#/channels", contact: "#/contacts", conversation: "#/conversations", staff: "#/settings/staff" };
+      const onboardingWidget = (!onboarding.all_done)
+        ? h("div", { class: "card" },
+            h("h2", { text: "🚀 Bắt đầu nhanh" }),
+            h("p", { class: "muted small", text: "Hoàn thành các bước sau để sử dụng đầy đủ tính năng." }),
+            h("ul", { class: "plain stack" },
+              ...onboarding.steps.map(step =>
+                h("li", { class: "check-item" + (step.done ? " ack" : "") },
+                  h("span", { class: "chip " + (step.done ? "ok" : ""), text: step.done ? "✓" : "○" }),
+                  step.done
+                    ? h("span", { text: step.label })
+                    : h("a", { href: onboardingLinks[step.id], text: step.label + " →" })))))
+        : null;
       return h("div", { class: "stack" },
+        onboardingWidget,
         restricted,
         h("div", { class: "kpis" },
           kpi(stats.pending_approvals, "Chờ duyệt", "#/approvals", stats.pending_approvals > 0),
@@ -300,6 +380,8 @@
           kpi(stats.ai_auto_sent_today, "AI tự trả lời hôm nay", "#/analytics"),
           kpi(stats.pending_owner_sends, "Chờ chủ gửi", "#/owner-sends", stats.pending_owner_sends > 0),
           kpi(stats.conversations_taken_over, "Đang tiếp quản", "#/conversations"),
+          kpi(stats.hot_leads_open || 0, "Lead nóng đang mở", "#/analytics", (stats.hot_leads_open || 0) > 0),
+          kpi(stats.conversations_assigned || 0, "Hội thoại có nhân viên", "#/conversations"),
           kpi(stats.contacts_with_consent + "/" + stats.contacts, "Liên hệ có đồng ý", "#/contacts"),
           kpi(stats.channels_active + "/" + stats.channels, "Kênh hoạt động", "#/channels")),
         control,
@@ -336,6 +418,32 @@
     return h("div", {}, svg, legend);
   }
 
+  function lineChart(days, series) {
+    const W = 320, H = 110, pad = 28, n = days.length;
+    const max = Math.max(1, ...series.flatMap((sr) => sr.values));
+    const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Biểu đồ xu hướng" });
+    for (let i = 0; i <= 2; i++) {
+      const y = 8 + ((H - 25) * i) / 2;
+      svg.append(s("line", { x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border)" }));
+      svg.append(s("text", { x: 0, y: y + 3 }, String(Math.round(max * (1 - i / 2)))));
+    }
+    const xOf = (i) => pad + (i + 0.5) * (W - pad) / n;
+    const yOf = (v) => 8 + (H - 25) * (1 - v / max);
+    series.forEach(({ values, color }) => {
+      const pts = values.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+      svg.append(s("polyline", { points: pts, fill: "none", "stroke-width": "2", "stroke-linejoin": "round" }));
+      svg.lastElementChild.style.stroke = color;
+    });
+    const step = Math.max(1, Math.floor(n / 7));
+    days.forEach((day, i) => {
+      if (i % step === 0 || i === n - 1)
+        svg.append(s("text", { x: xOf(i).toFixed(1), y: H - 6, "text-anchor": "middle" }, day.slice(8, 10) + "/" + day.slice(5, 7)));
+    });
+    const legend = h("div", { class: "legend" }, series.map(({ color, name }) => h("span", {}, h("i", { "data-color": color }), name)));
+    legend.querySelectorAll("i").forEach((el) => { el.style.background = el.dataset.color; });
+    return h("div", {}, svg, legend);
+  }
+
   function bars(entries, labeler) {
     const max = Math.max(1, ...entries.map(([, v]) => v));
     return h("div", { class: "bars" }, entries.map(([k, v]) => {
@@ -363,7 +471,7 @@
         [["pending", "Chờ duyệt"], ["mine", "Của tôi"], ["approved", "Đã duyệt"], ["rejected", "Từ chối"], ["expired", "Hết hạn"]].map(([k, t]) =>
           h("button", { class: "btn small", "aria-pressed": String(approvalTab === k), onclick: () => { approvalTab = k; viewApprovals(); }, text: t })));
       const list = data.results.length ? h("div", { class: "list" }, data.results.map(approvalCard)) : empty(approvalTab === "mine" && !(state.me && state.me.staff_ref) ? "Tài khoản của bạn chưa có mã nhân viên (staff_ref) nên chưa có mục được giao." : "Không có mục nào.");
-      return h("div", { class: "stack" }, tabs, list);
+      return h("div", { class: "stack" }, tabs, list, data.results.length ? moreButton(list, data.next, approvalCard) : null);
     });
   }
 
@@ -403,25 +511,28 @@
   }
 
   // Conversations -----------------------------------------------------------------------
+  let conversationQuery = "";
   async function viewConversations() {
     current = { live: (ev) => { if (ev.type === "message.inbound") viewConversations(); } };
     await page("Hội thoại", async () => {
-      const [convs, contacts] = await Promise.all([api("/api/conversations/?status=active"), api("/api/contacts/")]);
-      const names = Object.fromEntries(contacts.results.map((c) => [c.id, c]));
-      if (!convs.results.length) return empty("Chưa có hội thoại nào.");
-      return h("div", { class: "list" }, convs.results.map((c) => h("a", { class: "card list-item row", href: "#/conversations/" + c.id },
+      const row = (c) => h("a", { class: "card list-item row", href: "#/conversations/" + c.id },
         h("div", { class: "grow" },
-          h("div", { class: "row" }, h("strong", { class: "ellipsis grow", text: c.contact_name || (names[c.contact] || {}).display_name || "#" + c.contact }), originChip(c.data_origin)),
+          h("div", { class: "row" }, h("strong", { class: "ellipsis grow", text: c.contact_name || "#" + c.contact }), originChip(c.data_origin)),
           h("div", { class: "row small muted" },
             h("span", { class: "grow", text: "Tin cuối: " + fmtTime(c.last_message_at) }),
-            c.human_takeover ? chip("Đang tiếp quản", "warn") : !c.ai_enabled ? chip("Tắt AI") : chip("AI bật", "ok"))))));
+            c.human_takeover ? chip("Đang tiếp quản", "warn") : !c.ai_enabled ? chip("Tắt AI") : chip("AI bật", "ok"))));
+      return searchableList({
+        placeholder: "Tìm theo tên khách…", query: () => conversationQuery, setQuery: (q) => { conversationQuery = q; },
+        url: (q) => "/api/conversations/?status=active" + (q ? "&search=" + encodeURIComponent(q) : ""),
+        row, emptyText: (q) => (q ? "Không tìm thấy hội thoại." : "Chưa có hội thoại nào."),
+      });
     });
   }
 
   async function viewConversation(id) {
     current = { live: (ev) => { if (ev.conversation_id === Number(id) || (ev.type || "").startsWith("approval")) viewConversation(id); } };
     await page("Hội thoại", async () => {
-      const [conv, msgs] = await Promise.all([api(`/api/conversations/${id}/`), api(`/api/conversations/${id}/messages/?page_size=100`)]);
+      const [conv, msgs] = await Promise.all([api(`/api/conversations/${id}/`), api(`/api/conversations/${id}/messages/?latest=1&page_size=100`)]);
       const contact = await api(`/api/contacts/${conv.contact}/`);
       const list = h("div", { class: "messages" }, msgs.results.map((m) => h("div", { class: "bubble " + (m.direction === "inbound" ? "in" : "out") },
         m.content,
@@ -448,8 +559,9 @@
       });
       return h("div", { class: "stack" },
         h("div", { class: "card stack" },
-          h("div", { class: "row spread" }, h("a", { href: "#/contacts/" + contact.id, class: "grow" }, h("strong", { text: contact.display_name })), originChip(conv.data_origin)),
+          h("div", { class: "row spread" }, h("a", { href: "#/contacts/" + contact.id, class: "grow" }, h("strong", { text: contact.display_name })), conv.is_hot_lead ? chip("🔥 Lead nóng", "danger") : null, originChip(conv.data_origin)),
           h("div", { class: "row" }, chip(label("relationship", contact.relationship_type)), chip(label("reply_permission", contact.reply_permission)), chip(label("consent", contact.consent_status), contact.has_consent ? "ok" : "")),
+          conv.assigned_to ? h("div", { class: "row small muted" }, h("span", { text: "Phụ trách: " }), h("strong", { text: conv.assigned_to_name || conv.assigned_to })) : null,
           conv.human_takeover ? h("div", { class: "banner warn small", text: "Đang có người tiếp quản" + (conv.takeover_until ? " đến " + fmtTime(conv.takeover_until) : "") + ". AI không trả lời." }) : null,
           controls),
         msgs.results.length ? list : empty("Chưa có tin nhắn."),
@@ -483,20 +595,14 @@
   async function viewContacts() {
     current = null;
     await page("Liên hệ", async () => {
-      const data = await api("/api/contacts/?page_size=200");
-      const search = h("input", { type: "search", placeholder: "Tìm theo tên…", value: contactQuery, "aria-label": "Tìm liên hệ" });
-      const listBox = h("div", { class: "list" });
-      const draw = () => {
-        const q = search.value.trim().toLowerCase();
-        contactQuery = search.value;
-        const rows = data.results.filter((c) => !q || c.display_name.toLowerCase().includes(q));
-        listBox.replaceChildren(...(rows.length ? rows.map((c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
-          h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
-          h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")))) : [empty("Không tìm thấy liên hệ.")]));
-      };
-      search.addEventListener("input", draw);
-      draw();
-      return h("div", { class: "stack" }, search, listBox);
+      const row = (c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
+        h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
+        h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")));
+      return searchableList({
+        placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
+        url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
+        row, emptyText: (q) => (q ? "Không tìm thấy liên hệ." : "Chưa có liên hệ."),
+      });
     });
   }
 
@@ -599,17 +705,44 @@
       const totalIn = sum(data.messages.inbound), aiSent = sum(data.messages.ai_sent), approvedSent = sum(data.messages.approved_sent);
       const outcomes = Object.entries(data.ai_outcomes).filter(([, v]) => v > 0);
       const approvals = Object.entries(data.approvals).filter(([, v]) => v > 0);
-      return h("div", { class: "stack" }, tabs,
+      const hotTotal = data.hot_leads_total || 0;
+      const convCreated = (data.conversations || {}).created || [];
+      const hotLeadsSeries = (data.hot_leads || {}).hot_leads || [];
+      const exportBtn = h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
+      const staffRows = (data.staff_stats || []).length
+        ? h("table", { class: "data-table" },
+            h("thead", {}, h("tr", {}, h("th", { text: "Nhân viên" }), h("th", { text: "Phụ trách" }), h("th", { text: "Đang xử lý" }), h("th", { text: "Đã lưu trữ" }), h("th", { text: "Lead nóng" }))),
+            h("tbody", {}, ...(data.staff_stats || []).map((r) => h("tr", {},
+              h("td", { text: r.username }), h("td", { text: fmtNum(r.total) }),
+              h("td", { text: fmtNum(r.active) }), h("td", { text: fmtNum(r.archived) }), h("td", { text: fmtNum(r.hot) })))))
+        : empty("Chưa có phân công.");
+      const channelRows = (data.channel_stats || []).length
+        ? h("table", { class: "data-table" },
+            h("thead", {}, h("tr", {}, h("th", { text: "Kênh" }), h("th", { text: "Tin nhắn" }), h("th", { text: "Đến" }), h("th", { text: "AI gửi" }))),
+            h("tbody", {}, ...(data.channel_stats || []).map((r) => h("tr", {},
+              h("td", {}, h("span", { text: r.channel_name || "—" }), h("span", { class: "muted small", text: " (" + (r.channel_type || "") + ")" })),
+              h("td", { text: fmtNum(r.messages) }), h("td", { text: fmtNum(r.inbound) }), h("td", { text: fmtNum(r.ai_sent) })))))
+        : empty("Chưa có dữ liệu kênh.");
+      return h("div", { class: "stack" }, h("div", { class: "row spread" }, tabs, exportBtn),
         h("div", { class: "kpis" },
           h("div", { class: "card kpi" }, h("div", { class: "value", text: fmtNum(totalIn) }), h("div", { class: "label", text: "Tin đến" })),
           h("div", { class: "card kpi" }, h("div", { class: "value", text: fmtNum(aiSent) }), h("div", { class: "label", text: "AI tự gửi" })),
           h("div", { class: "card kpi" }, h("div", { class: "value", text: fmtNum(approvedSent) }), h("div", { class: "label", text: "Gửi sau khi duyệt" })),
+          h("div", { class: "card kpi" + (hotTotal > 0 ? " alert" : "") }, h("div", { class: "value", text: fmtNum(hotTotal) }), h("div", { class: "label", text: "Lead nóng" })),
           h("div", { class: "card kpi" }, h("div", { class: "value", text: data.approval_median_minutes === null ? "—" : data.approval_median_minutes + "′" }), h("div", { class: "label", text: "Thời gian duyệt (trung vị)" }))),
-        h("div", { class: "card" }, h("h2", { text: "Tin nhắn theo ngày" }), messageChart(data)),
+        h("div", { class: "grid-2" },
+          h("div", { class: "card" }, h("h2", { text: "Tin nhắn theo ngày" }), messageChart(data)),
+          h("div", { class: "card" }, h("h2", { text: "Xu hướng hội thoại & lead nóng" }),
+            lineChart(data.days, [
+              { name: "Hội thoại mới", color: "var(--primary)", values: convCreated },
+              { name: "Lead nóng", color: "var(--alert, #e55)", values: hotLeadsSeries },
+            ]))),
         h("div", { class: "grid-2" },
           h("div", { class: "card" }, h("h2", { text: "AI đã xử lý thế nào" }), outcomes.length ? bars(outcomes, (k) => label("outcome", k)) : empty("Chưa có dữ liệu."),
             h("p", { class: "muted small", text: "Độ tin cậy trung bình: " + (data.ai_avg_confidence === null ? "—" : Math.round(data.ai_avg_confidence * 100) + "%") })),
           h("div", { class: "card" }, h("h2", { text: "Hàng đợi duyệt" }), approvals.length ? bars(approvals, (k) => label("approval_status", k)) : empty("Chưa có dữ liệu."))),
+        h("div", { class: "card" }, h("div", { class: "row spread" }, h("h2", { text: "Hiệu suất nhân viên" })), staffRows),
+        h("div", { class: "card" }, h("h2", { text: "Chi tiết theo kênh" }), channelRows),
         h("div", { class: "grid-2" },
           h("div", { class: "card" }, h("h2", { text: "Theo loại kênh" }), Object.keys(data.messages_by_channel_type).length ? bars(Object.entries(data.messages_by_channel_type), (k) => label("channel_type", k)) : empty("Chưa có dữ liệu.")),
           h("div", { class: "card" }, h("h2", { text: "Sử dụng Claude API" }), h("dl", { class: "kv" },
@@ -636,7 +769,10 @@
       ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt"],
       ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi"],
       ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],
-    ];
+      can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách"] : null,
+      can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng"] : null,
+      (state.me && state.me.is_staff) ? ["#/operator", "Operator Console", "Quản lý tất cả tenants (staff only)"] : null,
+    ].filter(Boolean);
     mount(shell("Cài đặt", h("div", { class: "list" }, items.map(([href, t, d]) => h("a", { class: "card list-item", href }, h("strong", { text: t }), h("div", { class: "muted small", text: d }))))));
   }
 
@@ -786,19 +922,180 @@
   async function viewSettingsAccount() {
     current = null;
     await page("Tài khoản & người dùng", async () => {
-      const [tenant, users] = await Promise.all([api("/api/tenant/"), can("admin") ? api("/api/users/") : Promise.resolve({ results: [] })]);
+      const [tenant, users, plan] = await Promise.all([
+        api("/api/tenant/"),
+        can("admin") ? api("/api/users/") : Promise.resolve({ results: [] }),
+        api("/api/plan/"),
+      ]);
       const name = h("input", { id: "tenant_name", value: tenant.name, disabled: can("owner") ? null : true });
       const ref = h("input", { id: "external_ref", value: tenant.external_ref || "", disabled: can("owner") ? null : true });
       const save = h("button", { class: "btn primary block", text: "Lưu" });
       save.addEventListener("click", async () => {
         try { state.tenant = await api("/api/tenant/", { method: "PATCH", body: { name: name.value, external_ref: ref.value } }); toast("Đã lưu."); } catch (e) { toast(e.message, "error"); }
       });
+      const tierLabel = { basic: "Basic", pro: "Pro", enterprise: "Enterprise" };
+      const usageBar = (used, max, label) => {
+        const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
+        const warn = pct >= 80;
+        const bar = h("div", { class: "track" }, h("div", { class: "fill" + (warn ? " warn" : "") }));
+        bar.querySelector(".fill").style.width = pct + "%";
+        return h("div", { class: "bar-row" }, h("span", { class: "ellipsis", text: label }), bar, h("span", { class: "num", text: used + "/" + (max || "∞") }));
+      };
       return h("div", { class: "stack" },
         h("div", { class: "card" }, h("h2", { text: "Tài khoản" }), field("Tên", name), field("Mã tenant bên CRS (external_ref)", ref),
-          h("p", { class: "muted small", text: "Gói: " + tenant.subscription_tier }), can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
+          can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
+        h("div", { class: "card" }, h("h2", { text: "Gói dịch vụ" }),
+          h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(plan.tier === "basic" ? "Free" : plan.tier === "pro" ? "Pro" : "Enterprise", plan.tier === "basic" ? "" : "ok")),
+          h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
         users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small" },
           h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"))))) : null);
     });
+  }
+
+  async function viewOperator() {
+    current = null;
+    await page("Operator Console", async () => {
+      const data = await api("/api/operator/tenants/");
+      const rows = (data.results || []);
+
+      // Create tenant form
+      const inTenant = h("input", { id: "op_tenant_name", type: "text", placeholder: "VD: Công ty ABC" });
+      const inUser = h("input", { id: "op_username", type: "text", placeholder: "VD: abc_owner" });
+      const inEmail = h("input", { id: "op_email", type: "email", placeholder: "owner@example.com (tuỳ chọn)" });
+      const inPass = h("input", { id: "op_password", type: "password", placeholder: "Tối thiểu 8 ký tự" });
+      const selTier = select("op_tier", { basic: "Basic (miễn phí)", pro: "Pro", enterprise: "Enterprise" }, "basic");
+      const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
+      const createForm = h("form", { class: "stack" },
+        field("Tên tổ chức / doanh nghiệp", inTenant),
+        field("Tên đăng nhập chủ tài khoản", inUser),
+        field("Email (tuỳ chọn)", inEmail),
+        field("Mật khẩu tạm thời", inPass),
+        field("Gói dịch vụ", selTier),
+        createBtn);
+      createForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        createBtn.disabled = true;
+        try {
+          const body = {
+            tenant_name: inTenant.value,
+            username: inUser.value,
+            email: inEmail.value,
+            password: inPass.value,
+            tier: selTier.value,
+          };
+          const r = await api("/api/operator/tenants/", { method: "POST", body });
+          toast(`Đã tạo tenant "${r.name}" — tài khoản: ${r.owner_username}`);
+          viewOperator();
+        } catch (e) { toast(e.message, "error"); createBtn.disabled = false; }
+      });
+
+      return h("div", { class: "stack" },
+        h("div", { class: "card" },
+          h("h2", { text: "Tạo tenant mới" }),
+          h("p", { class: "muted small", text: "Khởi tạo tổ chức mới và tài khoản chủ sở hữu (owner) của họ." }),
+          createForm),
+        h("div", { class: "card" },
+          h("h2", { text: "Danh sách tenants" }),
+          h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
+          h("div", { class: "table-wrap" },
+            h("table", { class: "data-table" },
+              h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }))),
+              h("tbody", {}, ...rows.map((t) => h("tr", {},
+                h("td", {}, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
+                h("td", {}, chip(t.tier, t.tier === "pro" ? "info" : t.tier === "enterprise" ? "ok" : "")),
+                h("td", { text: t.channels }), h("td", { text: t.users }),
+                h("td", { class: "muted small", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
+                h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger")))))))));
+    });
+  }
+
+  // --- Nhân viên (Staff management) --------------------------------------------------
+  async function viewSettingsStaff() {
+    current = null;
+    await page("Nhân viên", async () => {
+      const [users, invites] = await Promise.all([api("/api/users/"), api("/api/invites/")]);
+      const staffRoles = ["team_lead", "staff", "viewer"];
+      const userRows = users.results.map((u) => {
+        const roleSelect = can("owner") ? select("role_" + u.id, Object.fromEntries(staffRoles.map((r) => [r, label("role", r)])), u.role) : null;
+        if (roleSelect) roleSelect.addEventListener("change", async () => {
+          try { await api(`/api/users/${u.id}/`, { method: "PATCH", body: { role: roleSelect.value } }); toast("Đã cập nhật vai trò."); } catch (e) { toast(e.message, "error"); roleSelect.value = u.role; }
+        });
+        return h("div", { class: "row small card flat" },
+          h("strong", { class: "grow", text: u.username }),
+          u.email ? h("span", { class: "muted small", text: u.email }) : null,
+          roleSelect || chip(label("role", u.role)),
+          u.is_active ? null : chip("Đã khóa", "danger"));
+      });
+      const inviteRows = invites.results.map((inv) => h("div", { class: "row small" },
+        h("span", { class: "grow", text: inv.email || "(chưa gắn email)" }),
+        chip(label("role", inv.role)),
+        inv.is_valid ? chip("Còn hiệu lực", "ok") : chip("Đã dùng / hết hạn"),
+        h("span", { class: "muted small", text: fmtTime(inv.expires_at) }),
+        can("admin") && inv.is_valid ? h("button", { class: "btn small", onclick: () => { navigator.clipboard.writeText(inv.invite_url || "").then(() => toast("Đã copy link mời.")); }, text: "Copy link" }) : null,
+        can("admin") ? h("button", { class: "btn small ghost", onclick: async () => { if (!confirm("Xóa lời mời này?")) return; try { await api(`/api/invites/${inv.id}/`, { method: "DELETE" }); viewSettingsStaff(); } catch (e) { toast(e.message, "error"); } }, text: "Xóa" }) : null));
+      let createInvite = null;
+      if (can("admin")) {
+        const email = h("input", { id: "inv_email", type: "email", placeholder: "email@domain.com (không bắt buộc)" });
+        const role = select("inv_role", { staff: "Nhân viên", team_lead: "Trưởng nhóm", viewer: "Chỉ xem" }, "staff");
+        const btn = h("button", { class: "btn primary block", text: "Tạo link mời" });
+        btn.addEventListener("click", async () => {
+          try {
+            const inv = await api("/api/invites/", { method: "POST", body: { email: email.value.trim(), role: role.value } });
+            await navigator.clipboard.writeText(inv.invite_url || "").catch(() => {});
+            toast("Đã tạo và copy link mời."); viewSettingsStaff();
+          } catch (e) { toast(e.message, "error"); }
+        });
+        createInvite = h("div", { class: "card" }, h("h2", { text: "Mời nhân viên mới" }), field("Email (tùy chọn)", email), field("Vai trò", role), btn);
+      }
+      return h("div", { class: "stack" },
+        h("div", { class: "card" }, h("h2", { text: "Người dùng hiện tại" }), userRows.length ? h("div", { class: "list" }, userRows) : empty("Chưa có người dùng.")),
+        invites.results.length ? h("div", { class: "card" }, h("h2", { text: "Link mời đã tạo" }), h("div", { class: "stack" }, inviteRows)) : null,
+        createInvite);
+    });
+  }
+
+  async function viewSettingsAudit() {
+    current = null;
+    await page("Nhật ký hệ thống", async () => {
+      const data = await api("/api/audit-log/?page_size=50");
+      const rows = data.results.map((e) => h("tr", {},
+        h("td", { class: "small muted", text: fmtTime(e.timestamp) }),
+        h("td", {}, h("code", { class: "small", text: e.action })),
+        h("td", { class: "small", text: e.username || "—" }),
+        h("td", { class: "small muted", text: e.model_name + (e.object_id ? " #" + e.object_id : "") })));
+      const table = h("div", { class: "table-wrap" }, h("table", { class: "simple" },
+        h("thead", {}, h("tr", {}, ["Thời gian", "Hành động", "Người dùng", "Đối tượng"].map((t) => h("th", { text: t })))),
+        h("tbody", {}, rows)));
+      return h("div", { class: "stack" },
+        h("div", { class: "card" }, h("h2", { text: "Lịch sử thao tác (50 mới nhất)" }), rows.length ? table : empty("Chưa có nhật ký.")));
+    });
+  }
+
+  async function viewAcceptInvite(token) {
+    current = null;
+    let invite;
+    try { invite = await fetch(`/api/auth/invite/${token}/`).then((r) => r.ok ? r.json() : Promise.reject(r)); }
+    catch (e) { mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Liên kết không hợp lệ" }), h("p", { class: "muted", text: "Link mời đã được dùng hoặc đã hết hạn." })))); return; }
+    const user = h("input", { id: "inv_username", autocomplete: "username", required: true, placeholder: "Tên đăng nhập" });
+    const name = h("input", { id: "inv_name", placeholder: "Tên hiển thị (không bắt buộc)" });
+    const pass = h("input", { id: "inv_password", type: "password", autocomplete: "new-password", required: true, placeholder: "Mật khẩu" });
+    const btn = h("button", { class: "btn primary block", type: "submit", text: "Tạo tài khoản" });
+    const err = h("div", { class: "banner danger small hidden" });
+    const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Tên hiển thị", name), field("Mật khẩu (tối thiểu 8 ký tự)", pass), err, btn);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault(); btn.disabled = true; err.classList.add("hidden");
+      try {
+        const res = await fetch(`/api/auth/invite/${token}/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user.value, first_name: name.value, password: pass.value }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { err.textContent = apiMessage(data) || "Lỗi tạo tài khoản."; err.classList.remove("hidden"); btn.disabled = false; return; }
+        state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
+        await boot();
+      } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
+    });
+    mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+      h("h1", { text: "Tạo tài khoản nhân viên" }),
+      h("p", { class: "muted", text: "Bạn được mời vào " + invite.tenant_name + " với vai trò " + label("role", invite.role) + (invite.email ? " (" + invite.email + ")" : "") + "." }),
+      form)));
   }
 
   // --- Login ---------------------------------------------------------------------------
@@ -844,6 +1141,10 @@
     [/^#\/settings\/rules$/, viewSettingsRules],
     [/^#\/settings\/aiva$/, viewSettingsAIVA],
     [/^#\/settings\/account$/, viewSettingsAccount],
+    [/^#\/settings\/staff$/, viewSettingsStaff],
+    [/^#\/settings\/audit$/, viewSettingsAudit],
+    [/^#\/operator$/, viewOperator],
+    [/^#\/invite\/([0-9a-f-]{36})$/, viewAcceptInvite],
   ];
   function route() {
     if (!state.me) return viewLogin();

@@ -68,6 +68,12 @@ def overview(tenant, user=None) -> dict:
         AIReplyLog.objects.for_tenant(tenant).filter(outcome="sent", created_at__gte=today).count()
     )
     data["emergency_stop"] = AIControl.for_tenant(tenant).emergency_stop
+    data |= Conversation.objects.for_tenant(tenant).aggregate(
+        hot_leads_open=Count("id", filter=Q(is_hot_lead=True, status__in=["active", "paused"])),
+        conversations_assigned=Count(
+            "id", filter=Q(assigned_to__isnull=False, status__in=["active", "paused"])
+        ),
+    )
     return data
 
 
@@ -124,6 +130,48 @@ def analytics(tenant, days: int = 7) -> dict:
         .annotate(n=Count("id"))
         .order_by("-n")
     )
+
+    # Conversation trend (created per day, closed per day, hot leads per day) — single query
+    convs = Conversation.objects.for_tenant(tenant).filter(created_at__gte=since)
+    combined = _series(
+        convs,
+        day_list,
+        created=Q(),
+        archived=Q(status="archived"),
+        hot_leads=Q(is_hot_lead=True),
+    )
+    conv_series = {k: combined[k] for k in ("created", "archived")}
+    hot_series = {"hot_leads": combined["hot_leads"]}
+    hot_total = sum(combined["hot_leads"])
+
+    # Staff performance
+    staff_stats = list(
+        Conversation.objects.for_tenant(tenant)
+        .filter(assigned_to__isnull=False)
+        .values(username=F("assigned_to__username"))
+        .annotate(
+            total=Count("id"),
+            active=Count("id", filter=Q(status="active")),
+            archived=Count("id", filter=Q(status="archived")),
+            hot=Count("id", filter=Q(is_hot_lead=True)),
+        )
+        .order_by("-total")[:20]
+    )
+
+    # Channel breakdown (name + type + messages in period)
+    channel_stats = list(
+        messages.values(
+            channel_name=F("conversation__channel__name"),
+            channel_type=F("conversation__channel__channel_type"),
+        )
+        .annotate(
+            messages=Count("id"),
+            inbound=Count("id", filter=Q(direction="inbound")),
+            ai_sent=Count("id", filter=Q(direction="outbound", is_ai_generated=True)),
+        )
+        .order_by("-messages")[:10]
+    )
+
     return {
         "days": [d.isoformat() for d in day_list],
         "messages": message_series,
@@ -137,6 +185,11 @@ def analytics(tenant, days: int = 7) -> dict:
             else None
         ),
         "llm": {k: v or 0 for k, v in tokens.items()},
+        "conversations": conv_series,
+        "hot_leads": hot_series,
+        "hot_leads_total": hot_total,
+        "staff_stats": staff_stats,
+        "channel_stats": channel_stats,
     }
 
 
