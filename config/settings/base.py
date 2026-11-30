@@ -236,7 +236,7 @@ LLM_TIMEOUT_SECONDS = int(env("LLM_TIMEOUT_SECONDS", "60"))
 LLM_REFUSAL_FALLBACK = env_bool("LLM_REFUSAL_FALLBACK", True)
 LLM_EFFORT_REPLY = env("LLM_EFFORT_REPLY", "medium")
 LLM_EFFORT_FAST = env("LLM_EFFORT_FAST", "low")
-LLM_REPLY_MAX_TOKENS = int(env("LLM_REPLY_MAX_TOKENS", "2048"))
+LLM_REPLY_MAX_TOKENS = int(env("LLM_REPLY_MAX_TOKENS", "8000"))
 
 # --- AI engine (Phase 3) --------------------------------------------------------------
 # Platform-wide switch. false = no AI drafts or replies for any tenant (inbound still stored).

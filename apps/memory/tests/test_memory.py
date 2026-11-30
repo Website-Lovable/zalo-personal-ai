@@ -59,6 +59,9 @@ def test_update_memory_stores_summary_and_facts(fast, tenant_a):
     assert memories["CCCD [số đã ẩn]"].importance == 10
     prompt = fast["provider"].calls[0]["messages"][0].content
     assert "012345678901" not in prompt
+    # The summariser knows who the owner is and that 'mẹ' means the owner's child (30/11).
+    assert f"Owner (chủ tài khoản): {tenant_a.name}" in prompt
+    assert "never that they 'texted the wrong person'" in fast["provider"].calls[0]["system"]
 
     # forced second run: one summary kept, facts not duplicated
     assert services.update_memory(conversation, force=True)
