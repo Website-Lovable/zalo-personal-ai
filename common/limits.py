@@ -14,10 +14,57 @@ TIER_LIMITS: dict[str, dict] = {
 }
 
 TIER_DISPLAY = {
-    "basic": "Basic",
+    "basic": "Base",
     "pro": "Pro",
     "enterprise": "Enterprise",
 }
+
+
+# Public price list shown on the pricing / signup pages. The tier code "basic" is shown as
+# "Base". Prices are display only: there is no online payment yet, a paid tier is switched
+# on by the operator after payment (see apps/accounts/signup.py).
+PLAN_CATALOG: list[dict] = [
+    {
+        "code": "basic",
+        "name": "Base",
+        "price_usd": 0,
+        "price_label": "Miễn phí",
+        "tagline": "Dùng thử trợ lý AI cho cá nhân, cửa hàng nhỏ.",
+        "features": [
+            "AI soạn và tự trả lời tin nhắn Zalo theo quy chế của bạn",
+            "Duyệt tin trước khi gửi, dừng AI bất cứ lúc nào",
+            "Hỗ trợ qua email",
+        ],
+    },
+    {
+        "code": "pro",
+        "name": "Pro",
+        "price_usd": 20,
+        "price_label": "$20/tháng",
+        "tagline": "Cho doanh nghiệp nhỏ có đội bán hàng.",
+        "features": [
+            "Mọi tính năng của Base",
+            "Hỗ trợ ưu tiên",
+        ],
+    },
+    {
+        "code": "enterprise",
+        "name": "Enterprise",
+        "price_usd": 50,
+        "price_label": "$50/tháng",
+        "tagline": "Cho doanh nghiệp nhiều chi nhánh, nhiều đội.",
+        "features": [
+            "Mọi tính năng của Pro",
+            "Hỗ trợ riêng khi triển khai",
+        ],
+    },
+]
+PAID_TIERS = ("pro", "enterprise")
+
+
+def plan_catalog() -> list[dict]:
+    """PLAN_CATALOG with each tier's limits attached (copy, safe to serialize)."""
+    return [{**plan, "limits": dict(TIER_LIMITS[plan["code"]])} for plan in PLAN_CATALOG]
 
 
 def get_limits(tenant) -> dict:

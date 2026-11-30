@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from . import password_reset, views
+from . import password_reset, signup, views
 
 router = DefaultRouter()
 router.register("users", views.UserViewSet, basename="user")
@@ -10,7 +10,10 @@ router.register("channel-members", views.ChannelMemberViewSet, basename="channel
 
 auth_urlpatterns = [
     path("login/", views.LoginView.as_view(), name="auth-login"),
-    path("register/", views.RegisterView.as_view(), name="auth-register"),
+    path("plans/", signup.PlansView.as_view(), name="auth-plans"),
+    path("register/", signup.RegisterView.as_view(), name="auth-register"),
+    path("register/verify/", signup.VerifyEmailView.as_view(), name="auth-register-verify"),
+    path("register/resend/", signup.ResendVerifyView.as_view(), name="auth-register-resend"),
     path("refresh-token/", views.RefreshTokenView.as_view(), name="auth-refresh"),
     path("logout/", views.LogoutView.as_view(), name="auth-logout"),
     path("me/", views.MeView.as_view(), name="auth-me"),
@@ -31,6 +34,12 @@ urlpatterns = [
     path("tenant/", views.TenantView.as_view(), name="tenant"),
     path("audit-log/", views.AuditLogView.as_view(), name="audit-log"),
     path("plan/", views.PlanView.as_view(), name="plan"),
+    path("plan/upgrade-request/", signup.UpgradeRequestView.as_view(), name="plan-upgrade-request"),
     path("operator/tenants/", views.OperatorTenantsView.as_view(), name="operator-tenants"),
+    path(
+        "operator/tenants/<int:pk>/",
+        views.OperatorTenantDetailView.as_view(),
+        name="operator-tenant-detail",
+    ),
     *router.urls,
 ]

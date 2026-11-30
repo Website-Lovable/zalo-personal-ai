@@ -16,7 +16,9 @@ def test_register_creates_tenant_and_owner():
         {
             "tenant_name": "Công ty Test",
             "username": "boss",
+            "email": "boss@example.com",
             "password": "Very-strong-pass-1",
+            "accept_terms": True,
         },
         format="json",
     )
@@ -31,8 +33,15 @@ def test_register_creates_tenant_and_owner():
 
 def test_register_slug_is_unique_and_username_checked():
     client = APIClient()
-    payload = {"tenant_name": "Dup", "username": "u1", "password": "Very-strong-pass-1"}
+    payload = {
+        "tenant_name": "Dup",
+        "username": "u1",
+        "email": "u1@example.com",
+        "password": "Very-strong-pass-1",
+        "accept_terms": True,
+    }
     assert client.post("/api/auth/register/", payload, format="json").status_code == 201
+    payload["email"] = "u1b@example.com"
     assert client.post("/api/auth/register/", payload, format="json").status_code == 400
     payload["username"] = "u2"
     assert client.post("/api/auth/register/", payload, format="json").status_code == 201
@@ -42,7 +51,13 @@ def test_register_slug_is_unique_and_username_checked():
 def test_register_rejects_weak_password():
     response = APIClient().post(
         "/api/auth/register/",
-        {"tenant_name": "X", "username": "weak", "password": "12345678"},
+        {
+            "tenant_name": "X",
+            "username": "weak",
+            "email": "weak@example.com",
+            "password": "12345678",
+            "accept_terms": True,
+        },
         format="json",
     )
     assert response.status_code == 400

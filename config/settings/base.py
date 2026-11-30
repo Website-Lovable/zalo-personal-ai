@@ -147,6 +147,11 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth_login": env("THROTTLE_AUTH_LOGIN", "10/min"),
         "auth_register": env("THROTTLE_AUTH_REGISTER", "5/hour"),
+        # Resend the signup verification e-mail: per client IP and per target e-mail
+        "auth_signup_resend": env("THROTTLE_SIGNUP_RESEND_IP", "10/hour"),
+        "auth_signup_resend_email": env("THROTTLE_SIGNUP_RESEND_EMAIL", "3/hour"),
+        "auth_signup_verify": env("THROTTLE_SIGNUP_VERIFY", "20/hour"),
+        "plan_upgrade_request": env("THROTTLE_PLAN_UPGRADE_REQUEST", "5/hour"),
         "auth_refresh": env("THROTTLE_AUTH_REFRESH", "30/min"),
         # Forgot password: per client IP, per target e-mail, and for the set-new-password step
         "auth_password_reset": env("THROTTLE_PASSWORD_RESET_IP", "10/hour"),
@@ -169,6 +174,12 @@ SIMPLE_JWT = {
 # Public self-service signup (/api/auth/register/). Off by default: tenants are created by
 # the operator and users join by invitation. Turn on only for a deliberate open trial.
 SELF_SIGNUP_ENABLED = env_bool("SELF_SIGNUP_ENABLED", False)
+# New self-signup accounts stay inactive until the owner clicks the link e-mailed to them.
+SIGNUP_EMAIL_VERIFICATION = env_bool("SIGNUP_EMAIL_VERIFICATION", True)
+# Lifetime of the signup verification link (seconds, default 3 days).
+SIGNUP_VERIFY_TIMEOUT = int(env("SIGNUP_VERIFY_TIMEOUT_SECONDS", str(3 * 24 * 3600)))
+# Who is told about new signups and Pro/Enterprise upgrade requests (empty = ERROR_EMAIL_TO).
+SIGNUP_NOTIFY_EMAILS = env_list("SIGNUP_NOTIFY_EMAILS") or env_list("ERROR_EMAIL_TO")
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Zalo Personal AI Assistant API",
