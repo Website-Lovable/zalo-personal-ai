@@ -193,6 +193,7 @@ export class SessionManager {
           from_id: String(data.uidFrom ?? ""),
           from_name: String(data.dName ?? ""),
           msg_id: String(data.msgId ?? ""),
+          cli_msg_id: String(data.cliMsgId ?? ""),
           text: typeof data.content === "string" ? data.content : null,
           msg_type: String(data.msgType ?? ""),
           attachment: attachmentOf(data.content),
@@ -249,6 +250,54 @@ export class SessionManager {
       return {
         status: 200,
         body: { ok: false, error: String(error?.message ?? "typing failed").slice(0, 200) },
+      };
+    }
+  }
+
+  // Drop a reaction (heart, haha, sad...) on a message the contact sent. Cosmetic: a
+  // failure never stops the session. ``icon`` is a zca-js Reactions code such as "/-heart".
+  async react(key, threadId, msgId, cliMsgId, icon) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      await entry.api.addReaction(icon, {
+        data: { msgId, cliMsgId },
+        threadId,
+        type: THREAD_USER,
+      });
+      return { status: 200, body: { ok: true } };
+    } catch (error) {
+      return {
+        status: 200,
+        body: { ok: false, error: String(error?.message ?? "reaction failed").slice(0, 200) },
+      };
+    }
+  }
+
+  // Send the first Zalo sticker found for a keyword ("haha", "chúc ngủ ngon"...).
+  async sticker(key, threadId, keyword) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      const found = await entry.api.searchSticker(keyword, 1);
+      const first = Array.isArray(found) ? found[0] : null;
+      if (!first) return { status: 200, body: { ok: false, error: "no_sticker" } };
+      const response = await entry.api.sendSticker(
+        { id: first.sticker_id, cateId: first.cate_id, type: first.type },
+        threadId,
+        THREAD_USER,
+      );
+      return { status: 200, body: { ok: true, message_id: String(response?.msgId ?? "") } };
+    } catch (error) {
+      const restriction = classifyError(error);
+      if (restriction) this.stop(key);
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          error: String(error?.message ?? "sticker failed").slice(0, 200),
+          restriction,
+        },
       };
     }
   }

@@ -122,6 +122,7 @@ test("only 1-1 messages are forwarded; groups are dropped", async () => {
   assert.equal(event.message.thread_type, "user");
   assert.equal(event.event_id, `${KEY}:2`);
   assert.equal(event.message.attachment, null);
+  assert.equal(event.message.cli_msg_id, "");
 });
 
 test("photos and videos carry their type and links, never other fields", async () => {
@@ -238,6 +239,48 @@ test("typing indicator is cosmetic: errors never stop the session", async () => 
   assert.deepEqual(typed[0], ["u1", 0]);
 });
 
+test("reactions and stickers: cosmetic reactions, keyword stickers", async () => {
+  const api = fakeApi();
+  const reacted = [];
+  api.addReaction = async (icon, dest) => {
+    if (dest.threadId === "boom") throw new Error("Tài khoản bị chặn");
+    reacted.push([icon, dest]);
+    return { msgIds: [1] };
+  };
+  api.searchSticker = async (keyword) =>
+    keyword === "none" ? [] : [{ sticker_id: 7, cate_id: 3, type: 7 }];
+  const stickers = [];
+  api.sendSticker = async (sticker, threadId, type) => {
+    if (threadId === "blocked") throw new Error("spam");
+    stickers.push([sticker, threadId, type]);
+    return { msgId: 99 };
+  };
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  assert.equal((await manager.react(KEY, "u1", "1", "2", "/-heart")).status, 409);
+  assert.equal((await manager.sticker(KEY, "u1", "haha")).status, 409);
+  manager.attach(KEY, api, "acc-1");
+  assert.deepEqual(await manager.react(KEY, "u1", "10", "20", "/-heart"), {
+    status: 200,
+    body: { ok: true },
+  });
+  assert.deepEqual(reacted[0], [
+    "/-heart",
+    { data: { msgId: "10", cliMsgId: "20" }, threadId: "u1", type: 0 },
+  ]);
+  const failed = await manager.react(KEY, "boom", "1", "2", "/-heart");
+  assert.equal(failed.body.ok, false);
+  assert.equal(manager.sessions.size, 1); // a reaction never stops the session
+  assert.deepEqual(await manager.sticker(KEY, "u1", "haha"), {
+    status: 200,
+    body: { ok: true, message_id: "99" },
+  });
+  assert.deepEqual(stickers[0], [{ id: 7, cateId: 3, type: 7 }, "u1", 0]);
+  assert.equal((await manager.sticker(KEY, "u1", "none")).body.error, "no_sticker");
+  const blocked = await manager.sticker(KEY, "blocked", "haha");
+  assert.equal(blocked.body.restriction, "blocked");
+  assert.equal(manager.sessions.size, 0);
+});
+
 test("HTTP server rejects unsigned requests and serves signed ones", async () => {
   const api = fakeApi();
   const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
@@ -280,6 +323,23 @@ test("HTTP server rejects unsigned requests and serves signed ones", async () =>
       headers: signedHeaders(SECRET, noThread),
     });
     assert.equal(bad.status, 400);
+    api.addReaction = async () => ({ msgIds: [1] });
+    api.searchSticker = async () => [{ sticker_id: 1, cate_id: 1, type: 7 }];
+    api.sendSticker = async () => ({ msgId: 5 });
+    for (const [path, payload, status] of [
+      ["react", { thread_id: "u1", msg_id: "1", cli_msg_id: "2", icon: "/-heart" }, 200],
+      ["react", { thread_id: "u1", msg_id: "1", icon: "/-heart" }, 400],
+      ["sticker", { thread_id: "u1", keyword: "haha" }, 200],
+      ["sticker", { thread_id: "u1", keyword: " " }, 400],
+    ]) {
+      const raw = Buffer.from(JSON.stringify(payload));
+      const response = await fetch(`${base}/v1/sessions/${KEY}/${path}`, {
+        method: "POST",
+        body: raw,
+        headers: signedHeaders(SECRET, raw),
+      });
+      assert.equal(response.status, status, path);
+    }
     const missing = await fetch(`${base}/v1/nope`, { method: "POST" });
     assert.equal(missing.status, 404);
   } finally {

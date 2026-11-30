@@ -133,6 +133,7 @@ class PersonalUnofficialProvider(ChannelProvider):
             message_type=message_type,
             raw={},
             attachment=attachment,
+            cli_message_id=str(msg.get("cli_msg_id") or "")[:100],
         )
         return [
             ChannelEvent(

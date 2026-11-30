@@ -34,6 +34,10 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     logins: dict[str, dict] = {}
     #: (channel_id, thread_id, text)
     sent: list[tuple[int, str, str]] = []
+    #: (channel_id, thread_id, msg_id, cli_msg_id, icon)
+    reactions: list[tuple] = []
+    #: (channel_id, thread_id, keyword)
+    stickers: list[tuple] = []
     #: scripted outcomes for the next sends: "error" or a RestrictionDetected kind
     _script: list[str] = []
     #: channel ids with a live session; ``drop_sessions`` simulates a sidecar restart
@@ -70,6 +74,14 @@ class FakePersonalAdapter(PersonalSessionAdapter):
                 session=f"fake-session-{login_id}",
             )
         return LoginStatus(state=entry["state"])
+
+    def react(self, channel, thread_id, msg_id, cli_msg_id, icon) -> bool:
+        FakePersonalAdapter.reactions.append((channel.pk, thread_id, msg_id, cli_msg_id, icon))
+        return True
+
+    def send_sticker(self, channel, thread_id, keyword) -> str:
+        FakePersonalAdapter.stickers.append((channel.pk, thread_id, keyword))
+        return f"fake-sticker-{uuid.uuid4().hex[:8]}"
 
     def send_text(self, channel, thread_id: str, text: str) -> AdapterSendResult:
         if FakePersonalAdapter._script:
@@ -113,5 +125,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls.restores = 0
         cls.logins.clear()
         cls.sent.clear()
+        cls.reactions.clear()
+        cls.stickers.clear()
         cls._script.clear()
         cls.account_id = "fake-zalo-account-1"

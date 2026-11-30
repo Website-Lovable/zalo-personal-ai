@@ -115,6 +115,7 @@ def _store_message(channel, event: ChannelEvent) -> bool:
             "message_type": msg.message_type if msg.message_type in _VALID_TYPES else "other",
             "attachment": dict(msg.attachment or {}),
             "zalo_message_id": msg.message_id[:100],
+            "zalo_cli_message_id": (msg.cli_message_id or "")[:100],
             "zalo_timestamp": sent_at,
             "data_origin": channel.data_origin,
         },

@@ -458,3 +458,5 @@ AI_VISION_HOST_SUFFIXES = [
 # "typing..." is shown before it for as long as the reply would take to type.
 AI_PERSONAL_REPLY_AT_SECONDS = int(env("AI_PERSONAL_REPLY_AT_SECONDS", "60"))
 ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
+# Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
+AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"

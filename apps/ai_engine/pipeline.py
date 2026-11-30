@@ -31,11 +31,24 @@ from common.exceptions import FeatureDisabledError
 from . import safety
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
-from .prompt import REPLY_SCHEMA, build_prompt, pending_inbound
+from .prompt import REACTIONS, REPLY_SCHEMA, build_prompt, pending_inbound
 
 logger = logging.getLogger(__name__)
 Outcome = AIReplyLog.Outcome
 VIDEO_REPLY = "❤️"
+
+
+def _extras(text: str) -> tuple[str, str]:
+    """(reaction, sticker keyword) chosen by the model; ("", "") when absent or invalid."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return "", ""
+    if not isinstance(data, dict):
+        return "", ""
+    reaction = str(data.get("reaction") or "")
+    sticker = " ".join(str(data.get("sticker") or "").split())[:50]
+    return (reaction if reaction in REACTIONS else ""), sticker
 
 
 def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
@@ -153,6 +166,8 @@ class Draft:
     confidence: float = 0.0
     model: str = ""
     intents: list[str] = field(default_factory=list)
+    reaction: str = ""
+    sticker: str = ""
 
 
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
@@ -165,6 +180,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if pending and all(m.message_type == Message.MessageType.VIDEO for m in pending):
         # The model cannot watch a video: a heart, like a person who saw it, nothing invented.
         decision.reasons.append("video_heart")
+        if conversation.channel.is_personal:
+            return Draft("", 0.95, "", ["video"], reaction="heart")  # a real "thả tim"
         return Draft(VIDEO_REPLY, 0.95, "", ["video"])
     prompt = build_prompt(conversation, context, now)
     if not prompt.messages:
@@ -187,12 +204,21 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     natural = (
         AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
     )
-    out = safety.check_output(
-        text,
-        max_chars=settings.AI_MAX_REPLY_CHARS,
-        extra_topics=list(profile.topics_to_avoid or []) if profile else [],
-        price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
-    )
+    reaction, sticker = _extras(result.text)
+    personal = conversation.channel.is_personal
+    if not personal or not settings.AI_STICKERS_ENABLED:
+        sticker = ""
+    if not text.strip() and reaction and not personal:
+        text = REACTIONS[reaction][1]  # no reactions on this channel: send the emoji instead
+    if not text.strip() and reaction:
+        out = safety.OutputCheck("", [])  # a reaction alone ("thả tim") is a full answer
+    else:
+        out = safety.check_output(
+            text,
+            max_chars=settings.AI_MAX_REPLY_CHARS,
+            extra_topics=list(profile.topics_to_avoid or []) if profile else [],
+            price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
+        )
     reason = _handoff_reason(result.text)
     if (
         natural
@@ -212,7 +238,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
-    return Draft(out.text, confidence, result.model, intents)
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker)
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -296,6 +322,10 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         approval = _create_approval(conversation, message, "", 0.0, decision)
         return _finish(run, Outcome.FAILED, decision, error=str(exc)[:500], approval=approval)
     draft, confidence = drafted.draft, drafted.confidence
+    if not draft and drafted.reaction:
+        draft_for_person = REACTIONS[drafted.reaction][1]
+    else:
+        draft_for_person = draft
 
     if decision.action == checker.AUTO:
         limited = _rate_limited(conversation, now)
@@ -307,9 +337,12 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         "confidence": confidence,
         "draft": draft,
         "intents": drafted.intents,
+        "reaction": drafted.reaction,
+        "sticker": drafted.sticker,
     }
     if decision.action != checker.AUTO:
-        approval = _create_approval(conversation, message, draft, confidence, decision)
+        common["draft"] = draft_for_person
+        approval = _create_approval(conversation, message, draft_for_person, confidence, decision)
         outcome = (
             Outcome.ESCALATED if decision.action == checker.ESCALATE else Outcome.NEED_APPROVAL
         )
@@ -408,6 +441,65 @@ def _show_typing(conversation: Conversation) -> None:
         logger.debug("typing indicator failed for conversation %s", conversation.pk, exc_info=True)
 
 
+def _personal_adapter():
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import get_adapter
+    except ImportError:  # Phase 2b not installed
+        return None
+    return get_adapter()
+
+
+def _react(conversation: Conversation, message: Message, reaction: str) -> bool:
+    """Drop a Zalo reaction on the contact's message. Cosmetic: never breaks the reply."""
+    adapter = _personal_adapter()
+    if adapter is None or not (message.zalo_message_id and message.zalo_cli_message_id):
+        return False
+    try:
+        return bool(
+            adapter.react(
+                conversation.channel,
+                conversation.contact.zalo_user_id,
+                message.zalo_message_id,
+                message.zalo_cli_message_id,
+                REACTIONS[reaction][0],
+            )
+        )
+    except Exception:  # noqa: BLE001 - cosmetic only
+        logger.debug("reaction failed for conversation %s", conversation.pk, exc_info=True)
+        return False
+
+
+def _send_sticker(conversation: Conversation, keyword: str) -> bool:
+    """Send one Zalo sticker after the text and keep a copy in the conversation."""
+    adapter = _personal_adapter()
+    if adapter is None:
+        return False
+    try:
+        message_id = adapter.send_sticker(
+            conversation.channel, conversation.contact.zalo_user_id, keyword
+        )
+    except Exception:  # noqa: BLE001 - cosmetic only
+        logger.debug("sticker failed for conversation %s", conversation.pk, exc_info=True)
+        return False
+    if not message_id:
+        return False
+    Message.objects.get_or_create(
+        idempotency_key=f"zalo:{conversation.channel_id}:outbound:{message_id}"[:255],
+        defaults={
+            "tenant": conversation.tenant,
+            "conversation": conversation,
+            "direction": Message.Direction.OUTBOUND,
+            "content": keyword,
+            "message_type": Message.MessageType.STICKER,
+            "is_ai_generated": True,
+            "zalo_message_id": message_id[:100],
+            "zalo_timestamp": timezone.now(),
+            "data_origin": conversation.data_origin,
+        },
+    )
+    return True
+
+
 def _schedule_typing(run: AIReplyLog, countdowns: list[int]) -> None:
     from .tasks import show_typing
 
@@ -454,7 +546,8 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
         if wait:
             decision.reasons.append("human_delay")
             _finish(run, Outcome.RETRY_SCHEDULED, decision)
-            _schedule_typing(run, typing_plan(run.draft, wait))
+            if run.draft:  # a reaction alone needs no "typing..."
+                _schedule_typing(run, typing_plan(run.draft, wait))
             _schedule_send(run, attempt, wait)
             return run
     # Last check right before sending: the emergency stop or a takeover may have happened
@@ -466,6 +559,16 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
     if delayed and _superseded(run):
         decision.reasons.append("late:superseded")
         return _finish(run, Outcome.SKIPPED, decision)
+    if run.reaction and conversation.channel.is_personal:
+        if _react(conversation, message, run.reaction):
+            decision.reasons.append(f"reaction:{run.reaction}")
+    if not run.draft:
+        if run.reaction:
+            decision.reasons.append("reaction_only")
+            return _finish(run, Outcome.SENT, decision, error="")
+        decision.tighten(checker.APPROVAL, "empty")
+        approval = _create_approval(conversation, message, "", run.confidence or 0.0, decision)
+        return _finish(run, Outcome.NEED_APPROVAL, decision, approval=approval)
     try:
         sent = dispatch_reply(conversation, run.draft, reply_to=message, is_ai_generated=True)
     except ReplyNotAllowed:
@@ -497,6 +600,9 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
         sent.message.ai_confidence = run.confidence
         log_action("ai.auto_reply_sent", obj=sent.message, changes={"reasons": decision.reasons})
         outcome = Outcome.SENT
+        if run.sticker and conversation.channel.is_personal and settings.AI_STICKERS_ENABLED:
+            if _send_sticker(conversation, run.sticker):
+                decision.reasons.append("sticker")
     else:
         outcome = Outcome.QUEUED_FOR_OWNER
     _schedule_memory_update(conversation)
