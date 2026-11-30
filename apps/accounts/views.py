@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -337,6 +337,65 @@ class PlanView(APIView):
                 },
             }
         )
+
+
+class OperatorTenantDeleteView(APIView):
+    """Operator console: permanently delete a tenant and ALL its data (Django staff only).
+
+    Body: ``{"confirm_name": "<exact tenant name>"}``. Refused for the operator's own tenant
+    and for any tenant that holds a platform staff/superuser account. Every channel's Zalo
+    session is stopped first. The audit entry is written to the operator's tenant so it
+    survives the cascade.
+    """
+
+    permission_classes = [permissions.IsAdminUser]
+    serializer_class = None
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses={204: None})
+    def delete(self, request, pk):
+        from apps.channels.models import Channel, ChannelRiskAcknowledgement
+        from apps.channels.services import delete_channel
+        from apps.contacts.models import Contact
+        from apps.conversations.models import Conversation
+
+        tenant = Tenant.objects.filter(pk=pk).first()
+        if tenant is None:
+            raise NotFound("Không tìm thấy tenant.")
+        if tenant.pk == getattr(request.user, "tenant_id", None):
+            raise ValidationError({"detail": "Không thể xóa tenant mà bạn đang đăng nhập."})
+        if (
+            User.objects.filter(tenant=tenant)
+            .filter(models.Q(is_staff=True) | models.Q(is_superuser=True))
+            .exists()
+        ):
+            raise ValidationError(
+                {"detail": "Tenant có tài khoản quản trị hệ thống, không xóa qua màn này."}
+            )
+        confirm = str(request.data.get("confirm_name", "")).strip()
+        if confirm != tenant.name.strip():
+            raise ValidationError({"confirm_name": ["Tên tenant gõ lại không khớp."]})
+
+        snapshot = {
+            "tenant_id": tenant.pk,
+            "name": tenant.name,
+            "slug": tenant.slug,
+            "users": list(User.objects.filter(tenant=tenant).values_list("username", flat=True)),
+            "channels": Channel.objects.filter(tenant=tenant).count(),
+            "contacts": Contact.objects.filter(tenant=tenant).count(),
+            "conversations": Conversation.objects.filter(tenant=tenant).count(),
+        }
+        # Stop every Zalo session (personal sidecar logout, Bot deleteWebhook) before the data
+        # disappears, so nothing keeps answering on behalf of a deleted tenant.
+        for channel in Channel.objects.filter(tenant=tenant).alive():
+            delete_channel(channel, request.user)
+        with transaction.atomic():
+            # acknowledged_by is PROTECT; these records belong to the tenant being deleted.
+            ChannelRiskAcknowledgement.objects.filter(tenant=tenant).delete()
+            tenant.delete()
+            log_action(
+                "operator.tenant_deleted", user=request.user, changes=snapshot, request=request
+            )
+        return Response(status=204)
 
 
 @extend_schema_view(

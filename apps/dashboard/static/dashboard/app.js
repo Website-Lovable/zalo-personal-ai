@@ -1148,6 +1148,15 @@
 
   async function viewOperator() {
     current = null;
+    // Permanent: removes the tenant with all users, channels, contacts and conversations.
+    const deleteTenant = async (t) => {
+      if (!confirm(`XÓA HẲN tenant “${t.name}”?\n\nToàn bộ dữ liệu sẽ bị xóa vĩnh viễn và không khôi phục được: ${t.users} người dùng, ${t.channels} kênh Zalo (phiên Zalo sẽ bị dừng), liên hệ, hội thoại, tin nhắn.`)) return;
+      const typed = prompt(`Để xác nhận, gõ lại đúng tên tenant: ${t.name}`, "");
+      if (typed === null) return;
+      if (typed.trim() !== t.name.trim()) { toast("Tên tenant không khớp, chưa xóa.", "error"); return; }
+      try { await api(`/api/operator/tenants/${t.id}/`, { method: "DELETE", body: { confirm_name: typed.trim() } }); toast("Đã xóa tenant " + t.name + "."); viewOperator(); }
+      catch (e) { toast(e.message, "error"); }
+    };
     await page("Operator Console", async () => {
       const data = await api("/api/operator/tenants/");
       const rows = (data.results || []);
@@ -1193,13 +1202,14 @@
           h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
           h("div", { class: "table-wrap" },
             h("table", { class: "data-table" },
-              h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }))),
+              h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }), h("th", { text: "" }))),
               h("tbody", {}, ...rows.map((t) => h("tr", {},
                 h("td", {}, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
                 h("td", {}, chip(t.tier, t.tier === "pro" ? "info" : t.tier === "enterprise" ? "ok" : "")),
                 h("td", { text: t.channels }), h("td", { text: t.users }),
                 h("td", { class: "muted small", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
-                h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger")))))))));
+                h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger")),
+                h("td", {}, state.tenant && state.tenant.id === t.id ? null : h("button", { class: "btn small ghost danger-text", text: "Xóa tenant", onclick: () => deleteTenant(t) })))))))));
     });
   }
 
