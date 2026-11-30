@@ -23,6 +23,8 @@
     outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
+    owner_gender: { "": "Chưa chọn", male: "Nam", female: "Nữ" },
+    speak_as: { owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi (ví dụ: \"trợ lý của mẹ đây con\")" },
     handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
     handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
     reason: (r) => {
@@ -975,6 +977,7 @@
       const ro = !can("admin");
       const f = {
         owner_name: h("input", { id: "owner_name", value: profile.owner_name || "", placeholder: "Ví dụ: Sơn" }),
+        owner_gender: select("owner_gender", L.owner_gender, profile.owner_gender || ""),
         occupation: h("input", { id: "occupation", value: profile.occupation || "" }),
         expertise: h("textarea", { id: "expertise", value: lines(profile.expertise_areas) }),
         knowledge: h("textarea", { id: "custom_knowledge", value: profile.custom_knowledge || "" }),
@@ -986,15 +989,17 @@
         samples: h("textarea", { id: "samples", value: lines(style.sample_messages) }),
         disclose: h("input", { type: "checkbox", id: "disclose", checked: control.disclose_ai_when_asked ? true : null }),
         handoff: select("handoff_style", L.handoff_style, control.handoff_style || "natural"),
+        speak_as: select("speak_as", L.speak_as, control.speak_as || "owner"),
+        assistant_name: h("input", { id: "assistant_name", value: control.assistant_name || "", placeholder: "Ví dụ: Trợ lý AI của Cô Ưng Quyên" }),
       };
       if (ro) Object.values(f).forEach((el) => { el.disabled = true; });
       const save = h("button", { class: "btn primary block", text: "Lưu" });
       save.addEventListener("click", async () => {
         save.disabled = true;
         try {
-          await api("/api/ai/profile/", { method: "PATCH", body: { owner_name: f.owner_name.value.trim(), occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), custom_knowledge: f.knowledge.value, topics_to_avoid: toList(f.avoid.value) } });
+          await api("/api/ai/profile/", { method: "PATCH", body: { owner_name: f.owner_name.value.trim(), owner_gender: f.owner_gender.value, occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), custom_knowledge: f.knowledge.value, topics_to_avoid: toList(f.avoid.value) } });
           await api("/api/ai/style/", { method: "PATCH", body: { formality_level: Number(f.formality.value), emoji_usage: f.emoji.value, typical_greeting: f.greeting.value, typical_farewell: f.farewell.value, sample_messages: toList(f.samples.value) } });
-          await api("/api/ai/control/", { method: "PATCH", body: { disclose_ai_when_asked: f.disclose.checked, handoff_style: f.handoff.value } });
+          await api("/api/ai/control/", { method: "PATCH", body: { disclose_ai_when_asked: f.disclose.checked, handoff_style: f.handoff.value, speak_as: f.speak_as.value, assistant_name: f.assistant_name.value.trim() } });
           toast("Đã lưu cài đặt AI.");
         } catch (e) { toast(e.message, "error"); }
         save.disabled = false;
@@ -1002,12 +1007,15 @@
       return h("div", { class: "stack" },
         h("div", { class: "card" }, h("h2", { text: "Hồ sơ chủ tài khoản" }),
           field("Tên của bạn (AI dùng khi nhắc tới bạn với người nhắn)", f.owner_name),
+          field("Giới tính (để AI xưng bố/mẹ, anh/chị cho đúng)", f.owner_gender),
           field("Nghề nghiệp / vai trò", f.occupation), field("Lĩnh vực chuyên môn (mỗi dòng một mục)", f.expertise),
           field("Kiến thức riêng AI cần biết", f.knowledge), field("Chủ đề tránh nói (mỗi dòng một mục)", f.avoid)),
         h("div", { class: "card" }, h("h2", { text: "Phong cách giao tiếp" }),
           field("Mức trang trọng (1–10)", f.formality), field("Dùng emoji", f.emoji), field("Câu chào quen dùng", f.greeting),
           field("Câu kết quen dùng", f.farewell), field("Tin mẫu của bạn (mỗi dòng một tin)", f.samples)),
-        h("div", { class: "card stack" }, field("Khi nào AI chuyển cho bạn duyệt", f.handoff),
+        h("div", { class: "card stack" }, field("AI trả lời với vai trò", f.speak_as),
+          field("Tên trợ lý (khi trả lời với vai trò trợ lý)", f.assistant_name),
+          field("Khi nào AI chuyển cho bạn duyệt", f.handoff),
           h("label", { class: "check", for: "disclose" }, f.disclose, "Khi khách hỏi thật lòng, trợ lý nói mình là trợ lý AI của bạn")),
         ro ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : save);
     });

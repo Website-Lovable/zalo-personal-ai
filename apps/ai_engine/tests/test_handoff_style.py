@@ -106,9 +106,9 @@ def test_strict_style_never_ignores_a_handoff(llm, inbound, conversation):
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("Anh Thanh 805 B3", "'anh' and refers to himself as 'em'"),
-        ("Chị Hoa", "'chị' and refers to himself as 'em'"),
-        ("Chú Ba", "'chú' and refers to himself as 'cháu'"),
+        ("Anh Thanh 805 B3", "'anh' and refers to themself as 'em'"),
+        ("Chị Hoa", "'chị' and refers to themself as 'em'"),
+        ("Chú Ba", "'chú' and refers to themself as 'cháu'"),
         ("Vo Yeu", ""),
         ("Anh", ""),
         ("", ""),
@@ -129,9 +129,7 @@ def test_pronoun_hint_reaches_the_prompt(conversation):
     conversation.contact.save()
     text = build_volatile_prompt(conversation, MemoryContext(recent=[]))
     assert "Pronouns: the owner saved this contact as 'Anh Thanh 805 B3'" in text
-    assert "keep exactly the pairing the owner already used" in build_stable_prompt(
-        conversation.tenant
-    )
+    assert "keep exactly the pairing already used" in build_stable_prompt(conversation.tenant)
 
 
 def test_prompt_mirrors_the_contacts_pronouns_without_history(tenant_a):

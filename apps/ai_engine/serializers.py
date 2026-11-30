@@ -30,6 +30,8 @@ class AIControlSerializer(serializers.ModelSerializer):
             "resumed_at",
             "disclose_ai_when_asked",
             "handoff_style",
+            "speak_as",
+            "assistant_name",
             "updated_at",
         ]
         read_only_fields = [

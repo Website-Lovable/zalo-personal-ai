@@ -4,9 +4,12 @@ Regression for 30/11: a staff member's personal Zalo was connected inside the ow
 so her customers' messages showed up for the owner and the AI answered with his persona.
 """
 
+from datetime import timedelta
+
 import pytest
 from django.core.management import CommandError, call_command
 from django.test import override_settings
+from django.utils import timezone
 
 from apps.accounts.models import ChannelMember
 from apps.channels.models import Channel, ChannelRiskAcknowledgement
@@ -14,7 +17,7 @@ from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
 from apps.channels.services import move_channel_to_tenant
 from apps.contacts.models import Contact
 from apps.conversations.models import Conversation, Message
-from apps.memory.models import LongTermMemory
+from apps.memory.models import LongTermMemory, ShortTermMemory
 from apps.permissions.models import ApprovalQueue
 from common.models import AuditLog
 from tests.factories import (
@@ -64,6 +67,12 @@ def _history(channel):
     message = MessageFactory(conversation=conversation, content="mẹ ơi mẹ đang làm gì thế?")
     approval = ApprovalFactory(message=message, conversation=conversation, contact=contact)
     memory = LongTermMemoryFactory(contact=contact)
+    ShortTermMemory.objects.create(
+        tenant=channel.tenant,
+        conversation=conversation,
+        context_summary="Bé nhắn nhầm cho anh Sơn",
+        expires_at=timezone.now() + timedelta(days=1),
+    )
     return contact, conversation, message, approval, memory
 
 
@@ -83,9 +92,11 @@ def test_move_hands_over_history_and_hides_it_from_old_owner(
         (Conversation, conversation.pk),
         (Message, message.pk),
         (ApprovalQueue, approval.pk),
-        (LongTermMemory, memory.pk),
     ):
         assert model.objects.get(pk=pk).tenant_id == tenant_b.pk, model
+    # Memories were written with the old owner's persona ("anh Sơn", "not your mother").
+    assert not LongTermMemory.objects.filter(pk=memory.pk).exists()
+    assert not ShortTermMemory.objects.filter(conversation=conversation).exists()
     assert Conversation.objects.get(pk=own.pk).tenant_id == tenant_a.pk
     assert counts["conversations.Conversation"] == 1
 

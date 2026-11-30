@@ -14,6 +14,16 @@ class OwnerProfile(TimestampMixin, DataOriginMixin):
     # How contacts know the owner (e.g. "Sơn"). The AI uses it when it speaks of the owner;
     # the tenant name is the account's label and may be something else entirely.
     owner_name = models.CharField(max_length=100, blank=True)
+
+    class Gender(models.TextChoices):
+        UNKNOWN = "", "Chưa rõ"
+        MALE = "male", "Nam"
+        FEMALE = "female", "Nữ"
+
+    # Lets the AI pick the right kinship words for the owner (bố/mẹ, anh/chị, ông/bà...).
+    owner_gender = models.CharField(
+        max_length=10, choices=Gender.choices, blank=True, default=Gender.UNKNOWN
+    )
     occupation = models.CharField(max_length=255, blank=True)
     expertise_areas = models.JSONField(default=list, blank=True)
     education = models.TextField(blank=True)
@@ -101,6 +111,16 @@ class AIControl(TimestampMixin):
     handoff_style = models.CharField(
         max_length=10, choices=HandoffStyle.choices, default=HandoffStyle.NATURAL
     )
+
+    class SpeakAs(models.TextChoices):
+        # The AI writes as if the owner typed the message (Quy chế v3 default).
+        OWNER = "owner", "Như chính chủ tài khoản"
+        # The AI speaks openly as the owner's assistant ("trợ lý của mẹ"), never as the owner.
+        ASSISTANT = "assistant", "Là trợ lý của chủ tài khoản"
+
+    speak_as = models.CharField(max_length=10, choices=SpeakAs.choices, default=SpeakAs.OWNER)
+    # How the assistant names itself, e.g. "Trợ lý AI của Cô Ưng Quyên". Blank = derived.
+    assistant_name = models.CharField(max_length=100, blank=True)
 
     objects = TenantQuerySet.as_manager()
 
