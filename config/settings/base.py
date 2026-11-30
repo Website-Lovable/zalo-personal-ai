@@ -148,6 +148,10 @@ REST_FRAMEWORK = {
         "auth_login": env("THROTTLE_AUTH_LOGIN", "10/min"),
         "auth_register": env("THROTTLE_AUTH_REGISTER", "5/hour"),
         "auth_refresh": env("THROTTLE_AUTH_REFRESH", "30/min"),
+        # Forgot password: per client IP, per target e-mail, and for the set-new-password step
+        "auth_password_reset": env("THROTTLE_PASSWORD_RESET_IP", "10/hour"),
+        "auth_password_reset_email": env("THROTTLE_PASSWORD_RESET_EMAIL", "3/hour"),
+        "auth_password_reset_confirm": env("THROTTLE_PASSWORD_RESET_CONFIRM", "20/hour"),
     },
 }
 # Reverse proxies in front of the app that append to X-Forwarded-For (Caddy in production = 1).
@@ -361,6 +365,11 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 EMAIL_SUBJECT_PREFIX = "[Zalo AI] "
+# Sender of app e-mails (password reset, channel alerts). Many SMTP providers (Gmail, ...)
+# only accept the authenticated account as sender, so fall back to EMAIL_HOST_USER.
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "") or EMAIL_HOST_USER or SERVER_EMAIL
+# Password reset links expire after this many seconds (30 minutes).
+PASSWORD_RESET_TIMEOUT = int(env("PASSWORD_RESET_TIMEOUT_SECONDS", "1800"))
 # Bearer token Prometheus presents on /metrics/. Empty = endpoint disabled (404).
 METRICS_TOKEN = env("METRICS_TOKEN", "")
 # Django admin lives here; use a non-obvious path in production (e.g. "quan-tri-7f3a/").
