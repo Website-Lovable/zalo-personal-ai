@@ -672,6 +672,8 @@
         };
         const personal = ch.channel_type === "zalo_personal";
         const stopped = ch.status === "restricted" || ch.status === "paused";
+        // The stored Zalo session no longer works: "resume" cannot help, only a new QR login.
+        const sessionExpired = personal && ch.status === "restricted" && /session_expired/.test(ch.last_error || "");
         // Personal channel stopped by itself (restriction sign) or by the emergency stop: only
         // the owner may run it again, after checking the Zalo account on the phone.
         const resumePersonal = async () => {
@@ -711,11 +713,12 @@
         return h("article", { class: "card stack" },
           h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: ch.name }), chip(label("channel_type", ch.channel_type), "info"), originChip(ch.data_origin)),
           h("div", { class: "row small" }, chip(label("channel_status", ch.status), statusKind), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
-          ch.last_error ? h("div", { class: "banner danger small", text: ch.last_error }) : null,
+          ch.last_error ? h("div", { class: "banner danger small", text: sessionExpired ? "Phiên đăng nhập Zalo đã hết hạn (Zalo đã đăng xuất, thường do số này mở Zalo Web/PC ở nơi khác). AI không nhận được tin nhắn cho tới khi chủ tài khoản bấm “Quét lại mã QR”." : ch.last_error }) : null,
           h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
           can("admin") ? h("div", { class: "row" },
             h("button", { class: "btn small", onclick: toggleMode, text: ch.mode === "auto" ? "Chuyển sang: chủ tự gửi" : "Chuyển sang: tự động gửi" }),
-            personal && stopped && can("owner") ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
+            personal && stopped && can("owner") && !sessionExpired ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
+            personal && stopped && can("owner") ? h("a", { class: "btn small" + (sessionExpired ? " primary" : ""), href: `#/channels/${ch.id}/connect`, text: "Quét lại mã QR" }) : null,
             personal && ch.status === "active" ? h("button", { class: "btn small danger", onclick: stopPersonal, text: "Dừng khẩn cấp kênh" }) : null,
             ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small primary", href: `#/channels/${ch.id}/connect`, text: "Kết nối" }) : null,
             can("owner") ? h("button", { class: "btn small ghost danger-text", onclick: removeChannel, text: "Xóa kênh" }) : null) : null);
@@ -839,7 +842,7 @@
     startBtn.addEventListener("click", startLogin);
     return h("div", { class: "card stack" },
       h("h2", { text: "Bước 2: Quét mã QR bằng Zalo trên điện thoại" }),
-      h("p", { class: "muted small", text: "Không cần nhập số điện thoại hay mật khẩu. Hệ thống nhận ra số Zalo của bạn sau khi quét. Mỗi số Zalo chỉ gắn được với một kênh." }),
+      h("p", { class: "muted small", text: "Không cần nhập số điện thoại hay mật khẩu. Hệ thống nhận ra số Zalo của bạn sau khi quét. Mỗi số Zalo chỉ gắn được với một kênh đang chạy: nếu số này đang chạy ở kênh khác, hãy xóa hoặc đăng xuất kênh đó trước (quét ở đây sẽ làm Zalo ngắt phiên của kênh kia)." }),
       startBtn, box);
   }
 

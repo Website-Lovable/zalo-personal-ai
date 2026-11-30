@@ -109,19 +109,53 @@ def poll_login(channel, user, login_id: str) -> dict:
     }
 
 
+#: Auto-stop kinds after which the stored session cannot work again: only a new QR login
+#: brings the channel back. Such a channel no longer "holds" its Zalo account.
+DEAD_SESSION_KINDS = frozenset({"session_expired", "kicked", "account_changed"})
+#: Auto-stop kinds caused by the session, not by a restriction sign. A new QR login by the
+#: owner is a fresh check, so the channel goes back to the mode it had before the stop.
+SESSION_STOP_KINDS = DEAD_SESSION_KINDS | {"disconnected"}
+
+
+def _session_is_dead(channel) -> bool:
+    from apps.channels.models import Channel
+
+    if not channel.session_data or channel.status == Channel.Status.DISCONNECTED:
+        return True
+    stopped = (channel.config or {}).get("auto_stopped") or {}
+    return channel.status == Channel.Status.RESTRICTED and stopped.get("kind") in (
+        DEAD_SESSION_KINDS
+    )
+
+
+def _release_account(holder, user, account_id: str):
+    """The account moved to another channel: drop this channel's dead session and claim."""
+    from apps.channels.models import Channel
+
+    _save_config(holder, zalo_account_id=None, pending_login=None)
+    holder.session_data = ""
+    holder.status = Channel.Status.DISCONNECTED
+    holder.save()
+    log_action(
+        "channel.personal_account_released",
+        obj=holder,
+        user=user,
+        changes={"zalo_account_id": account_id, "reason": "logged_in_on_another_channel"},
+    )
+
+
 def _complete_login(channel, user, status):
     from apps.channels.models import Channel
 
-    clash = (
+    holders = list(
         Channel.objects.filter(
             channel_type=channel.channel_type,
             is_active=True,
             config__zalo_account_id=status.account_id,
-        )
-        .exclude(pk=channel.pk)
-        .exists()
+        ).exclude(pk=channel.pk)
     )
-    if clash:
+    blocking = [other for other in holders if not _session_is_dead(other)]
+    if blocking:
         get_adapter().logout(channel)
         _save_config(channel, pending_login=None)
         channel.save(update_fields=["config", "updated_at"])
@@ -131,8 +165,28 @@ def _complete_login(channel, user, status):
             user=user,
             changes={"reason": "account_already_connected"},
         )
-        raise PersonalChannelError("Tài khoản Zalo này đã được kết nối ở một kênh khác.")
+        same_tenant = [other for other in blocking if other.tenant_id == channel.tenant_id]
+        if same_tenant:
+            raise PersonalChannelError(
+                f"Tài khoản Zalo này đang chạy ở kênh “{same_tenant[0].name}”. Hãy xóa hoặc "
+                "đăng xuất kênh đó trước, rồi quét lại mã QR ở đây."
+            )
+        raise PersonalChannelError(
+            "Tài khoản Zalo này đang chạy ở một tài khoản Zalo AI khác. Hãy xóa hoặc đăng "
+            "xuất kênh Zalo đó ở tài khoản kia trước, rồi quét lại mã QR ở đây."
+        )
+    # Channels whose session is dead (expired, kicked, logged out) do not keep the account.
+    for holder in holders:
+        _release_account(holder, user, status.account_id)
     previous = (channel.config or {}).get("zalo_account_id")
+    stopped = (channel.config or {}).get("auto_stopped") or {}
+    restore_mode = (channel.config or {}).get("mode_before_stop")
+    if stopped and stopped.get("kind") not in SESSION_STOP_KINDS:
+        restore_mode = None  # a real restriction sign: stay in assist, owner switches back
+    if previous and previous != status.account_id:
+        restore_mode = None  # another account: start from the safe default
+    if (channel.config or {}).get("emergency_stop"):
+        restore_mode = None  # the emergency stop is lifted only by "resume"
     _save_config(
         channel,
         pending_login=None,
@@ -142,7 +196,10 @@ def _complete_login(channel, user, status):
         emergency_stop=None,
         auto_stopped=None,
         consecutive_failures=0,
+        mode_before_stop=None,
     )
+    if restore_mode:
+        channel.mode = restore_mode
     channel.session_data = status.session
     channel.status = Channel.Status.ACTIVE
     channel.last_error = ""
@@ -156,6 +213,7 @@ def _complete_login(channel, user, status):
             "zalo_account_id": status.account_id,
             "display_name": status.display_name,
             "account_changed": bool(previous and previous != status.account_id),
+            "mode_restored": restore_mode or "",
         },
     )
 
@@ -212,6 +270,13 @@ def resume(channel, user, *, restriction_reviewed: bool = False):
     from apps.channels.models import Channel
 
     config = channel.config or {}
+    stopped_kind = (config.get("auto_stopped") or {}).get("kind")
+    if stopped_kind == "session_expired":
+        # Retrying cookies that Zalo already invalidated only stops the channel again.
+        raise PersonalChannelError(
+            "Phiên đăng nhập Zalo của kênh này đã hết hiệu lực (Zalo đã đăng xuất, thường do "
+            "số này mở Zalo Web/PC ở nơi khác). Hãy bấm “Quét lại mã QR” để đăng nhập lại."
+        )
     if config.get("auto_stopped") and not restriction_reviewed:
         raise PersonalChannelError(
             "Kênh tự dừng vì có dấu hiệu bị hạn chế. Hãy kiểm tra tài khoản Zalo trên điện "
