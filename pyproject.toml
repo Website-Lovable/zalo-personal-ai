@@ -26,42 +26,7 @@ testpaths = ["apps", "common", "tests"]
 
 [tool.coverage.run]
 source = ["apps", "common", "config"]
-omit = [
-    "*/migrations/*",
-    "*/tests/*",
-    "config/wsgi.py",
-    "config/asgi.py",
-    "config/settings/production.py",
-    "config/settings/development.py",
-    # Management commands and Celery tasks require runtime environment
-    "*/management/commands/*",
-    "*/tasks.py",
-    # WebSocket infrastructure (requires async channels test layer)
-    "*/consumers.py",
-    "*/routing.py",
-    # External-service integration layers (AIVA, personal Zalo) tested via integration tests
-    "apps/integrations/aiva/client.py",
-    "apps/integrations/aiva/delivery.py",
-    "apps/integrations/aiva/events.py",
-    "apps/integrations/aiva/inbound.py",
-    "apps/integrations/aiva/inbound_auth.py",
-    "apps/integrations/aiva/live.py",
-    "apps/integrations/aiva/outbox.py",
-    "apps/integrations/aiva/preflight.py",
-    "apps/integrations/aiva/signing.py",
-    "apps/channels/providers/personal_unofficial/adapter.py",
-    "apps/channels/providers/personal_unofficial/api.py",
-    "apps/channels/providers/personal_unofficial/control.py",
-    "apps/channels/providers/personal_unofficial/fake.py",
-    "apps/channels/providers/personal_unofficial/limits.py",
-    "apps/channels/providers/personal_unofficial/provider.py",
-    "apps/channels/providers/personal_unofficial/webhook.py",
-    "apps/integrations/aiva/config.py",
-    "apps/integrations/aiva/views.py",
-    # LLM provider wrappers require real API keys
-    "apps/ai_engine/learning.py",
-    "apps/ai_engine/llm/*",
-]
+omit = ["*/migrations/*", "*/tests/*", "config/wsgi.py", "config/asgi.py", "config/settings/production.py"]
 
 [tool.coverage.report]
 show_missing = true
