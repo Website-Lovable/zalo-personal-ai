@@ -444,3 +444,19 @@ if ZALO_PERSONAL_SESSION_CHECK_SECONDS > 0:
         "task": "apps.channels.providers.personal_unofficial.tasks.ensure_personal_sessions",
         "schedule": float(ZALO_PERSONAL_SESSION_CHECK_SECONDS),
     }
+
+# --- Vision: let the model look at photos contacts send (and read text in them) ---
+AI_VISION_ENABLED = env("AI_VISION_ENABLED", "true").lower() == "true"
+AI_VISION_MAX_IMAGES = int(env("AI_VISION_MAX_IMAGES", "3"))
+AI_VISION_MAX_BYTES = int(env("AI_VISION_MAX_BYTES", str(5 * 1024 * 1024)))
+AI_VISION_HOST_SUFFIXES = [
+    h.strip().lower()
+    for h in env("AI_VISION_HOST_SUFFIXES", "zdn.vn,zadn.vn,zalo.me,zaloapp.com,zalo.vn").split(",")
+    if h.strip()
+]
+# Personal Zalo: the reply goes out about this many seconds after the contact's message;
+# "typing..." is shown before it for as long as the reply would take to type.
+AI_PERSONAL_REPLY_AT_SECONDS = int(env("AI_PERSONAL_REPLY_AT_SECONDS", "60"))
+ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
+# Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
+AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"

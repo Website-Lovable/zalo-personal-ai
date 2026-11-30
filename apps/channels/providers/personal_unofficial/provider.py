@@ -45,6 +45,38 @@ def verify_signature(headers, body: bytes, secret: str | None = None) -> bool:
     return hmac.compare_digest(sign(secret, timestamp, body), given)
 
 
+# zca-js ``msgType`` -> Message.message_type ("link" is stored as text).
+_MSG_TYPES = {
+    "webchat": "text",
+    "chat.photo": "image",
+    "chat.gif": "image",
+    "chat.doodle": "image",
+    "chat.video.msg": "video",
+    "chat.sticker": "sticker",
+    "chat.voice": "audio",
+    "share.file": "file",
+    "chat.location.new": "location",
+    "chat.link": "link",
+    "chat.recommended": "link",
+}
+
+
+def _attachment(value) -> dict:
+    """Keep only http(s) links and short strings from the sidecar's attachment."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key in ("href", "thumb"):
+        link = str(value.get(key) or "")
+        if link.lower().startswith(("https://", "http://")):
+            out[key] = link[:2000]
+    for key in ("title", "description"):
+        text = str(value.get(key) or "").strip()
+        if text:
+            out[key] = text[:1000]
+    return out
+
+
 class PersonalUnofficialProvider(ChannelProvider):
     channel_type = "zalo_personal"
 
@@ -81,14 +113,27 @@ class PersonalUnofficialProvider(ChannelProvider):
                 sent_at = datetime.fromtimestamp(int(msg["ts"]) / 1000, tz=UTC)
             except (TypeError, ValueError):
                 sent_at = None
+        attachment = _attachment(msg.get("attachment"))
+        message_type = "text" if is_text else _MSG_TYPES.get(str(msg.get("msg_type") or ""))
+        if not is_text and message_type is None:
+            message_type = "other"
+        if is_text:
+            body = text
+        elif message_type == "link":
+            message_type = "text"  # a shared link reads like text: title + address
+            body = " ".join(x for x in (attachment.get("title"), attachment.get("href")) if x)
+        else:
+            body = attachment.get("title") or attachment.get("description") or ""  # caption
         inbound = InboundMessage(
             sender_id=thread_id,
-            text=text if is_text else "",
+            text=body,
             message_id=msg_id,
             sent_at=sent_at,
             sender_name="" if msg.get("is_self") else str(msg.get("from_name") or "")[:255],
-            message_type="text" if is_text else "other",
+            message_type=message_type,
             raw={},
+            attachment=attachment,
+            cli_message_id=str(msg.get("cli_msg_id") or "")[:100],
         )
         return [
             ChannelEvent(

@@ -11,6 +11,8 @@ LLM: Anthropic Claude API qua LLMProvider (có MockProvider). KHÔNG dùng OpenA
 - docs/ZALO_AI_CLAUDE_CODE_BLUEPRINT.md (kiến trúc, models, API, phase)
 - docs/ZALO_AI_CLAUDE_CODE_KICKOFF.md (quyết định đã chốt, hợp đồng tích hợp AIVA, lớp LLM)
 
+- docs/BO_NAO_ZALO_AI.md ("bộ não": mọi quy tắc trả lời đã chốt). Mọi thay đổi cách AI trả lời phải thêm một dòng vào đây; test `test_brain_doc.py` giữ file khớp với prompt.
+
 ## Quy tắc bắt buộc
 1. Mọi truy vấn dữ liệu phải scope theo tenant; có test chống rò rỉ chéo tenant.
 2. Hệ thống đa tài khoản: zalo_oa và zalo_bot dùng API chính thức. zalo_personal dùng đăng nhập không chính thức theo quyết định của GĐ nhưng PHẢI cô lập trong apps/channels/providers/personal_unofficial/, mặc định tắt (flag), chỉ tài khoản của chính chủ tenant, tenant xác nhận rủi ro bằng văn bản, chỉ trả lời người nhắn trước, không gửi hàng loạt, có giới hạn tốc độ + công tắc dừng + tự dừng khi bị hạn chế. Chi tiết: Blueprint B2, Kickoff mục 3.

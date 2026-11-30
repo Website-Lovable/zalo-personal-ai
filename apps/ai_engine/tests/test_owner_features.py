@@ -73,7 +73,7 @@ def test_typing_indicator_never_breaks_the_reply(
     from apps.channels.models import Channel
 
     monkeypatch.setattr(Channel, "is_personal", property(lambda self: True))
-    monkeypatch.setattr(pipeline, "_personal_human_delay", lambda text: 3)
+    monkeypatch.setattr(pipeline, "_personal_human_delay", lambda text, **kw: 3)
     shown = []
 
     class Boom:

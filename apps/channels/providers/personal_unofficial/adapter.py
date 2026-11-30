@@ -92,6 +92,14 @@ class PersonalSessionAdapter(ABC):
         """Show a real "typing..." indicator before a reply (cosmetic, best effort)."""
         return None
 
+    def react(self, channel, thread_id: str, msg_id: str, cli_msg_id: str, icon: str) -> bool:
+        """Drop a reaction (heart, haha...) on the contact's message (cosmetic, best effort)."""
+        return False
+
+    def send_sticker(self, channel, thread_id: str, keyword: str) -> str:
+        """Send the first Zalo sticker found for ``keyword``. Returns its message id or ""."""
+        return ""
+
     def ensure_session(self, channel) -> str:
         """Make sure a live session is attached for ``channel`` (keep-alive).
 
@@ -231,6 +239,23 @@ class SidecarAdapter(PersonalSessionAdapter):
             )
         except SidecarError:
             pass  # cosmetic only: never let this affect the actual send
+
+    def react(self, channel, thread_id, msg_id, cli_msg_id, icon) -> bool:
+        payload = {"thread_id": thread_id, "msg_id": msg_id, "cli_msg_id": cli_msg_id, "icon": icon}
+        try:
+            _, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/react", payload)
+        except SidecarError:
+            return False
+        return bool((data or {}).get("ok"))
+
+    def send_sticker(self, channel, thread_id, keyword) -> str:
+        payload = {"thread_id": thread_id, "keyword": keyword}
+        try:
+            _, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/sticker", payload)
+        except SidecarError:
+            return ""
+        data = data or {}
+        return str(data.get("message_id") or "") if data.get("ok") else ""
 
 
 def get_adapter() -> PersonalSessionAdapter:

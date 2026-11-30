@@ -166,6 +166,10 @@ class AIReplyLog(TimestampMixin, DataOriginMixin):
     model = models.CharField(max_length=100, blank=True)
     confidence = models.FloatField(null=True, blank=True)
     draft = models.TextField(blank=True)
+    # Personal Zalo extras chosen by the model: a reaction on the contact's message and a
+    # sticker keyword sent after the text.
+    reaction = models.CharField(max_length=20, blank=True)
+    sticker = models.CharField(max_length=50, blank=True)
     # Short tags from the model (e.g. price, booking, handoff). Feeds AIVA opportunity signals.
     intents = models.JSONField(default=list, blank=True)
     error = models.CharField(max_length=500, blank=True)

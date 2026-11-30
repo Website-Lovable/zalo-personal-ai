@@ -764,6 +764,12 @@ class FakeSidecar:
             if key not in self.sessions:
                 return httpx.Response(409, json={"ok": False, "error": "no_session"})
             return httpx.Response(200, json=self.send_response)
+        if path.endswith("/react"):
+            return httpx.Response(200, json={"ok": payload.get("icon") == "/-heart"})
+        if path.endswith("/sticker"):
+            if payload.get("keyword") == "none":
+                return httpx.Response(200, json={"ok": False, "error": "no_sticker"})
+            return httpx.Response(200, json={"ok": True, "message_id": "s1"})
         if request.method == "DELETE":
             return httpx.Response(200, json={"ok": True})
         return httpx.Response(404, json={"error": "not_found"})
@@ -1109,3 +1115,85 @@ def test_connect_screen_flow_for_a_new_customer_owner(enabled, client_a, tenant_
     states.append(client_a.post(status_url, {"login_id": login_id}, "json").json()["state"])
     assert states == ["scanned", "confirmed"]
     assert client_a.get(f"/api/channels/{channel_id}/").json()["status"] == "active"
+
+
+@pytest.mark.parametrize(
+    "msg_type,attachment,expected_type,expected_content",
+    [
+        (
+            "chat.photo",
+            {"href": "https://f1.photo.talk.zdn.vn/a.jpg", "title": "nè"},
+            "image",
+            "nè",
+        ),
+        ("chat.video.msg", {"href": "https://v.zdn.vn/a.mp4"}, "video", ""),
+        ("chat.sticker", None, "sticker", ""),
+        ("chat.voice", {"href": "https://v.zdn.vn/a.aac"}, "audio", ""),
+        (
+            "chat.recommended",
+            {"title": "Bài báo", "href": "https://vnexpress.net/x"},
+            "text",
+            "Bài báo https://vnexpress.net/x",
+        ),
+        ("chat.something.new", None, "other", ""),
+    ],
+)
+def test_non_text_messages_keep_their_type_and_links(
+    enabled,
+    client,
+    live,
+    django_capture_on_commit_callbacks,
+    msg_type,
+    attachment,
+    expected_type,
+    expected_content,
+):
+    event = message_event("p1", text=None, msg_type=msg_type, attachment=attachment)
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, event)
+    message = Message.objects.get(zalo_message_id="p1")
+    assert message.message_type == expected_type
+    assert message.content == expected_content
+    if attachment and attachment.get("href"):
+        assert message.attachment["href"] == attachment["href"]
+
+
+def test_attachment_drops_unsafe_links(enabled, client, live, django_capture_on_commit_callbacks):
+    attachment = {"href": "file:///etc/passwd", "thumb": "https://a.zdn.vn/t.jpg", "x": "y"}
+    event = message_event("p2", text=None, msg_type="chat.photo", attachment=attachment)
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, event)
+    assert Message.objects.get(zalo_message_id="p2").attachment == {
+        "thumb": "https://a.zdn.vn/t.jpg"
+    }
+
+
+def test_sidecar_reactions_and_stickers(sidecar, live):
+    adapter = SidecarAdapter()
+    assert adapter.react(live, "u1", "10", "20", "/-heart") is True
+    assert adapter.react(live, "u1", "10", "20", ":>") is False
+    assert adapter.send_sticker(live, "u1", "haha") == "s1"
+    assert adapter.send_sticker(live, "u1", "none") == ""
+    assert FakePersonalAdapter().react(live, "u1", "1", "2", "/-heart") is True
+
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    with use_transport(httpx.MockTransport(down)):
+        assert adapter.react(live, "u1", "10", "20", "/-heart") is False
+        assert adapter.send_sticker(live, "u1", "haha") == ""
+
+
+def test_base_adapter_has_no_reactions_or_stickers(live):
+    from apps.channels.providers.personal_unofficial.adapter import PersonalSessionAdapter
+
+    assert PersonalSessionAdapter.react(None, live, "u", "1", "2", "/-heart") is False
+    assert PersonalSessionAdapter.send_sticker(None, live, "u", "haha") == ""
+
+
+def test_inbound_keeps_the_cli_message_id(
+    enabled, client, live, django_capture_on_commit_callbacks
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, message_event("c1", cli_msg_id="555"))
+    assert Message.objects.get(zalo_message_id="c1").zalo_cli_message_id == "555"
