@@ -980,3 +980,31 @@ def test_resume_after_auto_stop_reattaches_session_at_once(
     live.refresh_from_db()
     assert live.status == Channel.Status.ACTIVE and live.mode == "auto"
     assert FakePersonalAdapter.live == {live.pk}
+
+
+def test_connect_screen_flow_for_a_new_customer_owner(enabled, client_a, tenant_a):
+    """The exact API sequence the "Kết nối kênh Zalo" screen runs, from no channel to active."""
+    created = client_a.post(
+        "/api/channels/", {"channel_type": "zalo_personal", "name": "Zalo bán hàng"}, "json"
+    )
+    assert created.status_code == 201, created.json()
+    channel_id = created.json()["id"]
+    assert created.json()["mode"] == "assist"  # never auto before the risk statement is signed
+    assert created.json()["status"] == "disconnected"
+    stmt = client_a.get(f"/api/channels/{channel_id}/risk-statement/").json()
+    signed = client_a.post(
+        f"/api/channels/{channel_id}/acknowledge-risk/",
+        {
+            "full_name": "Nguyễn Văn A",
+            "statement_version": stmt["statement_version"],
+            "accepted": True,
+        },
+        "json",
+    )
+    assert signed.status_code == 201 and signed.json()["risk_acknowledged"] is True
+    login_id = client_a.post(f"/api/personal-channels/{channel_id}/login/start/").json()["login_id"]
+    status_url = f"/api/personal-channels/{channel_id}/login/status/"
+    states = [client_a.post(status_url, {"login_id": login_id}, "json").json()["state"]]
+    states.append(client_a.post(status_url, {"login_id": login_id}, "json").json()["state"])
+    assert states == ["scanned", "confirmed"]
+    assert client_a.get(f"/api/channels/{channel_id}/").json()["status"] == "active"

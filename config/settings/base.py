@@ -395,7 +395,8 @@ ZALO_OA_OAUTH_URL = env("ZALO_OA_OAUTH_URL", "https://oauth.zaloapp.com/v4/oa")
 ZALO_OA_API_URL = env("ZALO_OA_API_URL", "https://openapi.zalo.me")
 ZALO_OA_OAUTH_REDIRECT_URI = env("ZALO_OA_OAUTH_REDIRECT_URI", "")
 # Optional page to redirect to after OAuth (gets ?status=&message=&channel_id=).
-ZALO_OA_OAUTH_RESULT_URL = env("ZALO_OA_OAUTH_RESULT_URL", "")
+# After OA consent, send the owner back to the channel list in the app (toast shows the result).
+ZALO_OA_OAUTH_RESULT_URL = env("ZALO_OA_OAUTH_RESULT_URL", "/app/#/channels")
 ZALO_OA_OAUTH_STATE_TTL_SECONDS = int(env("ZALO_OA_OAUTH_STATE_TTL_SECONDS", "600"))
 ZALO_OA_DEFAULT_TOKEN_TTL_SECONDS = int(env("ZALO_OA_DEFAULT_TOKEN_TTL_SECONDS", "90000"))
 ZALO_OA_TOKEN_REFRESH_MARGIN_SECONDS = int(env("ZALO_OA_TOKEN_REFRESH_MARGIN_SECONDS", "3600"))

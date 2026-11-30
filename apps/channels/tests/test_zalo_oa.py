@@ -695,3 +695,11 @@ def test_zalo_site_verification(client):
     assert response.status_code == 200
     assert 'content="ABC123"' in response.content.decode()
     assert client.get("/zalo_verifierWRONG.html").status_code == 404
+
+
+@override_settings(ZALO_OA_OAUTH_RESULT_URL="/app/#/channels")
+def test_oauth_callback_returns_to_the_channel_screen(client, tenant_a, owner_a, fake_zalo):
+    """Default result page: the app's channel list, which shows ``message`` as a toast."""
+    bad = client.get("/oauth/zalo-oa/callback/", {"state": "nope"})
+    assert bad.status_code == 302
+    assert bad["Location"].startswith("/app/#/channels?status=error&message=")

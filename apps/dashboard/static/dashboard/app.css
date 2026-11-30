@@ -203,3 +203,10 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .check-item .chip { flex: none; }
 .check-item.ack { align-items: center; margin: 12px 0; font-weight: 600; }
 .check-item.ack input { width: 22px; height: 22px; flex: none; }
+
+/* Connect a Zalo channel */
+.prewrap { white-space: pre-line; }
+.qr-image { display: block; margin: 0 auto; max-width: 100%; height: auto; background: #fff; padding: 8px; border-radius: var(--radius); }
+.choice { align-items: flex-start; cursor: pointer; }
+.choice input { margin-top: 2px; flex: none; }
+.choice-desc { display: block; margin-top: 2px; }
