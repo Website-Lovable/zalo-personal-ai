@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from common.fields import EncryptedTextField
-from common.models import TenantScopedModel
+from common.models import TenantQuerySet, TenantScopedModel
 
 # Text the tenant owner must accept before a zalo_personal channel may run in `auto` mode
 # (Blueprint B2 #2, Kickoff 3 #2). Bump the version when the wording changes.
@@ -29,8 +29,19 @@ class ChannelMode(models.TextChoices):
     ASSIST = "assist", "Soạn sẵn, chủ tự gửi"
 
 
+class ChannelQuerySet(TenantQuerySet):
+    def alive(self):
+        """Channels that were not deleted (archived) by the owner."""
+        return self.filter(deleted_at__isnull=True)
+
+
 class Channel(TenantScopedModel):
-    """One connected Zalo account (OA, Bot or personal). A tenant can have many."""
+    """One connected Zalo account (OA, Bot or personal). A tenant can have many.
+
+    Deleting a channel archives it (``deleted_at``): it disappears from the UI and no longer
+    counts toward the plan limit, but its conversations, contacts and the written risk
+    acknowledgement are kept.
+    """
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Hoạt động"
@@ -58,6 +69,10 @@ class Channel(TenantScopedModel):
     connected_at = models.DateTimeField(null=True, blank=True)
     # Login session for zalo_personal (Phase 2b). Always encrypted.
     session_data = EncryptedTextField(blank=True)
+    # Set when the owner deletes the channel (soft delete / archive).
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    objects = ChannelQuerySet.as_manager()
 
     class Meta:
         ordering = ["id"]

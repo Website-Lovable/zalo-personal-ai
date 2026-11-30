@@ -87,6 +87,7 @@ def upsert_contact(tenant, data: dict[str, Any]) -> Result:
     if contact is None and data.get("zalo_user_id"):
         channel = (
             Channel.objects.for_tenant(tenant)
+            .alive()
             .filter(pk=int(data["channel_ref"]) if data["channel_ref"].isdigit() else None)
             .first()
         )

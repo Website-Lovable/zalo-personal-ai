@@ -118,6 +118,7 @@ main { padding: 16px; max-width: 1100px; margin: 0 auto; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.ghost { background: transparent; }
+.btn.danger-text { color: var(--danger); }
 .btn.small { min-height: 34px; padding: 6px 10px; font-size: 13px; }
 .btn.block { width: 100%; }
 .btn:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible {

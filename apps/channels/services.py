@@ -328,6 +328,44 @@ def disconnect_channel(channel: Channel, user) -> Channel:
     return channel
 
 
+def delete_channel(channel: Channel, user) -> Channel:
+    """Owner deletes a channel: stop its Zalo session first, then archive it.
+
+    Soft delete on purpose: conversations, contacts and the written risk acknowledgement
+    (Blueprint B2) are kept for the record; the channel is hidden from the UI, stops
+    receiving/sending and no longer counts toward the plan's channel limit.
+    """
+    if channel.is_personal:
+        # Isolated in personal_unofficial/ (CLAUDE.md rule 2): ends the sidecar session.
+        # The package is optional; without it there is no live session to end.
+        try:
+            from .providers.personal_unofficial import control
+        except ImportError:  # pragma: no cover - package removed
+            control = None
+        if control is not None:
+            control.logout(channel, user)
+    else:
+        disconnect_channel(channel, user)
+    channel.refresh_from_db()
+    with transaction.atomic():
+        locked = Channel.objects.select_for_update().get(pk=channel.pk)
+        locked.is_active = False
+        locked.status = Channel.Status.DISCONNECTED
+        locked.session_data = ""
+        locked.access_token = ""
+        locked.refresh_token = ""
+        locked.webhook_secret = ""
+        locked.deleted_at = timezone.now()
+        locked.save()
+        log_action(
+            "channel.deleted",
+            obj=locked,
+            user=user,
+            changes={"name": locked.name, "channel_type": locked.channel_type, "soft": True},
+        )
+    return locked
+
+
 def poll_bot_once(channel: Channel, *, timeout: int | None = None) -> int:
     """Fetch pending updates (polling delivery) and put them in the inbox. Returns count."""
     require_real_backend()

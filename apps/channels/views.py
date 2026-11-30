@@ -24,6 +24,7 @@ from .serializers import (
 from .services import (
     ChannelConnectError,
     connect_bot,
+    delete_channel,
     disconnect_channel,
     refresh_oa_token,
     require_real_backend,
@@ -42,12 +43,13 @@ class ChannelViewSet(TenantScopedViewSet):
         "oauth_start": "owner",
         "bot_connect": "owner",
         "disconnect": "owner",
+        "destroy": "owner",
         "sync_contacts": "admin",
         "refresh_token": "admin",
     }
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = super().get_queryset().filter(deleted_at__isnull=True)
         if self.action == "list":
             # One query for the whole page instead of one per channel (Phase 5 N+1 guard).
             current = ChannelRiskAcknowledgement.objects.filter(
@@ -60,11 +62,14 @@ class ChannelViewSet(TenantScopedViewSet):
 
     def perform_create(self, serializer):
         tenant = self.get_tenant()
-        current = Channel.objects.for_tenant(tenant).count()
+        current = Channel.objects.for_tenant(tenant).alive().count()
         ok, msg = check_limit(tenant, "channels", current)
         if not ok:
             raise ValidationError({"non_field_errors": [msg]})
         super().perform_create(serializer)
+
+    def perform_destroy(self, instance):
+        delete_channel(instance, self.request.user)
 
     def perform_update(self, serializer):
         secrets_changed = {"access_token", "refresh_token", "webhook_secret"} & set(

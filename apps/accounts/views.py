@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import transaction
+from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, permissions, viewsets
@@ -170,8 +171,29 @@ class UserViewSet(viewsets.ModelViewSet):
         )
 
     def perform_destroy(self, instance):
-        log_action("user.deleted", obj=instance, tenant=instance.tenant, request=self.request)
-        instance.delete()
+        """Hard delete of a staff account. The owner account and yourself are protected.
+
+        Related records keep their history: conversations, messages and audit entries point
+        to the user with SET_NULL, and the audit entry below keeps the username.
+        """
+        if instance.pk == self.request.user.pk:
+            raise ValidationError({"detail": "Không thể tự xóa tài khoản của chính mình."})
+        if instance.role == User.Role.OWNER:
+            raise ValidationError({"detail": "Không thể xóa tài khoản Chủ tài khoản."})
+        snapshot = {"username": instance.username, "email": instance.email, "role": instance.role}
+        try:
+            with transaction.atomic():
+                log_action(
+                    "user.deleted",
+                    obj=instance,
+                    tenant=instance.tenant,
+                    changes=snapshot,
+                    request=self.request,
+                )
+                instance.delete()
+        except ProtectedError as exc:
+            msg = "Người dùng này còn gắn với hồ sơ cần lưu (xác nhận rủi ro), không xóa được."
+            raise ValidationError({"detail": msg}) from exc
 
 
 class StaffInviteViewSet(viewsets.ModelViewSet):
@@ -309,7 +331,7 @@ class PlanView(APIView):
                 "tier": tenant.subscription_tier,
                 "limits": limits,
                 "usage": {
-                    "channels": Channel.objects.for_tenant(tenant).count(),
+                    "channels": Channel.objects.for_tenant(tenant).alive().count(),
                     "users": User.objects.filter(tenant=tenant).count(),
                     "contacts": Contact.objects.for_tenant(tenant).count(),
                 },
@@ -344,7 +366,7 @@ class OperatorTenantsView(APIView):
                     "tier": t.subscription_tier,
                     "is_active": t.is_active,
                     "users": User.objects.filter(tenant=t).count(),
-                    "channels": Channel.objects.filter(tenant=t).count(),
+                    "channels": Channel.objects.filter(tenant=t).alive().count(),
                     "created_at": t.created_at.isoformat(),
                 }
             )
