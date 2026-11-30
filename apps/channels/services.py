@@ -515,6 +515,12 @@ def move_channel_to_tenant(channel: Channel, target, *, drop_history: bool = Fal
             from apps.contacts.models import Contact
 
             Contact.objects.filter(channel=locked).delete()
+        # Summaries and facts were written with the source tenant's persona (wrong owner name,
+        # "not your mother"...). Keep the messages, drop the AI's conclusions about them.
+        from apps.memory.models import LongTermMemory, ShortTermMemory
+
+        ShortTermMemory.objects.filter(conversation__channel=locked).delete()
+        LongTermMemory.objects.filter(contact__channel=locked).delete()
         rows = _collect_channel_rows(locked)
         counts = {}
         for model, pks in rows.items():

@@ -253,7 +253,7 @@ AI_MAX_AUTO_REPLIES_PER_CONVERSATION_10MIN = int(
 )
 AI_MAX_REPLY_CHARS = int(env("AI_MAX_REPLY_CHARS", "1500"))
 # Messages kept verbatim in the prompt (short-term memory window).
-AI_SHORT_TERM_WINDOW = int(env("AI_SHORT_TERM_WINDOW", "20"))
+AI_SHORT_TERM_WINDOW = int(env("AI_SHORT_TERM_WINDOW", "30"))
 AI_SHORT_TERM_TTL_HOURS = int(env("AI_SHORT_TERM_TTL_HOURS", "24"))
 # Summarize / extract long-term facts every N new messages in a conversation.
 AI_MEMORY_UPDATE_EVERY = int(env("AI_MEMORY_UPDATE_EVERY", "6"))
