@@ -10,6 +10,7 @@ pytestmark = pytest.mark.django_db
 
 # --- Overview stats ------------------------------------------------------------------
 
+
 def test_overview_has_hot_leads_open(client_a, tenant_a):
     ch = ChannelFactory(tenant=tenant_a)
     conv = ConversationFactory(contact=ContactFactory(channel=ch))
@@ -33,6 +34,7 @@ def test_overview_has_conversations_assigned(client_a, tenant_a, owner_a):
 
 
 # --- Analytics timeseries -----------------------------------------------------------
+
 
 def test_analytics_includes_new_fields(client_a):
     r = client_a.get("/api/dashboard/analytics/?days=7")
@@ -81,7 +83,7 @@ def test_analytics_staff_stats(client_a, tenant_a, owner_a):
 
 
 def test_analytics_channel_stats(client_a, tenant_a):
-    ch = ChannelFactory(tenant=tenant_a)
+    ChannelFactory(tenant=tenant_a)
     r = client_a.get("/api/dashboard/analytics/?days=30")
     assert r.status_code == 200
     assert isinstance(r.json()["channel_stats"], list)
@@ -89,13 +91,16 @@ def test_analytics_channel_stats(client_a, tenant_a):
 
 # --- CSV export ---------------------------------------------------------------------
 
+
 def test_analytics_export_csv_requires_admin(tenant_a, owner_a):
     from apps.accounts.models import User
+
     viewer = User(username="viewer_csv", tenant=tenant_a, role="viewer")
     viewer.set_password("S3cure-pass-123")
     viewer.save()
     client = APIClient()
     from rest_framework_simplejwt.tokens import RefreshToken
+
     token = RefreshToken.for_user(viewer).access_token
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
     r = client.get("/api/dashboard/analytics/export/?days=7")

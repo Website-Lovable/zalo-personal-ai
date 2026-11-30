@@ -158,10 +158,28 @@ class StaffInviteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StaffInvite
-        fields = ["id", "email", "role", "token", "expires_at", "used_at", "invite_url", "is_valid", "created_at"]
-        read_only_fields = ["id", "token", "expires_at", "used_at", "invite_url", "is_valid", "created_at"]
+        fields = [
+            "id",
+            "email",
+            "role",
+            "token",
+            "expires_at",
+            "used_at",
+            "invite_url",
+            "is_valid",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "token",
+            "expires_at",
+            "used_at",
+            "invite_url",
+            "is_valid",
+            "created_at",
+        ]
 
-    def get_invite_url(self, obj):
+    def get_invite_url(self, obj) -> str:
         path = f"/app/#/invite/{obj.token}"
         base_url = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
         if base_url:
@@ -171,7 +189,7 @@ class StaffInviteSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(path)
         return path
 
-    def get_is_valid(self, obj):
+    def get_is_valid(self, obj) -> bool:
         return obj.is_valid()
 
     def create(self, validated_data):
@@ -209,9 +227,14 @@ class AcceptInviteSerializer(serializers.Serializer):
         user.save()
         invite.used_at = timezone.now()
         invite.save(update_fields=["used_at"])
-        log_action("user.invite_accepted", tenant=invite.tenant, user=user, obj=user,
-                   changes={"role": user.role, "invited_by": invite.invited_by_id},
-                   request=self.context.get("request"))
+        log_action(
+            "user.invite_accepted",
+            tenant=invite.tenant,
+            user=user,
+            obj=user,
+            changes={"role": user.role, "invited_by": invite.invited_by_id},
+            request=self.context.get("request"),
+        )
         return user
 
     def to_representation(self, user):

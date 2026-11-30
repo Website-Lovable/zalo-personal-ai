@@ -70,7 +70,9 @@ def overview(tenant, user=None) -> dict:
     data["emergency_stop"] = AIControl.for_tenant(tenant).emergency_stop
     data |= Conversation.objects.for_tenant(tenant).aggregate(
         hot_leads_open=Count("id", filter=Q(is_hot_lead=True, status__in=["active", "paused"])),
-        conversations_assigned=Count("id", filter=Q(assigned_to__isnull=False, status__in=["active", "paused"])),
+        conversations_assigned=Count(
+            "id", filter=Q(assigned_to__isnull=False, status__in=["active", "paused"])
+        ),
     )
     return data
 

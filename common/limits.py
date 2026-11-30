@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 TIER_LIMITS: dict[str, dict] = {
-    "basic":      {"max_channels": 2,   "max_users": 5,   "max_contacts": 500,   "ai_enabled": True},
-    "pro":        {"max_channels": 10,  "max_users": 20,  "max_contacts": 5000,  "ai_enabled": True},
-    "enterprise": {"max_channels": 100, "max_users": 200, "max_contacts": 50000, "ai_enabled": True},
+    "basic": {"max_channels": 2, "max_users": 5, "max_contacts": 500, "ai_enabled": True},  # noqa: E501
+    "pro": {"max_channels": 10, "max_users": 20, "max_contacts": 5000, "ai_enabled": True},  # noqa: E501
+    "enterprise": {
+        "max_channels": 100,
+        "max_users": 200,
+        "max_contacts": 50000,
+        "ai_enabled": True,
+    },  # noqa: E501
 }
 
 TIER_DISPLAY = {
-    "basic":      "Basic",
-    "pro":        "Pro",
+    "basic": "Basic",
+    "pro": "Pro",
     "enterprise": "Enterprise",
 }
 
@@ -28,5 +33,6 @@ def check_limit(tenant, resource: str, current_count: int) -> tuple[bool, str]:
         return True, ""
     if current_count >= limit:
         tier = TIER_DISPLAY.get(tenant.subscription_tier, tenant.subscription_tier)
-        return False, f"Gói {tier} chỉ cho phép tối đa {limit} {resource}. Hãy nâng cấp gói để thêm."
+        msg = f"Gói {tier} chỉ cho phép tối đa {limit} {resource}. Hãy nâng cấp gói để thêm."
+        return False, msg
     return True, ""

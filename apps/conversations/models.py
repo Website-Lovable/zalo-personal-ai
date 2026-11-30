@@ -33,7 +33,10 @@ class Conversation(TenantScopedModel):
     hot_lead_at = models.DateTimeField(null=True, blank=True)
     # Nhân viên phụ trách hội thoại này (Đợt 1).
     assigned_to = models.ForeignKey(
-        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+        "accounts.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
         related_name="assigned_conversations",
     )
 

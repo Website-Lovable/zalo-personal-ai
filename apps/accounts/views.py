@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import transaction
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.openapi import OpenApiTypes
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, permissions, viewsets
 from rest_framework.exceptions import AuthenticationFailed, NotFound, ValidationError
 from rest_framework.response import Response
@@ -13,7 +14,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from common.audit import log_action
 from common.limits import check_limit, get_limits
 from common.models import AuditLog
-from common.tenancy import TenantScopedViewSet, get_request_tenant
+from common.tenancy import get_request_tenant
 
 from .models import ChannelMember, StaffInvite, Tenant, User
 from .rbac import IsTenantMember, RolePermission
@@ -202,19 +203,27 @@ class AcceptInviteView(APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes: list = []
 
-    @extend_schema(responses={"token": "string", "email": "string", "role": "string", "tenant_name": "string"})
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request, token):
         invite = StaffInvite.objects.select_related("tenant").filter(token=token).first()
         if not invite or not invite.is_valid():
             raise NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
-        return Response({"email": invite.email, "role": invite.role, "tenant_name": invite.tenant.name})
+        return Response(
+            {
+                "email": invite.email,
+                "role": invite.role,
+                "tenant_name": invite.tenant.name,
+            }
+        )
 
-    @extend_schema(request=AcceptInviteSerializer)
+    @extend_schema(request=AcceptInviteSerializer, responses={201: OpenApiTypes.OBJECT})
     def post(self, request, token):
         invite = StaffInvite.objects.select_related("tenant").filter(token=token).first()
         if not invite or not invite.is_valid():
             raise NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
-        serializer = AcceptInviteSerializer(data=request.data, context={"invite": invite, "request": request})
+        serializer = AcceptInviteSerializer(
+            data=request.data, context={"invite": invite, "request": request}
+        )
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response(serializer.to_representation(user), status=201)
@@ -240,8 +249,13 @@ class ChannelMemberViewSet(viewsets.ModelViewSet):
         if user.tenant_id != tenant.id:
             raise ValidationError({"user": "Người dùng không thuộc tenant này."})
         serializer.save()
-        log_action("channel_member.added", tenant=tenant, obj=user, request=self.request,
-                   changes={"channel_id": serializer.instance.channel_id})
+        log_action(
+            "channel_member.added",
+            tenant=tenant,
+            obj=user,
+            request=self.request,
+            changes={"channel_id": serializer.instance.channel_id},
+        )
 
 
 class AuditLogView(APIView):
@@ -250,6 +264,7 @@ class AuditLogView(APIView):
     permission_classes = [IsTenantMember, RolePermission]
     read_role = "admin"
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request):
         tenant = get_request_tenant(request)
         qs = AuditLog.objects.for_tenant(tenant).order_by("-timestamp")
@@ -259,7 +274,7 @@ class AuditLogView(APIView):
         limit = min(int(request.query_params.get("page_size", 50)), 200)
         offset = int(request.query_params.get("offset", 0))
         total = qs.count()
-        entries = qs[offset: offset + limit]
+        entries = qs[offset : offset + limit]
         results = [
             {
                 "id": e.id,
@@ -273,7 +288,8 @@ class AuditLogView(APIView):
             }
             for e in entries.select_related("user")
         ]
-        return Response({"count": total, "results": results, "next": offset + limit if offset + limit < total else None})
+        next_offset = offset + limit if offset + limit < total else None
+        return Response({"count": total, "results": results, "next": next_offset})
 
 
 class PlanView(APIView):
@@ -281,51 +297,63 @@ class PlanView(APIView):
 
     permission_classes = [IsTenantMember]
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request):
         from apps.channels.models import Channel
         from apps.contacts.models import Contact
+
         tenant = get_request_tenant(request)
         limits = get_limits(tenant)
-        return Response({
-            "tier": tenant.subscription_tier,
-            "limits": limits,
-            "usage": {
-                "channels": Channel.objects.for_tenant(tenant).count(),
-                "users": User.objects.filter(tenant=tenant).count(),
-                "contacts": Contact.objects.for_tenant(tenant).count(),
-            },
-        })
+        return Response(
+            {
+                "tier": tenant.subscription_tier,
+                "limits": limits,
+                "usage": {
+                    "channels": Channel.objects.for_tenant(tenant).count(),
+                    "users": User.objects.filter(tenant=tenant).count(),
+                    "contacts": Contact.objects.for_tenant(tenant).count(),
+                },
+            }
+        )
 
 
+@extend_schema_view(
+    get=extend_schema(responses={200: OpenApiTypes.OBJECT}),
+    post=extend_schema(responses={201: OpenApiTypes.OBJECT}),
+)
 class OperatorTenantsView(APIView):
     """Operator console: list all tenants (Django staff/superuser only)."""
 
     permission_classes = [permissions.IsAdminUser]
+    serializer_class = None  # suppresses drf_spectacular.W002
 
     def get(self, request):
         from apps.channels.models import Channel
+
         qs = Tenant.objects.all().order_by("-created_at")
         limit = min(int(request.query_params.get("page_size", 50)), 200)
         offset = int(request.query_params.get("offset", 0))
         total = qs.count()
         rows = []
-        for t in qs[offset: offset + limit].prefetch_related():
-            rows.append({
-                "id": t.id,
-                "name": t.name,
-                "slug": t.slug,
-                "tier": t.subscription_tier,
-                "is_active": t.is_active,
-                "users": User.objects.filter(tenant=t).count(),
-                "channels": Channel.objects.filter(tenant=t).count(),
-                "created_at": t.created_at.isoformat(),
-            })
+        for t in qs[offset : offset + limit].prefetch_related():
+            rows.append(
+                {
+                    "id": t.id,
+                    "name": t.name,
+                    "slug": t.slug,
+                    "tier": t.subscription_tier,
+                    "is_active": t.is_active,
+                    "users": User.objects.filter(tenant=t).count(),
+                    "channels": Channel.objects.filter(tenant=t).count(),
+                    "created_at": t.created_at.isoformat(),
+                }
+            )
         return Response({"count": total, "results": rows})
 
-    @transaction.atomic
     def post(self, request):
         """Create a new tenant + owner account. Body: {tenant_name, username, email?, password}."""
         from django.utils.text import slugify
+
         tenant_name = str(request.data.get("tenant_name", "")).strip()
         username = str(request.data.get("username", "")).strip()
         email = str(request.data.get("email", "")).strip()
@@ -346,20 +374,32 @@ class OperatorTenantsView(APIView):
         if errors:
             raise ValidationError(errors)
 
-        base = slugify(tenant_name) or "tenant"
-        slug, n = base, 1
-        while Tenant.objects.filter(slug=slug).exists():
-            n += 1
-            slug = f"{base}-{n}"
+        with transaction.atomic():
+            base = slugify(tenant_name) or "tenant"
+            slug, n = base, 1
+            while Tenant.objects.filter(slug=slug).exists():
+                n += 1
+                slug = f"{base}-{n}"
 
-        tenant = Tenant.objects.create(name=tenant_name, slug=slug, subscription_tier=tier)
-        user = User(username=username, email=email, tenant=tenant, role=User.Role.OWNER)
-        user.set_password(password)
-        user.save()
-        log_action("operator.tenant_created", tenant=tenant, user=request.user, obj=tenant,
-                   changes={"tenant_name": tenant_name, "owner": username, "tier": tier},
-                   request=request)
-        return Response({
-            "id": tenant.id, "name": tenant.name, "slug": tenant.slug,
-            "tier": tenant.subscription_tier, "owner_username": user.username,
-        }, status=201)
+            tenant = Tenant.objects.create(name=tenant_name, slug=slug, subscription_tier=tier)
+            user = User(username=username, email=email, tenant=tenant, role=User.Role.OWNER)
+            user.set_password(password)
+            user.save()
+            log_action(
+                "operator.tenant_created",
+                tenant=tenant,
+                user=request.user,
+                obj=tenant,
+                changes={"tenant_name": tenant_name, "owner": username, "tier": tier},
+                request=request,
+            )
+        return Response(
+            {
+                "id": tenant.id,
+                "name": tenant.name,
+                "slug": tenant.slug,
+                "tier": tenant.subscription_tier,
+                "owner_username": user.username,
+            },
+            status=201,
+        )

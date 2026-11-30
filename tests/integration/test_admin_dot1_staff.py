@@ -7,7 +7,7 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.accounts.models import ChannelMember, StaffInvite, User
+from apps.accounts.models import StaffInvite, User
 from common.models import AuditLog
 from tests.factories import ChannelFactory
 
@@ -18,12 +18,15 @@ PASSWORD = "S3cure-pass-123"
 
 def _login(user):
     client = APIClient()
-    r = client.post("/api/auth/login/", {"username": user.username, "password": PASSWORD}, format="json")
+    r = client.post(
+        "/api/auth/login/", {"username": user.username, "password": PASSWORD}, format="json"
+    )
     assert r.status_code == 200
     return r.json()
 
 
 # --- Role model ------------------------------------------------------------------
+
 
 def test_new_roles_valid(tenant_a):
     for role in ("team_lead", "staff"):
@@ -51,6 +54,7 @@ def test_role_hierarchy(tenant_a, owner_a):
 
 # --- Invite link -----------------------------------------------------------------
 
+
 def test_create_invite_requires_admin(client_a, tenant_a):
     r = client_a.post("/api/invites/", {"email": "x@x.com", "role": "staff"}, format="json")
     assert r.status_code in (200, 201)
@@ -62,7 +66,9 @@ def test_create_invite_requires_admin(client_a, tenant_a):
 
 def test_invite_expired_is_invalid(tenant_a, owner_a):
     inv = StaffInvite.objects.create(
-        tenant=tenant_a, email="e@e.com", role="staff",
+        tenant=tenant_a,
+        email="e@e.com",
+        role="staff",
         expires_at=timezone.now() - timedelta(seconds=1),
         invited_by=owner_a,
     )
@@ -71,7 +77,9 @@ def test_invite_expired_is_invalid(tenant_a, owner_a):
 
 def test_accept_invite_creates_user(tenant_a, owner_a):
     inv = StaffInvite.objects.create(
-        tenant=tenant_a, email="new@new.com", role="staff",
+        tenant=tenant_a,
+        email="new@new.com",
+        role="staff",
         expires_at=timezone.now() + timedelta(days=7),
         invited_by=owner_a,
     )
@@ -93,27 +101,36 @@ def test_accept_invite_creates_user(tenant_a, owner_a):
 
 def test_accept_invite_invalid_token():
     client = APIClient()
-    r = client.post(f"/api/auth/invite/{uuid.uuid4()}/", {"username": "x", "password": "X" * 8}, format="json")
+    r = client.post(
+        f"/api/auth/invite/{uuid.uuid4()}/", {"username": "x", "password": "X" * 8}, format="json"
+    )
     assert r.status_code == 404
 
 
 def test_accept_invite_used_token(tenant_a, owner_a):
     inv = StaffInvite.objects.create(
-        tenant=tenant_a, email="u@u.com", role="staff",
+        tenant=tenant_a,
+        email="u@u.com",
+        role="staff",
         expires_at=timezone.now() + timedelta(days=7),
         used_at=timezone.now(),
         invited_by=owner_a,
     )
     client = APIClient()
-    r = client.post(f"/api/auth/invite/{inv.token}/", {"username": "y", "password": "Y" * 8}, format="json")
+    r = client.post(
+        f"/api/auth/invite/{inv.token}/", {"username": "y", "password": "Y" * 8}, format="json"
+    )
     assert r.status_code == 404
 
 
 # --- Channel members -------------------------------------------------------------
 
+
 def test_channel_member_add_and_filter(client_a, tenant_a, tenant_b, owner_a):
     ch = ChannelFactory(tenant=tenant_a)
-    r = client_a.post("/api/channel-members/", {"channel": ch.id, "user": owner_a.id}, format="json")
+    r = client_a.post(
+        "/api/channel-members/", {"channel": ch.id, "user": owner_a.id}, format="json"
+    )
     assert r.status_code == 201
     # Only for this tenant
     r2 = client_a.get(f"/api/channel-members/?channel={ch.id}")
@@ -123,8 +140,10 @@ def test_channel_member_add_and_filter(client_a, tenant_a, tenant_b, owner_a):
 
 # --- Assigned_to on conversations -----------------------------------------------
 
+
 def test_conversation_assigned_to_field(client_a, tenant_a, owner_a):
     from tests.factories import ChannelFactory, ContactFactory, ConversationFactory
+
     conv = ConversationFactory(contact=ContactFactory(channel=ChannelFactory(tenant=tenant_a)))
     r = client_a.patch(f"/api/conversations/{conv.id}/", {"assigned_to": owner_a.id}, format="json")
     assert r.status_code == 200
@@ -133,8 +152,10 @@ def test_conversation_assigned_to_field(client_a, tenant_a, owner_a):
 
 # --- Audit log API ---------------------------------------------------------------
 
+
 def test_audit_log_returns_entries(client_a, tenant_a, owner_a):
     from common.audit import log_action
+
     log_action("test.event", tenant=tenant_a, user=owner_a)
     r = client_a.get("/api/audit-log/?page_size=10")
     assert r.status_code == 200

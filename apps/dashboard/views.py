@@ -94,6 +94,7 @@ class AnalyticsExportView(APIView):
     permission_classes = [IsTenantMember, RolePermission]
     read_role = "admin"
 
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
     def get(self, request):
         try:
             days = max(1, min(int(request.query_params.get("days", 30)), 90))
@@ -104,17 +105,28 @@ class AnalyticsExportView(APIView):
         n = len(data["days"])
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["date", "inbound", "ai_sent", "approved_sent", "conversations_created", "hot_leads"])
+        w.writerow(
+            [
+                "date",
+                "inbound",
+                "ai_sent",
+                "approved_sent",
+                "conversations_created",
+                "hot_leads",
+            ]
+        )
         zero = [0] * n
         for i, day in enumerate(data["days"]):
-            w.writerow([
-                day,
-                data["messages"]["inbound"][i],
-                data["messages"]["ai_sent"][i],
-                data["messages"]["approved_sent"][i],
-                data.get("conversations", {}).get("created", zero)[i],
-                data.get("hot_leads", {}).get("hot_leads", zero)[i],
-            ])
+            w.writerow(
+                [
+                    day,
+                    data["messages"]["inbound"][i],
+                    data["messages"]["ai_sent"][i],
+                    data["messages"]["approved_sent"][i],
+                    data.get("conversations", {}).get("created", zero)[i],
+                    data.get("hot_leads", {}).get("hot_leads", zero)[i],
+                ]
+            )
         resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="analytics-{days}d.csv"'
         return resp
@@ -197,6 +209,7 @@ class OnboardingView(APIView):
 
     permission_classes = [IsTenantMember]
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request):
         from apps.channels.models import Channel
         from apps.contacts.models import Contact
@@ -207,12 +220,18 @@ class OnboardingView(APIView):
         has_contact = Contact.objects.for_tenant(tenant).exists()
         has_conversation = Conversation.objects.filter(channel__tenant=tenant).exists()
         has_staff = tenant.users.filter(role__in=["staff", "team_lead", "admin"]).exists()
-        return Response({
-            "steps": [
-                {"id": "channel",      "label": "Kết nối kênh Zalo",         "done": has_channel},
-                {"id": "contact",      "label": "Nhập danh sách liên hệ",    "done": has_contact},
-                {"id": "conversation", "label": "Nhận hội thoại đầu tiên",   "done": has_conversation},
-                {"id": "staff",        "label": "Mời nhân viên vào hệ thống","done": has_staff},
-            ],
-            "all_done": all([has_channel, has_contact, has_conversation, has_staff]),
-        })
+        return Response(
+            {
+                "steps": [
+                    {"id": "channel", "label": "Kết nối kênh Zalo", "done": has_channel},
+                    {"id": "contact", "label": "Nhập danh sách liên hệ", "done": has_contact},
+                    {
+                        "id": "conversation",
+                        "label": "Nhận hội thoại đầu tiên",
+                        "done": has_conversation,
+                    },  # noqa: E501
+                    {"id": "staff", "label": "Mời nhân viên vào hệ thống", "done": has_staff},
+                ],
+                "all_done": all([has_channel, has_contact, has_conversation, has_staff]),
+            }
+        )
