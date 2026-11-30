@@ -259,6 +259,9 @@ def test_same_zalo_account_cannot_be_connected_twice(enabled, client_a, personal
     other = ChannelFactory(
         tenant=tenant_b,
         channel_type="zalo_personal",
+        status=Channel.Status.ACTIVE,
+        session_data="other-session",
+        name="Kênh bí mật của tenant B",
         config={"zalo_account_id": "fake-zalo-account-1"},
     )
     assert other.pk
@@ -269,8 +272,104 @@ def test_same_zalo_account_cannot_be_connected_twice(enabled, client_a, personal
     client_a.post(status_url, {"login_id": login_id}, "json")
     response = client_a.post(status_url, {"login_id": login_id}, "json")
     assert response.status_code == 400
+    assert "Kênh bí mật" not in response.json()["detail"]  # no cross-tenant leak
     personal.refresh_from_db()
     assert personal.session_data == "" and personal.status != Channel.Status.ACTIVE
+    other.refresh_from_db()
+    assert other.status == Channel.Status.ACTIVE and other.session_data == "other-session"
+
+
+def _login(client, channel):
+    login_id = client.post(f"/api/personal-channels/{channel.pk}/login/start/").json()["login_id"]
+    status_url = f"/api/personal-channels/{channel.pk}/login/status/"
+    client.post(status_url, {"login_id": login_id}, "json")
+    return client.post(status_url, {"login_id": login_id}, "json")
+
+
+def test_same_tenant_clash_names_the_channel(enabled, client_a, personal, tenant_a):
+    ChannelFactory(
+        tenant=tenant_a,
+        channel_type="zalo_personal",
+        status=Channel.Status.PAUSED,
+        session_data="s",
+        name="Kênh cũ",
+        config={"zalo_account_id": "fake-zalo-account-1"},
+    )
+    response = _login(client_a, personal)
+    assert response.status_code == 400 and "Kênh cũ" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "status,session,stopped_kind",
+    [
+        (Channel.Status.RESTRICTED, "dead", "session_expired"),
+        (Channel.Status.RESTRICTED, "dead", "kicked"),
+        (Channel.Status.DISCONNECTED, "", None),
+    ],
+)
+def test_dead_channel_does_not_hold_the_account(
+    enabled, client_a, personal, tenant_b, status, session, stopped_kind
+):
+    """2026-11-30: a kicked channel kept blocking its own account from logging in again."""
+    config = {"zalo_account_id": "fake-zalo-account-1"}
+    if stopped_kind:
+        config["auto_stopped"] = {"kind": stopped_kind, "detail": "", "at": "x"}
+    old = ChannelFactory(
+        tenant=tenant_b,
+        channel_type="zalo_personal",
+        status=status,
+        session_data=session,
+        config=config,
+    )
+    response = _login(client_a, personal)
+    assert response.status_code == 200, response.json()
+    personal.refresh_from_db()
+    assert personal.status == Channel.Status.ACTIVE
+    old.refresh_from_db()
+    assert old.status == Channel.Status.DISCONNECTED and old.session_data == ""
+    assert "zalo_account_id" not in old.config
+    assert AuditLog.objects.filter(
+        action="channel.personal_account_released", object_id=str(old.pk)
+    ).exists()
+
+
+def test_restricted_for_a_real_restriction_still_holds_the_account(
+    enabled, client_a, personal, tenant_b
+):
+    ChannelFactory(
+        tenant=tenant_b,
+        channel_type="zalo_personal",
+        status=Channel.Status.RESTRICTED,
+        session_data="s",
+        config={
+            "zalo_account_id": "fake-zalo-account-1",
+            "auto_stopped": {"kind": "blocked", "detail": "", "at": "x"},
+        },
+    )
+    assert _login(client_a, personal).status_code == 400
+
+
+def test_qr_login_after_expired_session_brings_back_auto(enabled, client_a, live):
+    """Expired session: "resume" is refused, a new QR login restores the channel and mode."""
+    FakePersonalAdapter.fail_next_restore("session_expired")
+    assert control.keep_session(live) == "stopped"
+    live.refresh_from_db()
+    assert live.mode == "assist"
+    response = client_a.post(
+        f"/api/personal-channels/{live.pk}/resume/", {"restriction_reviewed": True}, "json"
+    )
+    assert response.status_code == 400 and "Quét lại mã QR" in response.json()["detail"]
+    assert _login(client_a, live).status_code == 200
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE and live.mode == "auto"
+    assert "auto_stopped" not in live.config and "mode_before_stop" not in live.config
+
+
+def test_qr_login_after_real_restriction_stays_in_assist(enabled, client_a, live):
+    control.auto_stop(live, "blocked", "x")
+    assert _login(client_a, live).status_code == 200
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE and live.mode == "assist"
 
 
 def test_logout_wipes_session(enabled, client_a, live):
