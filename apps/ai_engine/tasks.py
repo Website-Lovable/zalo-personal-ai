@@ -25,6 +25,15 @@ def retry_auto_reply(run_id: int, attempt: int):
 
 
 @shared_task(ignore_result=True)
+def show_typing(run_id: int):
+    from .models import AIReplyLog
+    from .pipeline import show_typing_for
+
+    run = AIReplyLog.objects.select_related("conversation").filter(pk=run_id).first()
+    return show_typing_for(run) if run is not None else False
+
+
+@shared_task(ignore_result=True)
 def update_conversation_memory(conversation_id: int):
     from apps.conversations.models import Conversation
     from apps.memory.services import update_memory

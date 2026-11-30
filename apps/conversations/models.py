@@ -79,6 +79,8 @@ class Message(TenantScopedModel):
     message_type = models.CharField(
         max_length=10, choices=MessageType.choices, default=MessageType.TEXT
     )
+    # Photo/video/file links from the channel: {"href", "thumb", "title", "description"}.
+    attachment = models.JSONField(default=dict, blank=True)
     is_ai_generated = models.BooleanField(default=False)
     ai_confidence = models.FloatField(null=True, blank=True)
     was_approved = models.BooleanField(null=True, blank=True)  # null = auto

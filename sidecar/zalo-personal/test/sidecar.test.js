@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { classifyClose, classifyError } from "../src/classify.js";
 import { createServer, makeEmitter } from "../src/server.js";
-import { LoginState, SessionManager } from "../src/sessions.js";
+import { attachmentOf, LoginState, SessionManager } from "../src/sessions.js";
 import { sign, signedHeaders, verify } from "../src/signing.js";
 
 const SECRET = "s".repeat(40);
@@ -121,6 +121,38 @@ test("only 1-1 messages are forwarded; groups are dropped", async () => {
   assert.equal(event.message.text, "Chào anh");
   assert.equal(event.message.thread_type, "user");
   assert.equal(event.event_id, `${KEY}:2`);
+  assert.equal(event.message.attachment, null);
+});
+
+test("photos and videos carry their type and links, never other fields", async () => {
+  const api = fakeApi();
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push(event),
+  });
+  manager.attach(KEY, api, "acc-1");
+  api.listener.emit("message", {
+    type: 0,
+    threadId: "u1",
+    data: {
+      msgId: "3",
+      uidFrom: "u1",
+      msgType: "chat.photo",
+      content: { href: "https://f1.photo.talk.zdn.vn/a.jpg", thumb: "javascript:x", title: "nhìn nè", params: "{}" },
+    },
+  });
+  const msg = events[0].message;
+  assert.equal(msg.text, null);
+  assert.equal(msg.msg_type, "chat.photo");
+  assert.deepEqual(msg.attachment, {
+    href: "https://f1.photo.talk.zdn.vn/a.jpg",
+    thumb: "",
+    title: "nhìn nè",
+    description: "",
+  });
+  assert.equal(attachmentOf("text"), null);
+  assert.equal(attachmentOf({ params: "{}" }), null);
 });
 
 test("listener kicked -> restriction event and session dropped", async () => {

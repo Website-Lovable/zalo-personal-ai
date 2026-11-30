@@ -23,6 +23,21 @@ const THREAD_USER = 0; // zca-js ThreadType.User
 const QR_TTL_MS = 100_000;
 const LOGIN_KEEP_MS = 10 * 60_000;
 
+// Photo, video, file, link...: zca-js gives an object with href/thumb/title/description.
+// Only plain strings and http(s) links are passed on; Django decides what to do with them.
+export function attachmentOf(content) {
+  if (!content || typeof content !== "object") return null;
+  const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+  const link = (v) => (typeof v === "string" && /^https?:\/\//i.test(v) ? v.slice(0, 2000) : "");
+  const out = {
+    href: link(content.href),
+    thumb: link(content.thumb),
+    title: str(content.title, 1000),
+    description: str(content.description, 1000),
+  };
+  return out.href || out.thumb || out.title || out.description ? out : null;
+}
+
 export class SessionManager {
   /**
    * @param {object} deps
@@ -179,6 +194,8 @@ export class SessionManager {
           from_name: String(data.dName ?? ""),
           msg_id: String(data.msgId ?? ""),
           text: typeof data.content === "string" ? data.content : null,
+          msg_type: String(data.msgType ?? ""),
+          attachment: attachmentOf(data.content),
           ts: Number(data.ts) || null,
           is_self: Boolean(message.isSelf),
         },

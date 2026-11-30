@@ -17,6 +17,7 @@ class InboundMessage:
     sender_name: str = ""
     message_type: str = "text"
     raw: dict[str, Any] = field(default_factory=dict)
+    attachment: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

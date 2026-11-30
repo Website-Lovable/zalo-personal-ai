@@ -1109,3 +1109,54 @@ def test_connect_screen_flow_for_a_new_customer_owner(enabled, client_a, tenant_
     states.append(client_a.post(status_url, {"login_id": login_id}, "json").json()["state"])
     assert states == ["scanned", "confirmed"]
     assert client_a.get(f"/api/channels/{channel_id}/").json()["status"] == "active"
+
+
+@pytest.mark.parametrize(
+    "msg_type,attachment,expected_type,expected_content",
+    [
+        (
+            "chat.photo",
+            {"href": "https://f1.photo.talk.zdn.vn/a.jpg", "title": "nè"},
+            "image",
+            "nè",
+        ),
+        ("chat.video.msg", {"href": "https://v.zdn.vn/a.mp4"}, "video", ""),
+        ("chat.sticker", None, "sticker", ""),
+        ("chat.voice", {"href": "https://v.zdn.vn/a.aac"}, "audio", ""),
+        (
+            "chat.recommended",
+            {"title": "Bài báo", "href": "https://vnexpress.net/x"},
+            "text",
+            "Bài báo https://vnexpress.net/x",
+        ),
+        ("chat.something.new", None, "other", ""),
+    ],
+)
+def test_non_text_messages_keep_their_type_and_links(
+    enabled,
+    client,
+    live,
+    django_capture_on_commit_callbacks,
+    msg_type,
+    attachment,
+    expected_type,
+    expected_content,
+):
+    event = message_event("p1", text=None, msg_type=msg_type, attachment=attachment)
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, event)
+    message = Message.objects.get(zalo_message_id="p1")
+    assert message.message_type == expected_type
+    assert message.content == expected_content
+    if attachment and attachment.get("href"):
+        assert message.attachment["href"] == attachment["href"]
+
+
+def test_attachment_drops_unsafe_links(enabled, client, live, django_capture_on_commit_callbacks):
+    attachment = {"href": "file:///etc/passwd", "thumb": "https://a.zdn.vn/t.jpg", "x": "y"}
+    event = message_event("p2", text=None, msg_type="chat.photo", attachment=attachment)
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, event)
+    assert Message.objects.get(zalo_message_id="p2").attachment == {
+        "thumb": "https://a.zdn.vn/t.jpg"
+    }

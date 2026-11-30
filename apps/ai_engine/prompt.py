@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.utils import timezone
 
 from apps.conversations.models import Conversation, Message
@@ -159,6 +160,13 @@ _CONTEXT_RULES = [
     "Earlier assistant turns and the memory summary can contain mistakes (another name for "
     "the owner, 'không phải mẹ', 'nhắn nhầm số'). Trust the Owner Profile and how the "
     "contact talks over them; do not repeat such a mistake, just carry on correctly.",
+    "Answer from the latest state of the conversation: once the contact says a worry is "
+    "over ('con hết sốt rồi, khỏe rồi ạ', 'em về tới nhà rồi', 'xong rồi'), do not bring "
+    "it up again or repeat advice about it; ask only about what is still open.",
+    "Photos: when a photo is attached, look at it and read any text in it (screenshots, "
+    "notes, chats) and reply to what it says or shows. When you cannot see it, or cannot "
+    "tell what it is, say so naturally and ask ('Ơ, con gửi gì vậy?'); never guess. Never "
+    "write system labels such as [Khác], [Ảnh], [Video] or [Note] in a reply.",
     "If the contact sent several requests that were not answered yet (look back in the "
     "history), answer them now in one reply, e.g. say good night and still give the "
     "promised poem, instead of answering only the last message.",
@@ -455,9 +463,59 @@ def build_messages(recent: list[Message]) -> list[LLMMessage]:
     return turns
 
 
+def pending_inbound(recent: list[Message]) -> list[Message]:
+    """The contact's messages after the last reply: what this reply answers."""
+    pending: list[Message] = []
+    for m in reversed(recent):
+        if m.direction != Message.Direction.INBOUND:
+            break
+        pending.append(m)
+    return list(reversed(pending))
+
+
+def attach_images(turns: list[LLMMessage], recent: list[Message]) -> list[LLMMessage]:
+    """Show the model the photos in the latest turn, so it can see them and read their text."""
+    if not turns or turns[-1].role != "user":
+        return turns
+    photos = [m for m in pending_inbound(recent) if m.message_type == Message.MessageType.IMAGE][
+        -settings.AI_VISION_MAX_IMAGES :
+    ]
+    if not photos:
+        return turns
+    images = []
+    if settings.AI_VISION_ENABLED:
+        from .media import fetch_image
+
+        for m in photos:
+            attachment = m.attachment or {}
+            image = None
+            for url in (attachment.get("href"), attachment.get("thumb")):
+                if url and image is None:
+                    image = fetch_image(url)
+            if image is not None:
+                images.append(image)
+    if len(images) == len(photos):
+        note = (
+            f"[Note: the {len(images)} photo(s) the contact sent are attached. Look at them, "
+            "read any text in them, and answer their content.]"
+        )
+    elif images:
+        note = (
+            f"[Note: only {len(images)} of the {len(photos)} photos could be loaded and are "
+            "attached; you could not see the others.]"
+        )
+    else:
+        note = (
+            "[Note: the photo could not be loaded, so you do not know what it shows. Do not "
+            "guess: say simply you did not see what it is and ask, e.g. 'Ơ, con gửi gì vậy?'.]"
+        )
+    last = turns[-1]
+    return turns[:-1] + [LLMMessage("user", f"{last.content}\n{note}", tuple(images))]
+
+
 def build_prompt(conversation: Conversation, memory: MemoryContext, now=None) -> BuiltPrompt:
     return BuiltPrompt(
         stable=build_stable_prompt(conversation.tenant),
         volatile=build_volatile_prompt(conversation, memory, now),
-        messages=build_messages(memory.recent),
+        messages=attach_images(build_messages(memory.recent), memory.recent),
     )

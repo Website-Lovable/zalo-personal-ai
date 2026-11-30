@@ -63,6 +63,20 @@ class AnthropicProvider(LLMProvider):
             blocks.append({"type": "text", "text": system})
         return blocks
 
+    @staticmethod
+    def _message(m: LLMMessage) -> dict:
+        if not m.images:
+            return {"role": m.role, "content": m.content}
+        blocks: list[dict] = [
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": i.media_type, "data": i.data},
+            }
+            for i in m.images
+        ]
+        blocks.append({"type": "text", "text": m.content})
+        return {"role": m.role, "content": blocks}
+
     def generate(
         self,
         messages: list[LLMMessage],
@@ -78,7 +92,7 @@ class AnthropicProvider(LLMProvider):
         params: dict[str, Any] = {
             "model": model_id,
             "max_tokens": max_tokens,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "messages": [self._message(m) for m in messages],
         }
         blocks = self._system_blocks(system, cacheable_system)
         if blocks:

@@ -31,10 +31,11 @@ from common.exceptions import FeatureDisabledError
 from . import safety
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
-from .prompt import REPLY_SCHEMA, build_prompt
+from .prompt import REPLY_SCHEMA, build_prompt, pending_inbound
 
 logger = logging.getLogger(__name__)
 Outcome = AIReplyLog.Outcome
+VIDEO_REPLY = "❤️"
 
 
 def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
@@ -160,6 +161,11 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     Raises ``LLMError`` when the provider fails.
     """
     context = memory.get_context(conversation)
+    pending = pending_inbound(context.recent)
+    if pending and all(m.message_type == Message.MessageType.VIDEO for m in pending):
+        # The model cannot watch a video: a heart, like a person who saw it, nothing invented.
+        decision.reasons.append("video_heart")
+        return Draft(VIDEO_REPLY, 0.95, "", ["video"])
     prompt = build_prompt(conversation, context, now)
     if not prompt.messages:
         decision.tighten(checker.ESCALATE, "nothing_to_answer")
@@ -361,13 +367,33 @@ def _superseded(run: AIReplyLog) -> bool:
     ).exists()
 
 
-def _personal_human_delay(text: str) -> int:
-    """Human-like typing delay for personal Zalo (Phase 2b limits, Kickoff 3 #3)."""
+def _personal_human_delay(text: str, received_at=None, now=None) -> int:
+    """Seconds to wait before sending ``text`` on personal Zalo (Kickoff 3 #3).
+
+    The reply goes out ``AI_PERSONAL_REPLY_AT_SECONDS`` after the contact's message arrived
+    (owner's request 01/12: "gửi vào giây 60"), never sooner than the minimum reply delay.
+    With that setting at 0 the older reading + typing estimate is used.
+    """
+    target = settings.AI_PERSONAL_REPLY_AT_SECONDS
+    if target and received_at is not None:
+        elapsed = ((now or timezone.now()) - received_at).total_seconds()
+        return max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, int(target - elapsed))
     try:
         from apps.channels.providers.personal_unofficial.limits import human_delay_seconds
     except ImportError:  # Phase 2b not installed
         return 0
     return max(0, int(human_delay_seconds(text)))
+
+
+def typing_plan(text: str, send_in: int) -> list[int]:
+    """Countdowns (seconds) at which to show "typing...": it starts as long before the send as
+    the reply takes to type, and is refreshed every pulse until the send."""
+    if send_in <= 0:
+        return []
+    cps = max(1, settings.ZALO_PERSONAL_TYPING_CHARS_PER_SECOND)
+    typing_for = min(send_in, max(2, round(len(text or "") / cps)))
+    pulse = max(1, settings.ZALO_PERSONAL_TYPING_PULSE_SECONDS)
+    return list(range(send_in - typing_for, send_in, pulse))
 
 
 def _show_typing(conversation: Conversation) -> None:
@@ -380,6 +406,26 @@ def _show_typing(conversation: Conversation) -> None:
         get_adapter().typing(conversation.channel, conversation.contact.zalo_user_id)
     except Exception:  # noqa: BLE001 - cosmetic only
         logger.debug("typing indicator failed for conversation %s", conversation.pk, exc_info=True)
+
+
+def _schedule_typing(run: AIReplyLog, countdowns: list[int]) -> None:
+    from .tasks import show_typing
+
+    for countdown in countdowns:
+        if countdown <= 0:
+            _show_typing(run.conversation)
+        else:
+            transaction.on_commit(
+                lambda c=countdown: show_typing.apply_async((run.pk,), countdown=c)
+            )
+
+
+def show_typing_for(run: AIReplyLog) -> bool:
+    """One "typing..." pulse while a reply waits; nothing once it was sent or superseded."""
+    if run.outcome != Outcome.RETRY_SCHEDULED or _superseded(run):
+        return False
+    _show_typing(run.conversation)
+    return True
 
 
 def _schedule_send(run: AIReplyLog, attempt: int, countdown: int):
@@ -404,11 +450,11 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
     decision = checker.Decision(action=run.decision or checker.AUTO, reasons=list(run.reasons))
     decision.rule = run.matched_rule
     if not delayed and conversation.channel.is_personal:
-        wait = _personal_human_delay(run.draft)
+        wait = _personal_human_delay(run.draft, received_at=message.created_at)
         if wait:
-            _show_typing(conversation)
             decision.reasons.append("human_delay")
             _finish(run, Outcome.RETRY_SCHEDULED, decision)
+            _schedule_typing(run, typing_plan(run.draft, wait))
             _schedule_send(run, attempt, wait)
             return run
     # Last check right before sending: the emergency stop or a takeover may have happened
