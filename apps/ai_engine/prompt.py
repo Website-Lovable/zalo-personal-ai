@@ -75,7 +75,7 @@ def _owner_name(tenant) -> str:
     # The owner's own Zalo name, saved when a personal account was logged in.
     from apps.channels.models import Channel
 
-    for config in Channel.objects.for_tenant(tenant).values_list("config", flat=True):
+    for config in Channel.objects.for_tenant(tenant).alive().values_list("config", flat=True):
         name = str((config or {}).get("zalo_display_name") or "").strip()
         if name:
             return name

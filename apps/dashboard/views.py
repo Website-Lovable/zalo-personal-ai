@@ -216,7 +216,7 @@ class OnboardingView(APIView):
         from apps.conversations.models import Conversation
 
         tenant = get_request_tenant(request)
-        has_channel = Channel.objects.for_tenant(tenant).exists()
+        has_channel = Channel.objects.for_tenant(tenant).alive().exists()
         has_contact = Contact.objects.for_tenant(tenant).exists()
         has_conversation = Conversation.objects.filter(channel__tenant=tenant).exists()
         has_staff = tenant.users.filter(role__in=["staff", "team_lead", "admin"]).exists()

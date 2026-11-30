@@ -29,10 +29,14 @@ def overview(tenant, user=None) -> dict:
     """Headline numbers. Polled by every open dashboard, so one aggregate query per table."""
     today = _start_of_day(timezone.localdate())
     staff_ref = getattr(user, "staff_ref", "")
-    data = Channel.objects.for_tenant(tenant).aggregate(
-        channels=Count("id"),
-        channels_active=Count("id", filter=Q(is_active=True, status="active")),
-        channels_restricted=Count("id", filter=Q(status="restricted")),
+    data = (
+        Channel.objects.for_tenant(tenant)
+        .alive()
+        .aggregate(
+            channels=Count("id"),
+            channels_active=Count("id", filter=Q(is_active=True, status="active")),
+            channels_restricted=Count("id", filter=Q(status="restricted")),
+        )
     )
     data |= Contact.objects.for_tenant(tenant).aggregate(
         contacts=Count("id"),

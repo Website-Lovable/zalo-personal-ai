@@ -686,9 +686,19 @@
             viewChannels();
           } catch (e) { toast(e.message, "error"); }
         };
-        // A channel created but never connected still counts toward the plan's channel limit.
+        // Owner only. The server stops the Zalo session first, then archives the channel:
+        // it no longer counts toward the plan, history (conversations, contacts) is kept.
         const removeChannel = async () => {
-          if (!confirm(`Xóa kênh “${ch.name}”? Kênh này chưa kết nối.`)) return;
+          const neverConnected = ch.status === "disconnected" && !ch.connected_at;
+          const msg = `Xóa kênh “${ch.name}”?\n\n` +
+            (neverConnected ? "" : "Phiên Zalo của kênh sẽ bị dừng ngay, AI không nhận/gửi tin trên kênh này nữa.\n") +
+            "Kênh không còn tính vào giới hạn gói. Hội thoại và liên hệ cũ vẫn được lưu.";
+          if (!confirm(msg)) return;
+          if (!neverConnected) {
+            const typed = prompt(`Để chắc chắn, gõ lại đúng tên kênh: ${ch.name}`, "");
+            if (typed === null) return;
+            if (typed.trim() !== ch.name.trim()) { toast("Tên kênh không khớp, chưa xóa.", "error"); return; }
+          }
           try { await api(`/api/channels/${ch.id}/`, { method: "DELETE" }); toast("Đã xóa kênh."); viewChannels(); }
           catch (e) { toast(e.message, "error"); }
         };
@@ -708,7 +718,7 @@
             personal && stopped && can("owner") ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
             personal && ch.status === "active" ? h("button", { class: "btn small danger", onclick: stopPersonal, text: "Dừng khẩn cấp kênh" }) : null,
             ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small primary", href: `#/channels/${ch.id}/connect`, text: "Kết nối" }) : null,
-            ch.status === "disconnected" && !ch.connected_at && can("owner") ? h("button", { class: "btn small ghost", onclick: removeChannel, text: "Xóa kênh" }) : null) : null);
+            can("owner") ? h("button", { class: "btn small ghost danger-text", onclick: removeChannel, text: "Xóa kênh" }) : null) : null);
       })));
     });
   }
@@ -1095,6 +1105,14 @@
     });
   }
 
+  // Owner only; the owner account and yourself cannot be deleted (server enforces it too).
+  const canDeleteUser = (u) => can("owner") && u.role !== "owner" && !(state.me && state.me.id === u.id);
+  const deleteUserButton = (u, after) => canDeleteUser(u) ? h("button", { class: "btn small ghost danger-text", text: "Xóa", onclick: async () => {
+    if (!confirm(`Xóa người dùng “${u.username}”?\n\nNgười này sẽ không đăng nhập được nữa. Hội thoại và lịch sử thao tác vẫn được giữ.`)) return;
+    try { await api(`/api/users/${u.id}/`, { method: "DELETE" }); toast("Đã xóa người dùng."); after(); }
+    catch (e) { toast(e.message, "error"); }
+  } }) : null;
+
   async function viewSettingsAccount() {
     current = null;
     await page("Tài khoản & người dùng", async () => {
@@ -1124,7 +1142,7 @@
           h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(plan.tier === "basic" ? "Free" : plan.tier === "pro" ? "Pro" : "Enterprise", plan.tier === "basic" ? "" : "ok")),
           h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
         users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small" },
-          h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"))))) : null);
+          h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"), deleteUserButton(u, viewSettingsAccount))))) : null);
     });
   }
 
@@ -1192,7 +1210,7 @@
       const [users, invites] = await Promise.all([api("/api/users/"), api("/api/invites/")]);
       const staffRoles = ["team_lead", "staff", "viewer"];
       const userRows = users.results.map((u) => {
-        const roleSelect = can("owner") ? select("role_" + u.id, Object.fromEntries(staffRoles.map((r) => [r, label("role", r)])), u.role) : null;
+        const roleSelect = can("owner") && u.role !== "owner" ? select("role_" + u.id, Object.fromEntries(staffRoles.map((r) => [r, label("role", r)])), u.role) : null;
         if (roleSelect) roleSelect.addEventListener("change", async () => {
           try { await api(`/api/users/${u.id}/`, { method: "PATCH", body: { role: roleSelect.value } }); toast("Đã cập nhật vai trò."); } catch (e) { toast(e.message, "error"); roleSelect.value = u.role; }
         });
@@ -1200,7 +1218,8 @@
           h("strong", { class: "grow", text: u.username }),
           u.email ? h("span", { class: "muted small", text: u.email }) : null,
           roleSelect || chip(label("role", u.role)),
-          u.is_active ? null : chip("Đã khóa", "danger"));
+          u.is_active ? null : chip("Đã khóa", "danger"),
+          deleteUserButton(u, viewSettingsStaff));
       });
       const inviteRows = invites.results.map((inv) => h("div", { class: "row small" },
         h("span", { class: "grow", text: inv.email || "(chưa gắn email)" }),

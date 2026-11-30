@@ -100,7 +100,7 @@ class PersonalChannelViewSet(
 ):
     serializer_class = PersonalChannelSerializer
     permission_classes = [IsTenantMember, RolePermission]
-    queryset = Channel.objects.filter(channel_type=ChannelType.ZALO_PERSONAL)
+    queryset = Channel.objects.alive().filter(channel_type=ChannelType.ZALO_PERSONAL)
     action_roles = {
         "login_start": "owner",
         "login_status": "owner",
