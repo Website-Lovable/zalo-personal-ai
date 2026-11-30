@@ -131,13 +131,18 @@ def analytics(tenant, days: int = 7) -> dict:
         .order_by("-n")
     )
 
-    # Conversation trend (created per day, closed per day)
+    # Conversation trend (created per day, closed per day, hot leads per day) — single query
     convs = Conversation.objects.for_tenant(tenant).filter(created_at__gte=since)
-    conv_series = _series(convs, day_list, created=Q(), archived=Q(status="archived"))
-
-    # Hot lead trend
-    hot_series = _series(convs, day_list, hot_leads=Q(is_hot_lead=True))
-    hot_total = convs.filter(is_hot_lead=True).count()
+    combined = _series(
+        convs,
+        day_list,
+        created=Q(),
+        archived=Q(status="archived"),
+        hot_leads=Q(is_hot_lead=True),
+    )
+    conv_series = {k: combined[k] for k in ("created", "archived")}
+    hot_series = {"hot_leads": combined["hot_leads"]}
+    hot_total = sum(combined["hot_leads"])
 
     # Staff performance
     staff_stats = list(
