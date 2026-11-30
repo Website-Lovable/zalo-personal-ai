@@ -3,7 +3,8 @@ x-personal-env: &personal-env
   ZALO_PERSONAL_UNOFFICIAL_ENABLED: "true"
   ZALO_CHANNEL_BACKEND: real
   # The sidecar calls Django at http://web:8000; dev settings only allow localhost.
-  ALLOWED_HOSTS: "localhost,127.0.0.1,web"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,web,appzalo.aitangtoc.com"
+  CSRF_TRUSTED_ORIGINS: "https://appzalo.aitangtoc.com"
   # Real Claude; ANTHROPIC_API_KEY comes from .env (never committed).
   LLM_PROVIDER: anthropic
   # AI silence after the owner replies by hand (minutes; whole numbers only).

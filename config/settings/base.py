@@ -28,6 +28,10 @@ def env_list(name: str, default: str = "") -> list[str]:
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env_bool("DEBUG", False)
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+CSRF_TRUSTED_ORIGINS = env_list(
+    "CSRF_TRUSTED_ORIGINS",
+    ",".join(f"https://{h}" for h in ALLOWED_HOSTS if "." in h and h not in ("web",)),
+)
 
 INSTALLED_APPS = [
     "daphne",  # ASGI runserver (WebSocket notifications); must come before staticfiles
