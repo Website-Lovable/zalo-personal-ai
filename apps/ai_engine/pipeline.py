@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -400,16 +401,39 @@ def _superseded(run: AIReplyLog) -> bool:
     ).exists()
 
 
-def _personal_human_delay(text: str, received_at=None, now=None) -> int:
+def _personal_human_delay(
+    text: str, received_at=None, now=None, *, is_stranger: bool = False
+) -> int:
     """Seconds to wait before sending ``text`` on personal Zalo (Kickoff 3 #3).
 
-    The reply goes out ``AI_PERSONAL_REPLY_AT_SECONDS`` after the contact's message arrived
-    (owner's request 01/12: "gửi vào giây 60"), never sooner than the minimum reply delay.
-    With that setting at 0 the older reading + typing estimate is used.
+    V4.5 (owner's request 01/12, bộ não mục 5.1 hàng 8 — replaces the fixed "giây 60" of
+    V1/PR#28): a randomised delay instead of one fixed second. A single short reply goes out
+    in ``AI_PERSONAL_REPLY_SINGLE_MIN/MAX_SECONDS``; a longer reply that needed more thought
+    (by character count) takes ``AI_PERSONAL_REPLY_THOUGHT_MIN/MAX_SECONDS``. A stranger
+    (unknown relationship) never gets a reply sooner than
+    ``AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS``.
+
+    ``AI_PERSONAL_REPLY_AT_SECONDS`` is kept as an explicit legacy override: when set above
+    0 it fixes the delay at that many seconds after the contact's message arrived, as before.
     """
-    target = settings.AI_PERSONAL_REPLY_AT_SECONDS
-    if target and received_at is not None:
+    elapsed = 0.0
+    if received_at is not None:
         elapsed = ((now or timezone.now()) - received_at).total_seconds()
+    legacy_target = settings.AI_PERSONAL_REPLY_AT_SECONDS
+    if legacy_target:
+        return max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, int(legacy_target - elapsed))
+    if settings.AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS:
+        needs_thought = len(text or "") > settings.AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD
+        if needs_thought:
+            low = settings.AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS
+            high = settings.AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS
+        else:
+            low = settings.AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS
+            high = settings.AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS
+        if is_stranger:
+            low = max(low, settings.AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS)
+            high = max(high, low)
+        target = random.randint(low, high) if high > low else low  # noqa: S311 - cosmetic delay
         return max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, int(target - elapsed))
     try:
         from apps.channels.providers.personal_unofficial.limits import human_delay_seconds
@@ -542,7 +566,11 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
     decision = checker.Decision(action=run.decision or checker.AUTO, reasons=list(run.reasons))
     decision.rule = run.matched_rule
     if not delayed and conversation.channel.is_personal:
-        wait = _personal_human_delay(run.draft, received_at=message.created_at)
+        wait = _personal_human_delay(
+            run.draft,
+            received_at=message.created_at,
+            is_stranger=conversation.contact.relationship_type == "unknown",
+        )
         if wait:
             decision.reasons.append("human_delay")
             _finish(run, Outcome.RETRY_SCHEDULED, decision)

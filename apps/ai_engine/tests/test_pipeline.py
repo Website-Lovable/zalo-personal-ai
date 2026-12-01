@@ -253,7 +253,7 @@ def test_prompt_builder_uses_profile_style_memory_and_masks(tenant_a, conversati
     built = build_prompt(conversation, get_context(conversation))
     assert "Sơn Nguyễn" in built.stable and "Giảng viên AI" in built.stable
     assert "Không dùng emoji" in built.stable and "chính trị" in built.stable
-    assert "do not deny it" in built.stable
+    assert "do not wait for a second ask like before" in built.stable
     assert "thân thiện" in built.volatile and "Thích cà phê sữa" in built.volatile
     assert built.messages[0].content == "Số em [số đã ẩn] nhé"
     # stable part must not change between contacts/messages (prompt caching)

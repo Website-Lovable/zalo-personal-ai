@@ -73,6 +73,25 @@ def test_assistant_name_falls_back_to_owner(tenant_a):
     assert "You are Trợ lý của Quyên, Quyên's" in build_stable_prompt(tenant_a)
 
 
+def test_bot_question_answered_truthfully_on_first_ask(tenant_a):
+    """V4.5 (bộ não mục 2): no more waiting for a second ask before admitting it's an AI."""
+    text = build_stable_prompt(tenant_a)
+    assert "If asked whether they are talking to a bot" in text
+    assert "do not wait for a second ask like before" in text
+    assert "If they insist a second time" not in text
+
+
+def test_v45_human_touch_rules_are_in_the_prompt(tenant_a):
+    text = build_stable_prompt(tenant_a)
+    assert "catch and gently correct yourself mid-reply" in text
+    assert "Controlled imperfection: in greetings, filler words" in text
+    assert "Keep English loanwords the contact already used" in text
+    assert "three messages in a row fully in English" in text
+    assert "you cannot listen to them yet" in text
+    assert "confirm you received it; do not open or read its content" in text
+    assert "never open it or tell the contact to click it" in text
+
+
 def test_settings_api_saves_role_and_gender(client_a, tenant_a):
     r = client_a.patch(
         "/api/ai/control/",

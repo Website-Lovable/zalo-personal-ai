@@ -175,7 +175,8 @@ def test_memory_summariser_drops_resolved_worries():
 
 
 @override_settings(AI_PERSONAL_REPLY_AT_SECONDS=60, ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS=5)
-def test_reply_goes_out_at_second_60():
+def test_legacy_fixed_delay_override_still_works():
+    """AI_PERSONAL_REPLY_AT_SECONDS > 0 is the legacy V1/PR#28 behaviour: a fixed delay."""
     now = timezone.now()
     assert (
         pipeline._personal_human_delay("Dạ", received_at=now - timedelta(seconds=8), now=now) == 52
@@ -185,9 +186,52 @@ def test_reply_goes_out_at_second_60():
     assert pipeline._personal_human_delay("Dạ", received_at=late, now=now) == 5
 
 
-@override_settings(AI_PERSONAL_REPLY_AT_SECONDS=0)
-def test_reply_timing_switch_off_uses_old_estimate():
-    assert pipeline._personal_human_delay("Dạ", received_at=timezone.now()) >= 0
+_RANDOM_TIMING_SETTINGS = dict(
+    AI_PERSONAL_REPLY_AT_SECONDS=0,
+    AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS=5,
+    AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS=10,
+    AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS=120,
+    AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS=300,
+    AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS=20,
+    AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD=80,
+    ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS=5,
+)
+
+
+@override_settings(**_RANDOM_TIMING_SETTINGS)
+def test_single_short_reply_is_5_to_10_seconds():
+    """V4.5 (bộ não mục 5.1 hàng 8): random delay instead of a fixed second."""
+    now = timezone.now()
+    for _ in range(20):
+        wait = pipeline._personal_human_delay("Dạ", received_at=now, now=now)
+        assert 5 <= wait <= 10
+
+
+@override_settings(**_RANDOM_TIMING_SETTINGS)
+def test_reply_that_needed_thought_is_2_to_5_minutes():
+    long_text = (
+        "Để mình xem lại rồi trả lời con kỹ hơn nhé, chuyện này cần suy nghĩ thêm một chút "
+        "trước khi mình nói."
+    )
+    assert len(long_text) > 80
+    now = timezone.now()
+    for _ in range(20):
+        wait = pipeline._personal_human_delay(long_text, received_at=now, now=now)
+        assert 120 <= wait <= 300
+
+
+@override_settings(**_RANDOM_TIMING_SETTINGS)
+def test_stranger_never_gets_a_reply_sooner_than_20_seconds():
+    now = timezone.now()
+    for _ in range(20):
+        wait = pipeline._personal_human_delay("Dạ", received_at=now, now=now, is_stranger=True)
+        assert wait >= 20
+
+
+@override_settings(**_RANDOM_TIMING_SETTINGS)
+def test_never_sooner_than_the_minimum_human_delay():
+    late = timezone.now() - timedelta(minutes=10)
+    assert pipeline._personal_human_delay("Dạ", received_at=late) == 5
 
 
 @override_settings(ZALO_PERSONAL_TYPING_CHARS_PER_SECOND=6, ZALO_PERSONAL_TYPING_PULSE_SECONDS=5)
