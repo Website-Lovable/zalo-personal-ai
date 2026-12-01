@@ -8,9 +8,18 @@ from typing import Literal
 
 
 @dataclass(frozen=True)
+class LLMImage:
+    """An image shown to the model with a message (base64, e.g. ``image/jpeg``)."""
+
+    media_type: str
+    data: str
+
+
+@dataclass(frozen=True)
 class LLMMessage:
     role: Literal["user", "assistant"]
     content: str
+    images: tuple[LLMImage, ...] = ()
 
 
 @dataclass(frozen=True)

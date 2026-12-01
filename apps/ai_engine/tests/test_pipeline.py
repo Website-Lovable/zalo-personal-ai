@@ -181,7 +181,7 @@ def test_non_text_message_escalates_with_a_draft(llm, conversation):
     image = MessageFactory(conversation=conversation, content="", message_type="image")
     run = pipeline.process_inbound_message(image.pk)
     assert run.outcome == Outcome.ESCALATED and "non_text:image" in run.reasons
-    assert llm.main.calls[0]["messages"][0].content == "[Ảnh]"
+    assert llm.main.calls[0]["messages"][0].content.startswith("[Ảnh]\n[Note: the photo could not")
 
 
 def test_non_text_message_is_acknowledged_in_natural_style(llm, conversation):
@@ -253,7 +253,7 @@ def test_prompt_builder_uses_profile_style_memory_and_masks(tenant_a, conversati
     built = build_prompt(conversation, get_context(conversation))
     assert "Sơn Nguyễn" in built.stable and "Giảng viên AI" in built.stable
     assert "Không dùng emoji" in built.stable and "chính trị" in built.stable
-    assert "do not deny it" in built.stable
+    assert "do not wait for a second ask like before" in built.stable
     assert "thân thiện" in built.volatile and "Thích cà phê sữa" in built.volatile
     assert built.messages[0].content == "Số em [số đã ẩn] nhé"
     # stable part must not change between contacts/messages (prompt caching)
@@ -432,7 +432,7 @@ def test_personal_channel_waits_human_delay(
     from apps.channels.models import Channel
 
     monkeypatch.setattr(Channel, "is_personal", property(lambda self: True))
-    monkeypatch.setattr(pipeline, "_personal_human_delay", lambda text: 7)
+    monkeypatch.setattr(pipeline, "_personal_human_delay", lambda text, **kw: 7)
     delays = []
     real_apply = retry_auto_reply.apply_async
 

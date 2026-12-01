@@ -444,3 +444,30 @@ if ZALO_PERSONAL_SESSION_CHECK_SECONDS > 0:
         "task": "apps.channels.providers.personal_unofficial.tasks.ensure_personal_sessions",
         "schedule": float(ZALO_PERSONAL_SESSION_CHECK_SECONDS),
     }
+
+# --- Vision: let the model look at photos contacts send (and read text in them) ---
+AI_VISION_ENABLED = env("AI_VISION_ENABLED", "true").lower() == "true"
+AI_VISION_MAX_IMAGES = int(env("AI_VISION_MAX_IMAGES", "3"))
+AI_VISION_MAX_BYTES = int(env("AI_VISION_MAX_BYTES", str(5 * 1024 * 1024)))
+AI_VISION_HOST_SUFFIXES = [
+    h.strip().lower()
+    for h in env("AI_VISION_HOST_SUFFIXES", "zdn.vn,zadn.vn,zalo.me,zaloapp.com,zalo.vn").split(",")
+    if h.strip()
+]
+# Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
+# instead of a fixed second; "typing..." is shown before it for as long as the reply would
+# take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay
+# (as V1/PR#28 did at 60s) and disables the ranges below.
+AI_PERSONAL_REPLY_AT_SECONDS = int(env("AI_PERSONAL_REPLY_AT_SECONDS", "0"))
+AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS", "5"))
+AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS", "10"))
+AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS", "120"))
+AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS", "300"))
+AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS", "20"))
+# A reply longer than this many characters is treated as "needed more thought".
+AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD = int(
+    env("AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD", "80")
+)
+ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
+# Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
+AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"
