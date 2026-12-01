@@ -36,6 +36,20 @@ class TenantSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    # Keys the owner must not write through PATCH /api/tenant/: plan limits, signup state and
+    # paid-period bookkeeping decide what the tenant pays for (apps/billing).
+    PROTECTED_SETTINGS = ("limits", "signup", "billing")
+
+    def validate_settings(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("settings phải là một object.")
+        current = (self.instance.settings or {}) if self.instance else {}
+        cleaned = {k: v for k, v in value.items() if k not in self.PROTECTED_SETTINGS}
+        for key in self.PROTECTED_SETTINGS:
+            if key in current:
+                cleaned[key] = current[key]
+        return cleaned
+
 
 class UserSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, min_length=8)

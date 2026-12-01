@@ -8,9 +8,10 @@ Flow (like signing up for a SaaS such as Claude):
 4. POST /api/auth/register/resend/  {email}: new link; same answer whether the e-mail is known.
 5. POST /api/plan/upgrade-request/  {tier}: owner asks for Pro / Enterprise.
 
-There is no online payment yet. Choosing Pro / Enterprise never changes the tier by itself: it is
-recorded as tenant.settings["signup"]["requested_tier"], audited, and e-mailed to the operator
-(SIGNUP_NOTIFY_EMAILS), who switches the tier in the Operator Console after payment.
+Choosing Pro / Enterprise at signup never changes the tier by itself: it is recorded as
+tenant.settings["signup"]["requested_tier"], audited, and e-mailed to the operator
+(SIGNUP_NOTIFY_EMAILS). With BILLING_ENABLED the owner can then pay online (apps/billing,
+OnePay) and the tier switches on payment; otherwise the operator switches it after payment.
 """
 
 import hashlib
@@ -315,7 +316,7 @@ class PlansView(APIView):
             {
                 "signup_enabled": settings.SELF_SIGNUP_ENABLED,
                 "email_verification": settings.SIGNUP_EMAIL_VERIFICATION,
-                "online_payment": False,
+                "online_payment": settings.BILLING_ENABLED,
                 "plans": plan_catalog(),
             }
         )
