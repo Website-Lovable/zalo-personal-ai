@@ -21,8 +21,8 @@ TIER_DISPLAY = {
 
 
 # Public price list shown on the pricing / signup pages. The tier code "basic" is shown as
-# "Base". Prices are display only: there is no online payment yet, a paid tier is switched
-# on by the operator after payment (see apps/accounts/signup.py).
+# "Base". VND prices come from settings (BILLING_PRICE_*_VND) and are what OnePay charges
+# (apps/billing); price_usd is kept for reference only.
 PLAN_CATALOG: list[dict] = [
     {
         "code": "basic",
@@ -40,7 +40,6 @@ PLAN_CATALOG: list[dict] = [
         "code": "pro",
         "name": "Pro",
         "price_usd": 20,
-        "price_label": "$20/tháng",
         "tagline": "Cho doanh nghiệp nhỏ có đội bán hàng.",
         "features": [
             "Mọi tính năng của Base",
@@ -51,7 +50,6 @@ PLAN_CATALOG: list[dict] = [
         "code": "enterprise",
         "name": "Enterprise",
         "price_usd": 50,
-        "price_label": "$50/tháng",
         "tagline": "Cho doanh nghiệp nhiều chi nhánh, nhiều đội.",
         "features": [
             "Mọi tính năng của Pro",
@@ -62,9 +60,33 @@ PLAN_CATALOG: list[dict] = [
 PAID_TIERS = ("pro", "enterprise")
 
 
+def price_vnd(tier: str) -> int:
+    """Monthly price in VND of a tier (0 for the free Base tier)."""
+    from django.conf import settings
+
+    return int(settings.BILLING_PRICES_VND.get(tier, 0))
+
+
+def format_vnd(amount: int) -> str:
+    return f"{int(amount):,}".replace(",", ".") + "đ"
+
+
+def price_label(tier: str) -> str:
+    amount = price_vnd(tier)
+    return f"{format_vnd(amount)}/tháng" if amount else "Miễn phí"
+
+
 def plan_catalog() -> list[dict]:
-    """PLAN_CATALOG with each tier's limits attached (copy, safe to serialize)."""
-    return [{**plan, "limits": dict(TIER_LIMITS[plan["code"]])} for plan in PLAN_CATALOG]
+    """PLAN_CATALOG with each tier's VND price and limits attached (copy, safe to serialize)."""
+    return [
+        {
+            **plan,
+            "price_vnd": price_vnd(plan["code"]),
+            "price_label": price_label(plan["code"]),
+            "limits": dict(TIER_LIMITS[plan["code"]]),
+        }
+        for plan in PLAN_CATALOG
+    ]
 
 
 def get_limits(tenant) -> dict:

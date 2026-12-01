@@ -153,6 +153,7 @@ textarea { min-height: 96px; resize: vertical; }
 .banner.danger { background: var(--danger-soft); color: var(--danger); }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
 .banner.info { background: var(--primary-soft); color: var(--primary); }
+.banner.ok { background: var(--ok-soft); color: var(--ok); }
 
 .quote { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; }
 .messages { display: flex; flex-direction: column; gap: 8px; }

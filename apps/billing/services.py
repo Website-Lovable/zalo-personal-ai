@@ -1,0 +1,376 @@
+"""Checkout, payment settlement and paid-period bookkeeping.
+
+Plan period state lives in tenant.settings["billing"]:
+    plan          tier bought online
+    paid_until    ISO datetime the paid period ends
+    auto_expire   True while the tier comes from an online payment (falls back to Base
+                  BILLING_GRACE_DAYS after paid_until). A tier the operator sets by hand is
+                  never touched, because expiry only acts when subscription_tier == plan.
+    last_order    order_code of the last paid order
+    sandbox       the last payment came from the OnePay test gateway
+    reminded_for  paid_until value the renewal reminder was already sent for
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import string
+from datetime import datetime, timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from apps.accounts.models import Tenant, User
+from common.audit import log_action
+from common.limits import PAID_TIERS, TIER_DISPLAY, format_vnd, price_vnd
+from common.models import DataOrigin
+
+from . import onepay
+from .models import PaymentOrder
+
+logger = logging.getLogger(__name__)
+
+TIER_RANK = {"basic": 0, "pro": 1, "enterprise": 2}
+
+
+class CheckoutError(Exception):
+    """Shown to the buyer as is (Vietnamese)."""
+
+
+# --- Small helpers -----------------------------------------------------------------------
+
+
+def billing_info(tenant) -> dict:
+    return dict((tenant.settings or {}).get("billing") or {})
+
+
+def _parse(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def paid_until(tenant) -> datetime | None:
+    return _parse(billing_info(tenant).get("paid_until"))
+
+
+def online_payment_available(tenant) -> tuple[bool, str]:
+    """(available, reason) for this tenant's checkout."""
+    if not settings.BILLING_ENABLED:
+        return False, "Thanh toán trực tuyến chưa được bật."
+    try:
+        cfg = onepay.OnePayConfig.from_settings()
+    except onepay.OnePayConfigError:
+        logger.error("OnePay is enabled but misconfigured")
+        return False, "Cổng thanh toán đang bảo trì. Vui lòng thử lại sau."
+    if cfg.sandbox and tenant.slug not in settings.BILLING_SANDBOX_TENANTS:
+        return False, "Thanh toán trực tuyến đang chạy thử, sắp mở cho mọi khách hàng."
+    return True, ""
+
+
+def _new_order_code() -> str:
+    alphabet = string.ascii_uppercase + string.digits
+    stamp = timezone.localtime().strftime("%y%m%d%H%M")
+    return f"ZA{stamp}{''.join(secrets.choice(alphabet) for _ in range(6))}"
+
+
+def public_url(path: str, request=None) -> str:
+    base = (settings.PUBLIC_BASE_URL or "").rstrip("/")
+    if base:
+        return f"{base}{path}"
+    return request.build_absolute_uri(path) if request is not None else path
+
+
+# --- Checkout ----------------------------------------------------------------------------
+
+
+def create_checkout(*, tenant, user, tier: str, months: int, client_ip: str | None, request=None):
+    """Create a pending order and return (order, OnePay redirect URL)."""
+    ok, reason = online_payment_available(tenant)
+    if not ok:
+        raise CheckoutError(reason)
+    if tier not in PAID_TIERS:
+        raise CheckoutError("Gói không hợp lệ.")
+    if months not in settings.BILLING_MONTH_OPTIONS:
+        raise CheckoutError("Số tháng không hợp lệ.")
+    current = tenant.subscription_tier
+    until = paid_until(tenant)
+    active_paid = until is not None and until > timezone.now()
+    if TIER_RANK.get(tier, 0) < TIER_RANK.get(current, 0) and (
+        active_paid or not billing_info(tenant).get("auto_expire")
+    ):
+        raise CheckoutError(
+            f"Bạn đang dùng gói {TIER_DISPLAY.get(current, current)}, cao hơn gói "
+            f"{TIER_DISPLAY[tier]}. Vui lòng liên hệ chúng tôi nếu muốn đổi gói."
+        )
+    amount = price_vnd(tier) * months
+    if amount <= 0:
+        raise CheckoutError("Gói này chưa có giá.")
+    cfg = onepay.OnePayConfig.from_settings()
+    order = PaymentOrder.objects.create(
+        tenant=tenant,
+        data_origin=DataOrigin.DEMO if cfg.sandbox else DataOrigin.REAL,
+        order_code=_new_order_code(),
+        sandbox=cfg.sandbox,
+        tier=tier,
+        months=months,
+        amount_vnd=amount,
+        created_by=user,
+        client_ip=client_ip,
+    )
+    url = onepay.build_payment_url(
+        cfg,
+        order_code=order.order_code,
+        order_info=f"{order.order_code} {tier.upper()}",
+        amount_vnd=amount,
+        return_url=public_url("/api/billing/onepay/return/", request),
+        again_url=public_url("/app/#/pricing", request),
+        client_ip=client_ip or "",
+    )
+    log_action(
+        "billing.checkout_created",
+        tenant=tenant,
+        user=user,
+        obj=order,
+        changes={"tier": tier, "months": months, "amount_vnd": amount, "sandbox": cfg.sandbox},
+        request=request,
+    )
+    return order, url
+
+
+# --- Settlement (return URL + IPN) -------------------------------------------------------
+
+
+def settle(params: dict, via: str) -> tuple[bool, PaymentOrder | None]:
+    """Apply a signed OnePay reply. Returns (signature_ok, order). Idempotent."""
+    params = {str(k): str(v) for k, v in params.items()}
+    try:
+        cfg = onepay.OnePayConfig.from_settings()
+    except onepay.OnePayConfigError:
+        logger.error("OnePay reply received but OnePay is misconfigured")
+        return False, None
+    if not onepay.verify(params, cfg.secure_secret):
+        logger.warning("OnePay %s with bad signature for %s", via, params.get("vpc_MerchTxnRef"))
+        return False, None
+    code = params.get("vpc_MerchTxnRef", "")
+    with transaction.atomic():
+        order = (
+            PaymentOrder.objects.select_for_update()
+            .select_related("tenant")
+            .filter(order_code=code)
+            .first()
+        )
+        if order is None:
+            logger.warning("OnePay %s for unknown order %s", via, code)
+            return True, None
+        if order.status == PaymentOrder.Status.PAID:
+            return True, order  # already settled by the other channel
+        txn_code = params.get("vpc_TxnResponseCode", "")
+        problems = []
+        if params.get("vpc_Merchant") and params["vpc_Merchant"] != cfg.merchant:
+            problems.append("merchant_mismatch")
+        if params.get("vpc_Amount") and params["vpc_Amount"] != str(order.amount_vnd * 100):
+            problems.append("amount_mismatch")
+        order.raw_response = {k: v for k, v in params.items() if k != "vpc_SecureHash"}
+        order.response_code = txn_code[:10]
+        order.provider_txn_no = params.get("vpc_TransactionNo", "")[:40]
+        order.confirmed_via = via
+        if txn_code == "0" and not problems:
+            order.status = PaymentOrder.Status.PAID
+            order.paid_at = timezone.now()
+            order.response_message = onepay.response_message("0")
+            _activate_plan(order)
+        else:
+            order.status = PaymentOrder.Status.FAILED
+            order.response_message = (
+                "Dữ liệu thanh toán không khớp đơn hàng. Vui lòng liên hệ chúng tôi."
+                if problems
+                else onepay.response_message(txn_code)
+            )[:255]
+        order.save()
+        paid = order.status == PaymentOrder.Status.PAID
+        log_action(
+            "billing.order_paid" if paid else "billing.order_failed",
+            tenant=order.tenant,
+            obj=order,
+            changes={
+                "via": via,
+                "response_code": txn_code,
+                "problems": problems,
+                "amount_vnd": order.amount_vnd,
+                "tier": order.tier,
+                "sandbox": order.sandbox,
+            },
+        )
+        if paid:
+            transaction.on_commit(lambda: _notify_paid(order.pk))
+        elif problems:
+            transaction.on_commit(lambda: _notify_problem(order.pk, problems))
+    return True, order
+
+
+def _activate_plan(order: PaymentOrder) -> None:
+    """Switch the tenant to the bought tier and extend its paid period (inside settle())."""
+    tenant = Tenant.objects.select_for_update().get(pk=order.tenant_id)
+    now = timezone.now()
+    info = billing_info(tenant)
+    until = _parse(info.get("paid_until"))
+    same_tier_running = tenant.subscription_tier == order.tier and until is not None and until > now
+    start = until if same_tier_running else now
+    end = start + timedelta(days=settings.BILLING_PERIOD_DAYS * order.months)
+    old_tier = tenant.subscription_tier
+    tenant.subscription_tier = order.tier
+    info.update(
+        plan=order.tier,
+        paid_until=end.isoformat(),
+        auto_expire=True,
+        last_order=order.order_code,
+        sandbox=order.sandbox,
+        reminded_for=None,
+    )
+    signup = dict((tenant.settings or {}).get("signup") or {})
+    if signup.get("requested_tier"):
+        signup["requested_tier"] = None
+    tenant.settings = {**(tenant.settings or {}), "billing": info, "signup": signup}
+    tenant.save(update_fields=["subscription_tier", "settings", "updated_at"])
+    order.tenant = tenant
+    order.period_start, order.period_end = start, end
+    log_action(
+        "tenant.plan_activated",
+        tenant=tenant,
+        obj=tenant,
+        changes={
+            "from": old_tier,
+            "to": order.tier,
+            "paid_until": end.isoformat(),
+            "order": order.order_code,
+            "sandbox": order.sandbox,
+        },
+    )
+
+
+# --- E-mails -----------------------------------------------------------------------------
+
+
+def _owner_emails(tenant) -> list[str]:
+    return list(
+        User.objects.filter(tenant=tenant, role=User.Role.OWNER, is_active=True)
+        .exclude(email="")
+        .values_list("email", flat=True)
+    )
+
+
+def _send(subject, lines, recipients) -> bool:
+    from apps.accounts.signup import _send as send
+
+    return send(f"[Zalo AI] {subject}", "\n".join(lines), recipients)
+
+
+def _notify_paid(order_pk: int) -> None:
+    order = PaymentOrder.objects.select_related("tenant").get(pk=order_pk)
+    tenant = order.tenant
+    tag = " (THỬ NGHIỆM - sandbox)" if order.sandbox else ""
+    end = timezone.localtime(order.period_end).strftime("%d/%m/%Y") if order.period_end else "-"
+    lines = [
+        f"Doanh nghiệp: {tenant.name}",
+        f"Mã đơn hàng: {order.order_code}{tag}",
+        f"Gói: {TIER_DISPLAY.get(order.tier, order.tier)} - {order.months} tháng",
+        f"Số tiền: {format_vnd(order.amount_vnd)}",
+        f"Mã giao dịch OnePay: {order.provider_txn_no or '-'}",
+        f"Gói có hiệu lực đến: {end}",
+    ]
+    _send(
+        f"Thanh toán thành công gói {TIER_DISPLAY.get(order.tier, order.tier)}",
+        ["Cảm ơn bạn đã thanh toán.", "", *lines, "", "Trợ lý Zalo AI"],
+        _owner_emails(tenant),
+    )
+    _send(
+        f"Đã thu tiền: {tenant.name} - {format_vnd(order.amount_vnd)}{tag}",
+        [*lines, f"Tenant #{tenant.pk} ({tenant.slug})"],
+        list(settings.SIGNUP_NOTIFY_EMAILS),
+    )
+
+
+def _notify_problem(order_pk: int, problems: list[str]) -> None:
+    order = PaymentOrder.objects.select_related("tenant").get(pk=order_pk)
+    _send(
+        f"CẦN KIỂM TRA thanh toán {order.order_code}",
+        [
+            f"Doanh nghiệp: {order.tenant.name} (tenant #{order.tenant_id})",
+            f"OnePay báo mã {order.response_code}, nhưng dữ liệu không khớp: {', '.join(problems)}",
+            f"Đơn: {order.tier} {order.months} tháng, {format_vnd(order.amount_vnd)}",
+            "Gói KHÔNG được kích hoạt. Đối soát với OnePay trước khi xử lý tay.",
+        ],
+        list(settings.SIGNUP_NOTIFY_EMAILS),
+    )
+
+
+# --- Housekeeping (Celery beat, hourly) -------------------------------------------------
+
+
+def expire_stale_orders(now=None) -> int:
+    now = now or timezone.now()
+    cutoff = now - timedelta(minutes=settings.BILLING_ORDER_TTL_MINUTES)
+    return PaymentOrder.objects.filter(
+        status=PaymentOrder.Status.PENDING, created_at__lt=cutoff
+    ).update(status=PaymentOrder.Status.EXPIRED, updated_at=now)
+
+
+def expire_paid_plans(now=None) -> dict:
+    """Remind owners before the paid period ends; fall back to Base after the grace days."""
+    now = now or timezone.now()
+    grace = timedelta(days=settings.BILLING_GRACE_DAYS)
+    remind = timedelta(days=settings.BILLING_REMIND_DAYS)
+    result = {"reminded": 0, "expired": 0}
+    for tenant in Tenant.objects.exclude(subscription_tier=Tenant.Tier.BASIC):
+        info = billing_info(tenant)
+        until = _parse(info.get("paid_until"))
+        if not (info.get("auto_expire") and until) or tenant.subscription_tier != info.get("plan"):
+            continue  # tier set by the operator by hand: never touch it
+        if now >= until + grace:
+            with transaction.atomic():
+                locked = Tenant.objects.select_for_update().get(pk=tenant.pk)
+                info = billing_info(locked)
+                old = locked.subscription_tier
+                locked.subscription_tier = Tenant.Tier.BASIC
+                info.update(auto_expire=False, expired_at=now.isoformat())
+                locked.settings = {**(locked.settings or {}), "billing": info}
+                locked.save(update_fields=["subscription_tier", "settings", "updated_at"])
+                log_action(
+                    "tenant.plan_expired",
+                    tenant=locked,
+                    obj=locked,
+                    changes={"from": old, "to": "basic", "paid_until": until.isoformat()},
+                )
+            _send(
+                "Gói dịch vụ đã hết hạn",
+                [
+                    f"Gói {TIER_DISPLAY.get(old, old)} của {tenant.name} đã hết hạn và được "
+                    "chuyển về gói Base miễn phí.",
+                    "Các kênh và dữ liệu vẫn được giữ. Gia hạn tại trang Tài khoản > Nâng cấp gói.",
+                    public_url("/app/#/settings/account"),
+                ],
+                _owner_emails(tenant) + list(settings.SIGNUP_NOTIFY_EMAILS),
+            )
+            result["expired"] += 1
+        elif now >= until - remind and info.get("reminded_for") != info.get("paid_until"):
+            info["reminded_for"] = info.get("paid_until")
+            tenant.settings = {**(tenant.settings or {}), "billing": info}
+            tenant.save(update_fields=["settings", "updated_at"])
+            _send(
+                "Gói dịch vụ sắp hết hạn",
+                [
+                    f"Gói {TIER_DISPLAY.get(tenant.subscription_tier, '')} của {tenant.name} "
+                    f"hết hạn ngày {timezone.localtime(until).strftime('%d/%m/%Y')}.",
+                    "Gia hạn tại trang Tài khoản > Nâng cấp gói:",
+                    public_url("/app/#/settings/account"),
+                ],
+                _owner_emails(tenant),
+            )
+            result["reminded"] += 1
+    return result

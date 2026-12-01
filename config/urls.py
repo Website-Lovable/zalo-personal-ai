@@ -84,6 +84,7 @@ urlpatterns = [
     path("oauth/zalo-oa/callback/", oa_oauth_callback, name="oauth-zalo-oa-callback"),
     path("zalo_verifier<str:code>.html", zalo_site_verification, name="zalo-site-verification"),
     path("api/auth/", include(auth_urlpatterns)),
+    path("api/billing/", include("apps.billing.urls")),
     path("api/ai/profile/", OwnerProfileView.as_view(), name="ai-profile"),
     path("api/ai/style/", CommunicationStyleView.as_view(), name="ai-style"),
     path("api/ai/control/", AIControlView.as_view(), name="ai-control"),

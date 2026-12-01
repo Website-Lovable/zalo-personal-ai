@@ -1127,11 +1127,13 @@
   async function viewSettingsAccount() {
     current = null;
     await page("Tài khoản & người dùng", async () => {
-      const [tenant, users, plan, catalog] = await Promise.all([
+      const [tenant, users, plan, catalog, billing, orders] = await Promise.all([
         api("/api/tenant/"),
         can("admin") ? api("/api/users/") : Promise.resolve({ results: [] }),
         api("/api/plan/"),
         loadPlans().catch(() => ({ plans: [] })),
+        api("/api/billing/status/").catch(() => ({ online_payment: false })),
+        can("admin") ? api("/api/billing/orders/").catch(() => ({ results: [] })) : Promise.resolve({ results: [] }),
       ]);
       const name = h("input", { id: "tenant_name", value: tenant.name, disabled: can("owner") ? null : true });
       const ref = h("input", { id: "external_ref", value: tenant.external_ref || "", disabled: can("owner") ? null : true });
@@ -1141,8 +1143,10 @@
       });
       const tierLabel = { basic: "Base", pro: "Pro", enterprise: "Enterprise" };
       const order = ["basic", "pro", "enterprise"];
+      const online = !!billing.online_payment;
       const upgradeCards = catalog.plans.filter((p) => order.indexOf(p.code) > order.indexOf(plan.tier)).map((p) => {
         const requested = plan.requested_tier === p.code;
+        if (online) return planCard(p, { action: can("owner") ? h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: "Nâng cấp ngay" }) : null });
         const btn = can("owner") ? h("button", { class: "btn block" + (requested ? "" : " primary"), text: requested ? "Đã gửi yêu cầu, gửi lại" : "Yêu cầu nâng cấp lên " + p.name }) : null;
         if (btn) btn.addEventListener("click", async () => {
           btn.disabled = true;
@@ -1162,14 +1166,92 @@
         h("div", { class: "card" }, h("h2", { text: "Tài khoản" }), field("Tên", name), field("Mã tenant bên CRS (external_ref)", ref),
           can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
         h("div", { class: "card" }, h("h2", { text: "Gói dịch vụ" }),
-          h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(plan.tier === "basic" ? "Miễn phí" : plan.tier === "pro" ? "$20/tháng" : "$50/tháng", plan.tier === "basic" ? "" : "ok"),
-            plan.requested_tier ? chip("Đã yêu cầu nâng cấp: " + (tierLabel[plan.requested_tier] || plan.requested_tier), "warn") : null),
+          h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(((catalog.plans.find((p) => p.code === plan.tier) || {}).price_label) || (plan.tier === "basic" ? "Miễn phí" : ""), plan.tier === "basic" ? "" : "ok"),
+            plan.requested_tier && !online ? chip("Đã yêu cầu nâng cấp: " + (tierLabel[plan.requested_tier] || plan.requested_tier), "warn") : null),
+          billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") }),
+            online && can("owner") && plan.tier !== "basic" ? h("a", { class: "btn small", style: "margin-left:8px", href: "#/checkout/" + plan.tier, text: "Gia hạn" }) : null) : null,
           h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
         upgradeCards.length ? h("div", { class: "card stack" }, h("h2", { text: "Nâng cấp gói" }),
-          h("div", { class: "plan-grid" }, upgradeCards), paymentNote(),
+          h("div", { class: "plan-grid" }, upgradeCards), paymentNote(online),
+          !online && billing.reason && billing.reason.indexOf("chạy thử") >= 0 ? h("p", { class: "muted small", text: billing.reason }) : null,
           h("a", { class: "small", href: "#/pricing", text: "Xem bảng giá đầy đủ" })) : null,
+        orders.results.length ? h("div", { class: "card" }, h("h2", { text: "Lịch sử thanh toán" }), paymentTable(orders.results)) : null,
         users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small" },
           h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"), deleteUserButton(u, viewSettingsAccount))))) : null);
+    });
+  }
+
+  // --- Online payment (OnePay) ----------------------------------------------------------
+  const ORDER_STATUS = { pending: ["Chờ thanh toán", "warn"], paid: ["Đã thanh toán", "ok"], failed: ["Không thành công", "danger"], expired: ["Hết hạn", ""] };
+  const TIER_NAME = { basic: "Base", pro: "Pro", enterprise: "Enterprise" };
+  const PAY_METHODS = ["Thẻ ATM / Tài khoản ngân hàng nội địa (mọi ngân hàng Việt Nam)", "Thẻ tín dụng / ghi nợ VISA, Mastercard, JCB", "Apple Pay", "Google Pay", "Samsung Pay", "Quét mã QR bằng ứng dụng ngân hàng / ví"];
+  const paymentTable = (rows) => h("div", { class: "table-wrap" }, h("table", { class: "simple" },
+    h("thead", {}, h("tr", {}, ["Mã đơn", "Gói", "Số tiền", "Trạng thái", "Lúc"].map((t) => h("th", { text: t })))),
+    h("tbody", {}, rows.map((o) => h("tr", {},
+      h("td", {}, h("a", { href: "#/billing/result/" + o.order_code, text: o.order_code }), o.sandbox ? h("div", {}, chip("thử nghiệm", "info")) : null),
+      h("td", { text: (TIER_NAME[o.tier] || o.tier) + " · " + o.months + " tháng" }),
+      h("td", { text: fmtVnd(o.amount_vnd) }),
+      h("td", {}, chip(...(ORDER_STATUS[o.status] || [o.status, ""]))),
+      h("td", { text: fmtTime(o.paid_at || o.created_at) }))))));
+
+  async function viewCheckout(tier) {
+    current = null;
+    await page("Thanh toán", async () => {
+      const [cfg, billing] = await Promise.all([loadPlans(), api("/api/billing/status/")]);
+      const plan = cfg.plans.find((p) => p.code === tier);
+      if (!plan || !plan.price_vnd) return h("div", { class: "card" }, h("p", { text: "Gói không hợp lệ." }), h("a", { href: "#/pricing", text: "← Bảng giá" }));
+      if (!can("owner")) return h("div", { class: "banner warn", text: "Chỉ chủ tài khoản được thanh toán nâng cấp gói." });
+      if (!billing.online_payment) return h("div", { class: "card stack" }, h("p", { text: billing.reason || "Chưa hỗ trợ thanh toán trực tuyến." }), h("a", { class: "btn", href: "#/settings/account", text: "Gửi yêu cầu nâng cấp" }));
+      const months = select("co_months", Object.fromEntries(billing.month_options.map((m) => [String(m), m + " tháng"])), "1");
+      const total = h("strong", { class: "plan-price", text: fmtVnd(plan.price_vnd) });
+      months.addEventListener("change", () => { total.textContent = fmtVnd(plan.price_vnd * Number(months.value)); });
+      const err = h("div", { class: "banner danger small hidden" });
+      const btn = h("button", { class: "btn primary block", text: "Thanh toán qua OnePay" });
+      btn.addEventListener("click", async () => {
+        btn.disabled = true; err.classList.add("hidden");
+        try {
+          const r = await api("/api/billing/checkout/", { method: "POST", body: { tier, months: Number(months.value) } });
+          btn.textContent = "Đang chuyển sang cổng thanh toán…";
+          location.href = r.redirect_url;
+        } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
+      });
+      return h("div", { class: "stack" },
+        billing.sandbox ? h("div", { class: "banner warn small", text: "Cổng thanh toán đang ở chế độ THỬ NGHIỆM (sandbox OnePay): dùng thẻ test, không trừ tiền thật." }) : null,
+        h("div", { class: "card stack" }, h("h2", { text: "Thông tin đơn hàng" }),
+          h("dl", { class: "kv" },
+            h("dt", { text: "Gói" }), h("dd", { text: plan.name + " · " + plan.price_label }),
+            h("dt", { text: "Doanh nghiệp" }), h("dd", { text: state.tenant ? state.tenant.name : "" })),
+          field("Thời hạn", months),
+          h("div", { class: "row spread" }, h("span", { class: "muted", text: "Số tiền thanh toán" }), total),
+          err, btn,
+          h("p", { class: "muted small", text: "Bạn sẽ được chuyển sang trang thanh toán bảo mật của OnePay. Chúng tôi không lưu thông tin thẻ của bạn." })),
+        h("div", { class: "card" }, h("h2", { text: "Phương thức thanh toán hỗ trợ" }), h("ul", { class: "plan-features" }, PAY_METHODS.map((t) => h("li", { text: t })))),
+        h("a", { class: "small", href: "#/pricing", text: "← Quay lại bảng giá" }));
+    });
+  }
+
+  async function viewBillingResult(code) {
+    current = null;
+    await page("Kết quả thanh toán", async () => {
+      if (code === "invalid") return h("div", { class: "card stack" }, h("div", { class: "banner danger", text: "Không xác thực được kết quả thanh toán. Nếu tài khoản đã bị trừ tiền, vui lòng liên hệ chúng tôi kèm thời điểm thanh toán." }), h("a", { class: "btn", href: "#/settings/account", text: "Về trang Tài khoản" }));
+      let o = await api("/api/billing/orders/" + encodeURIComponent(code) + "/");
+      for (let i = 0; i < 5 && o.status === "pending"; i++) { await new Promise((r) => setTimeout(r, 3000)); o = await api("/api/billing/orders/" + encodeURIComponent(code) + "/"); }
+      if (o.status === "paid") { try { state.tenant = await api("/api/tenant/"); } catch (e) { /* keep old */ } }
+      const [text, kind] = ORDER_STATUS[o.status] || [o.status, ""];
+      return h("div", { class: "card stack" },
+        h("div", { class: "banner " + (o.status === "paid" ? "ok" : o.status === "pending" ? "warn" : "danger") },
+          h("strong", { text: o.status === "paid" ? "Thanh toán thành công! " : o.status === "pending" ? "Đang chờ xác nhận từ OnePay. " : "Thanh toán không thành công. " }),
+          o.status === "paid" ? "Gói " + (TIER_NAME[o.tier] || o.tier) + " đã được kích hoạt." : o.response_message || ""),
+        h("dl", { class: "kv" },
+          h("dt", { text: "Mã đơn hàng" }), h("dd", { text: o.order_code }),
+          h("dt", { text: "Gói" }), h("dd", { text: (TIER_NAME[o.tier] || o.tier) + " · " + o.months + " tháng" }),
+          h("dt", { text: "Số tiền" }), h("dd", { text: fmtVnd(o.amount_vnd) }),
+          h("dt", { text: "Trạng thái" }), h("dd", {}, chip(text, kind), o.sandbox ? chip("thử nghiệm", "info") : null),
+          o.provider_txn_no ? h("dt", { text: "Mã giao dịch OnePay" }) : null, o.provider_txn_no ? h("dd", { text: o.provider_txn_no }) : null,
+          o.period_end ? h("dt", { text: "Hiệu lực đến" }) : null, o.period_end ? h("dd", { text: new Date(o.period_end).toLocaleDateString("vi-VN") }) : null),
+        h("div", { class: "row" },
+          o.status === "paid" ? null : h("a", { class: "btn primary", href: "#/checkout/" + o.tier, text: "Thử thanh toán lại" }),
+          h("a", { class: "btn", href: "#/settings/account", text: "Về trang Tài khoản" })));
     });
   }
 
@@ -1184,7 +1266,7 @@
       const inUser = h("input", { id: "op_username", type: "text", placeholder: "VD: abc_owner" });
       const inEmail = h("input", { id: "op_email", type: "email", placeholder: "owner@example.com (tuỳ chọn)" });
       const inPass = h("input", { id: "op_password", type: "password", placeholder: "Tối thiểu 8 ký tự" });
-      const selTier = select("op_tier", { basic: "Base (miễn phí)", pro: "Pro ($20/tháng)", enterprise: "Enterprise ($50/tháng)" }, "basic");
+      const selTier = select("op_tier", { basic: "Base (miễn phí)", pro: "Pro", enterprise: "Enterprise" }, "basic");
       const tierCell = (t) => {
         const sel = select("tier_" + t.id, { basic: "Base", pro: "Pro", enterprise: "Enterprise" }, t.tier, { "aria-label": "Gói của " + t.name });
         sel.addEventListener("change", async () => {
@@ -1438,28 +1520,35 @@
   function planCard(plan, opts) {
     const o = opts || {};
     const head = h("div", { class: "row spread" }, h("h2", { text: plan.name }), o.badge ? chip(o.badge, o.badgeKind || "info") : null);
-    const price = h("div", { class: "plan-price" }, h("strong", { text: "$" + plan.price_usd }), h("span", { class: "muted small", text: plan.price_usd ? " /tháng" : " miễn phí" }));
+    const price = h("div", { class: "plan-price" }, h("strong", { text: plan.price_vnd ? fmtVnd(plan.price_vnd) : "0đ" }), h("span", { class: "muted small", text: plan.price_vnd ? " /tháng" : " miễn phí" }));
     const items = h("ul", { class: "plan-features" }, [...limitLines(plan.limits), ...plan.features].map((t) => h("li", { text: t })));
     return h("div", { class: "card plan" + (o.selected ? " selected" : "") + (plan.code === "pro" ? " featured" : ""), "data-plan": plan.code, onclick: o.onclick || null },
       head, price, h("p", { class: "muted small", text: plan.tagline }),
       h("p", { class: "small plan-summary", text: limitLines(plan.limits).join(" · ") }), items, o.action || null);
   }
-  const paymentNote = () => h("p", { class: "muted small", text: "Mọi tài khoản bắt đầu với gói Base miễn phí. Gói Pro và Enterprise được kích hoạt sau khi chúng tôi liên hệ và xác nhận thanh toán (chưa hỗ trợ thanh toán trực tuyến)." });
+  const paymentNote = (online) => h("p", { class: "muted small", text: online
+    ? "Mọi tài khoản bắt đầu với gói Base miễn phí. Nâng cấp Pro / Enterprise và thanh toán trực tuyến qua cổng OnePay: thẻ ATM / tài khoản ngân hàng nội địa, thẻ VISA / Mastercard / JCB, Apple Pay, Google Pay, Samsung Pay hoặc quét mã QR. Gói mới có hiệu lực ngay khi thanh toán thành công."
+    : "Mọi tài khoản bắt đầu với gói Base miễn phí. Gói Pro và Enterprise được kích hoạt sau khi chúng tôi liên hệ và xác nhận thanh toán." });
+  const fmtVnd = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
 
   async function viewPricing() {
     current = null;
     let cfg;
     try { cfg = await loadPlans(); } catch (e) { mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Bảng giá" }), h("p", { class: "muted", text: "Không tải được bảng giá. Vui lòng thử lại." }), backToLogin()))); return; }
+    const myTier = state.tenant ? state.tenant.subscription_tier : null;
+    const rank = { basic: 0, pro: 1, enterprise: 2 };
     const cards = cfg.plans.map((p) => planCard(p, {
-      badge: p.code === "pro" ? "Phổ biến" : null,
-      action: state.me ? null : cfg.signup_enabled
+      badge: p.code === "pro" ? "Phổ biến" : myTier === p.code ? "Gói hiện tại" : null,
+      action: state.me
+        ? (p.code !== "basic" && rank[p.code] >= (rank[myTier] || 0) && can("owner") ? h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: myTier === p.code ? "Gia hạn" : "Nâng cấp ngay" }) : null)
+        : cfg.signup_enabled
         ? h("a", { class: "btn block" + (p.code === "basic" ? " primary" : ""), href: "#/register?plan=" + p.code, text: p.code === "basic" ? "Dùng miễn phí" : "Đăng ký " + p.name })
         : null,
     }));
     mount(h("div", { class: "login wide" }, h("div", { class: "stack signup" },
       h("div", { class: "center stack" }, h("h1", { text: "Chọn gói phù hợp" }), h("p", { class: "muted", text: "Trợ lý AI trả lời tin nhắn Zalo thay bạn. Bắt đầu miễn phí, nâng cấp khi cần." })),
       h("div", { class: "plan-grid" }, cards),
-      paymentNote(),
+      paymentNote(cfg.online_payment),
       cfg.signup_enabled || state.me ? null : h("div", { class: "banner warn small", text: "Hiện chưa mở đăng ký trực tuyến. Vui lòng liên hệ chúng tôi để được tạo tài khoản." }),
       h("div", { class: "center" }, state.me ? h("a", { class: "small", href: "#/settings/account", text: "← Về trang Tài khoản" }) : backToLogin()))));
   }
@@ -1482,7 +1571,9 @@
     })));
     const hintFor = (code) => code === "basic"
       ? "Bạn dùng gói Base miễn phí ngay sau khi kích hoạt email."
-      : "Bạn bắt đầu với gói Base miễn phí. Chúng tôi sẽ liên hệ để kích hoạt gói " + cfg.plans.find((p) => p.code === code).name + " sau khi xác nhận thanh toán.";
+      : cfg.online_payment
+        ? "Bạn bắt đầu với gói Base miễn phí. Sau khi kích hoạt email, vào Cài đặt › Tài khoản › Nâng cấp gói để thanh toán trực tuyến gói " + cfg.plans.find((p) => p.code === code).name + "."
+        : "Bạn bắt đầu với gói Base miễn phí. Chúng tôi sẽ liên hệ để kích hoạt gói " + cfg.plans.find((p) => p.code === code).name + " sau khi xác nhận thanh toán.";
     const planHint = h("div", { class: "banner info small", text: hintFor(chosen) });
     drawPicker();
 
@@ -1602,6 +1693,8 @@
     [/^#\/forgot-password$/, viewForgotPassword],
     [/^#\/reset-password\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9-]{1,128})$/, viewResetPassword],
     [/^#\/pricing$/, viewPricing],
+    [/^#\/checkout\/(pro|enterprise)$/, viewCheckout],
+    [/^#\/billing\/result\/([A-Za-z0-9]{1,40})$/, viewBillingResult],
     [/^#\/verify-email\/([A-Za-z0-9_:-]{10,400})$/, viewVerifyEmail],
   ];
   // Pages that work without being logged in.
