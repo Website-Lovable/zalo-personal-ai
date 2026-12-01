@@ -19,7 +19,7 @@ def test_natural_prompt_treats_affectionate_chat_as_normal(tenant_a):
     text = build_stable_prompt(tenant_a)
     assert "feelings (missing someone" in text
     assert "Set needs_human=true (the owner reviews your draft) only for" in text
-    assert "End every reply with one open question" in text
+    assert "end with one natural question or next step" in text
     assert "when the reply needs the owner's decision" not in text
 
 

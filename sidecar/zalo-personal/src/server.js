@@ -13,6 +13,8 @@ const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/state$`), "state"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/send$`), "send"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/typing$`), "typing"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/react$`), "react"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/sticker$`), "sticker"],
   ["DELETE", new RegExp(`^/v1/sessions/(${KEY})$`), "stop"],
 ];
 
@@ -106,6 +108,24 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
           const threadId = String(payload.thread_id ?? "");
           if (!threadId) return reply(res, 400, { error: "missing_fields" });
           const result = await manager.typing(key, threadId);
+          return reply(res, result.status, result.body);
+        }
+        case "react": {
+          const threadId = String(payload.thread_id ?? "");
+          const msgId = String(payload.msg_id ?? "");
+          const cliMsgId = String(payload.cli_msg_id ?? "");
+          const icon = String(payload.icon ?? "");
+          if (!threadId || !msgId || !cliMsgId || !icon || icon.length > 20) {
+            return reply(res, 400, { error: "missing_fields" });
+          }
+          const result = await manager.react(key, threadId, msgId, cliMsgId, icon);
+          return reply(res, result.status, result.body);
+        }
+        case "sticker": {
+          const threadId = String(payload.thread_id ?? "");
+          const keyword = String(payload.keyword ?? "").trim().slice(0, 50);
+          if (!threadId || !keyword) return reply(res, 400, { error: "missing_fields" });
+          const result = await manager.sticker(key, threadId, keyword);
           return reply(res, result.status, result.body);
         }
         case "stop":

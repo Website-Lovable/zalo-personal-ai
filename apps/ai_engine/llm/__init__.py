@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from django.conf import settings
 
-from .base import LLMError, LLMMessage, LLMProvider, LLMResult, LLMUsageInfo
+from .base import LLMError, LLMImage, LLMMessage, LLMProvider, LLMResult, LLMUsageInfo
 from .mock_provider import MockProvider
 
 __all__ = [
     "LLMError",
+    "LLMImage",
     "LLMMessage",
     "LLMProvider",
     "LLMResult",

@@ -79,6 +79,8 @@ class Message(TenantScopedModel):
     message_type = models.CharField(
         max_length=10, choices=MessageType.choices, default=MessageType.TEXT
     )
+    # Photo/video/file links from the channel: {"href", "thumb", "title", "description"}.
+    attachment = models.JSONField(default=dict, blank=True)
     is_ai_generated = models.BooleanField(default=False)
     ai_confidence = models.FloatField(null=True, blank=True)
     was_approved = models.BooleanField(null=True, blank=True)  # null = auto
@@ -86,6 +88,7 @@ class Message(TenantScopedModel):
         "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     zalo_message_id = models.CharField(max_length=100, blank=True)
+    zalo_cli_message_id = models.CharField(max_length=100, blank=True)
     zalo_timestamp = models.DateTimeField(null=True, blank=True)
     idempotency_key = models.CharField(max_length=255, unique=True)
 
