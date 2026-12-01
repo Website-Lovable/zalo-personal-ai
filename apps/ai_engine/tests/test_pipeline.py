@@ -124,11 +124,35 @@ def test_emergency_stop_while_model_thinks_blocks_send(llm, inbound, conversatio
     assert MockChannelProvider.sent == []
 
 
-def test_llm_error_escalates(llm, inbound):
+def test_llm_error_fallback_tier3_sends_canned(llm, inbound):
+    """LLM down: tier-2 keyword miss → tier-3 canned message auto-sent, owner notified."""
     llm.error = LLMError("down")
     run = pipeline.process_inbound_message(inbound().pk)
-    assert run.outcome == Outcome.FAILED and run.error == "down"
-    assert run.approval.kind == "escalation" and "llm_error" in run.reasons
+    # Tier-3: auto-sent canned message; recorded as SENT with low confidence
+    assert run.outcome == Outcome.SENT
+    assert "llm_error" in run.reasons
+    assert run.error and "down" in run.error
+    # The canned tier-3 text was sent
+    assert MockChannelProvider.sent[-1][2] == "Anh/chị đợi em kiểm tra rồi trả lời sau ạ 🙏"
+
+
+def test_llm_error_tier2_keyword_match(llm, inbound):
+    """LLM down: message matches tier-2 rule → tier-2 reply sent automatically."""
+    llm.error = LLMError("down")
+    run = pipeline.process_inbound_message(inbound("Giá bao nhiêu vậy anh?").pk)
+    assert run.outcome == Outcome.SENT
+    assert "llm_error" in run.reasons
+    sent_text = MockChannelProvider.sent[-1][2]
+    assert "giá" in sent_text.lower() or "kiểm tra" in sent_text.lower()
+
+
+@override_settings(LLM_FALLBACK_TIER2_ENABLED=False, LLM_FALLBACK_TIER3_MSG="")
+def test_llm_error_fallback_disabled_escalates(llm, inbound):
+    """When both tier-2 and tier-3 are disabled, fall back to approval queue (FAILED)."""
+    llm.error = LLMError("down")
+    run = pipeline.process_inbound_message(inbound().pk)
+    assert run.outcome == Outcome.FAILED and "llm_error" in run.reasons
+    assert run.approval is not None
 
 
 def test_refusal_and_non_json(llm, inbound):

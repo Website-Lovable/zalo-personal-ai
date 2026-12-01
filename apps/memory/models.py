@@ -3,6 +3,29 @@ from django.db import models
 from common.models import TenantScopedModel
 
 
+class EmotionalMemory(TenantScopedModel):
+    """Emotional state of a contact within the last 24 hours.
+
+    Stored only when the contact explicitly mentions their emotional state.
+    The AI never surfaces this unprompted — it is included in context only when present
+    so the AI can acknowledge continuity naturally if the contact raises it again.
+    TTL: AI_EMOTIONAL_TTL_HOURS (default 24).
+    """
+
+    conversation = models.ForeignKey(
+        "conversations.Conversation", on_delete=models.CASCADE, related_name="emotional_memories"
+    )
+    contact = models.ForeignKey(
+        "contacts.Contact", on_delete=models.CASCADE, related_name="emotional_memories"
+    )
+    state = models.CharField(max_length=200)  # e.g. "lo lắng về sức khỏe", "buồn vì công việc"
+    intensity = models.PositiveSmallIntegerField(default=5)  # 1-10
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class ShortTermMemory(TenantScopedModel):
     """Context inside the current conversation; expires automatically."""
 

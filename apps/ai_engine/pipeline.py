@@ -296,6 +296,81 @@ def _flag_hot_lead(conversation: Conversation, message: Message, now) -> None:
     )
 
 
+_TIER2_RULES = [
+    # (keyword tuple, reply) — very simple first-pass rules when LLM is down.
+    (("giá", "bao nhiêu", "chi phí"), "Bạn đợi mình xác nhận giá chính xác nhé 🙏"),
+    (("giờ mở cửa", "mấy giờ", "địa chỉ"), "Mình sẽ trả lời ngay khi kiểm tra lại thông tin ạ."),
+    (("cảm ơn", "thanks", "thank"), "Cảm ơn bạn! Mình sẽ hỗ trợ thêm nếu cần 😊"),
+]
+
+
+def _tier2_reply(message: Message) -> str:
+    """Return a simple rule-based reply when LLM is unavailable, or '' if no rule matches."""
+    text = (message.content or "").lower()
+    for keywords, reply in _TIER2_RULES:
+        if any(k in text for k in keywords):
+            return reply
+    return ""
+
+
+def _llm_fallback(
+    run: AIReplyLog,
+    message: Message,
+    conversation: Conversation,
+    decision: checker.Decision,
+    error: str,
+) -> AIReplyLog:
+    """3-tier fallback when generate_draft() raises LLMError.
+
+    Tier 1 (normal LLM) already failed.
+    Tier 2: attempt a basic rule-based reply; send it automatically if the channel supports it.
+    Tier 3: send LLM_FALLBACK_TIER3_MSG to the contact + notify owner by email.
+    If sending is not allowed (non-auto action), falls back to the approval queue.
+    """
+    from django.conf import settings
+
+    decision.tighten(checker.ESCALATE, "llm_error")
+
+    tier2 = _tier2_reply(message) if settings.LLM_FALLBACK_TIER2_ENABLED else ""
+    tier3_msg = settings.LLM_FALLBACK_TIER3_MSG
+
+    # Try tier-2 then tier-3 auto send regardless of the tightened decision,
+    # because the fallback is an override — the LLM failure already determined
+    # we cannot do a full AI reply, so we bypass the ESCALATE action here.
+    can_auto = not _rate_limited(conversation, timezone.now())
+    if can_auto:
+        for reply_text, tier_name in [(tier2, "tier2"), (tier3_msg, "tier3")]:
+            if not reply_text:
+                continue
+            try:
+                dispatch_reply(conversation, reply_text, is_ai_generated=True)
+                from common.tasks import notify_llm_down
+
+                notify_llm_down.delay(conversation.tenant_id, error)
+                return _finish(
+                    run,
+                    Outcome.SENT,
+                    decision,
+                    draft=reply_text,
+                    confidence=0.1,
+                    error=f"llm_error:{error[:300]}",
+                )
+            except (SendFailed, ReplyNotAllowed):
+                pass
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "LLM fallback send failed (%s) for message %s", tier_name, message.pk
+                )
+
+    # Tier-3 email even when we couldn't send to contact.
+    from common.tasks import notify_llm_down
+
+    notify_llm_down.delay(conversation.tenant_id, error)
+
+    approval = _create_approval(conversation, message, tier3_msg or "", 0.0, decision)
+    return _finish(run, Outcome.FAILED, decision, error=error[:500], approval=approval)
+
+
 def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     conversation = message.conversation
     now = timezone.now()
@@ -319,9 +394,7 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         drafted = generate_draft(conversation, decision, now)
     except LLMError as exc:
         logger.warning("LLM failed for message %s: %s", message.pk, exc)
-        decision.tighten(checker.ESCALATE, "llm_error")
-        approval = _create_approval(conversation, message, "", 0.0, decision)
-        return _finish(run, Outcome.FAILED, decision, error=str(exc)[:500], approval=approval)
+        return _llm_fallback(run, message, conversation, decision, str(exc))
     draft, confidence = drafted.draft, drafted.confidence
     if not draft and drafted.reaction:
         draft_for_person = REACTIONS[drafted.reaction][1]

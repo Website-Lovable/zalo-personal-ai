@@ -3,6 +3,9 @@
 x-app: &app
   build: .
   image: zalo-personal-ai:dev
+  # Come back by itself after Docker Desktop / the PC restarts (incident 01/12/2026 08:00:
+  # the stack restarted but the personal-Zalo sidecar stayed Exited, so no message arrived).
+  restart: unless-stopped
   environment:
     DJANGO_SETTINGS_MODULE: config.settings.development
     DATABASE_URL: postgres://zalo:zalo@db:5432/zalo_ai
@@ -23,6 +26,7 @@ x-app: &app
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: zalo_ai
       POSTGRES_USER: zalo
@@ -37,6 +41,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -77,6 +82,9 @@ services:
     profiles: ["personal"]
     build: ./sidecar/zalo-personal
     image: zalo-personal-sidecar:dev
+    # Without this the sidecar stayed Exited(255) after a Docker restart while web/worker came
+    # back; Django's keep-alive job then re-attaches the stored sessions (no QR needed).
+    restart: unless-stopped
     environment:
       ZALO_PERSONAL_DJANGO_URL: http://web:8000
       PORT: "3100"
@@ -86,6 +94,27 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+
+  # Daily database backup (bộ não mục 10 / lộ trình B). Dumps go to BACKUP_DIR on the host,
+  # outside the app folder (default: the folder next to this repo, e.g.
+  # C:\Users\Dell\zalo-backups). Restore: deploy/scripts/restore_db.sh (see docs/VAN_HANH_1_MAY.md).
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: zalo
+      PGPASSWORD: zalo  # local dev only, same as db above
+      PGDATABASE: zalo_ai
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ${BACKUP_DIR:-../zalo-backups}:/backups
+      - ./deploy/scripts:/scripts:ro
+    command: ["sh", "/scripts/backup_loop.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

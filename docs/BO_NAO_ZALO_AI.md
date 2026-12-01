@@ -135,9 +135,12 @@ chủ khai, không bịa lý do, nhưng chưa có nơi để chủ khai lịch n
 
 **Nhớ cảm xúc xuyên phiên (emotional continuity), bộ não V4.4 mục 7 và 13 hàng 3:** anh đã duyệt,
 giới hạn **24 giờ** (không phải 30 ngày như một đoạn khác trong file V4.4 ghi nhầm — đã sửa ở đây),
-chỉ giữ trạng thái có người hỏi, không tự nhắc lại nếu khách không nhắc. **Chưa build**: hiện bộ
-nhớ chỉ có tóm tắt + sự kiện dài hạn (`memory/services.py`), chưa có lớp "cảm xúc 24h" riêng — xem
-"Việc còn mở". Kể chuyện đời chủ (Life Event Stream, hàng 1 mục 13) và lịch sống giả (hàng 2) đã
+chỉ giữ trạng thái có người hỏi, không tự nhắc lại nếu khách không nhắc. **ĐÃ BUILD (01/12/2026)**:
+model `EmotionalMemory` (`apps/memory/models.py`) lưu trạng thái 24h, trích xuất bởi fast LLM qua
+`MEMORY_SYSTEM`, đưa vào prompt khi có (`emotional_state_24h` — AI không được tự nhắc lại).
+Câu khoá: `emotional_state_24h: AI chỉ nhớ trạng thái cảm xúc 24 giờ; không tự nhắc lại`,
+`Contact's recent emotional state (last 24h, do NOT mention unless they raise it)`.
+Kể chuyện đời chủ (Life Event Stream, hàng 1 mục 13) và lịch sống giả (hàng 2) đã
 được quy tắc "không bịa" ở mục 3 che đúng rồi: AI chỉ dùng thông tin chủ đã nhập, không cần code
 mới cho phần "không bịa"; phần "lấy từ đâu" (trang cho chủ khai sự kiện/lịch) vẫn chưa có UI.
 
@@ -174,8 +177,8 @@ chưa có chấm BANT, chưa có luồng nurture, chưa có test ranh giới kha
 | Nhật ký kiểm tra (audit) | Đã có: `common/audit.py:log_action`, ghi mọi `ai.*`, `conversation.takeover*`, `lead.hot_detected` |
 | Giới hạn tin chủ động | Tồn tại khung giới hạn tốc độ cho tin **trả lời** (`pipeline._rate_limited`, 3 tin/giờ, 10 tin/ngày theo Blueprint B2); chưa có tính năng "chủ động nhắn trước" nên chưa cần giới hạn riêng cho nó — xem mục 13 hàng 4 |
 | Phân lớp dữ liệu | Che theo `safety.mask_sensitive`; chưa có nhãn công khai/nhạy cảm/tuyệt mật tường minh trong code |
-| Fallback 3 tầng | Chưa build (chỉ có try/except quanh LLM, chưa có "chạy quy tắc cơ bản" làm tầng giữa) |
-| Chính sách lưu trữ (cảm xúc 24h) | Chưa build, xem mục 7 |
+| Fallback 3 tầng | **ĐÃ BUILD (01/12/2026)**: `pipeline._llm_fallback()` — tầng 2 khớp từ khoá đơn giản; tầng 3 gửi `LLM_FALLBACK_TIER3_MSG` ("Anh/chị đợi em kiểm tra rồi trả lời sau ạ") + email cho chủ qua `common.tasks.notify_llm_down`. Câu khoá: `Anh/chị đợi em kiểm tra rồi trả lời sau ạ` |
+| Chính sách lưu trữ (cảm xúc 24h) | **ĐÃ BUILD (01/12/2026)**: `EmotionalMemory` model + `purge_expired_emotional_task` beat task — xem mục 7 |
 | Mã hoá dữ liệu nhạy cảm | Token Zalo/khoá API đã mã hoá trong DB (CLAUDE.md #8); chưa có mã hoá AES-256 riêng cho nội dung nhạy cảm/tuyệt mật |
 | Thông báo "AI đang hỗ trợ" tin đầu | Chưa build; chờ xác nhận pháp lý theo Nghị định 13/2023/NĐ-CP như V4.4 ghi |
 | Trách nhiệm cam kết (ai gửi) | Một phần: `Message.is_ai_generated` đánh dấu AI hay người gửi; chưa có nhãn "cam kết" riêng |
@@ -201,7 +204,7 @@ thiện" riêng gửi anh, không trộn vào PR nâng bộ não này.
 |---|---|---|---|
 | 1 | Kể chuyện đời chủ (Life Event Stream) | Chỉ từ thông tin chủ nhập | Quy tắc "không bịa" đã có (mục 3, 7); chưa có UI cho chủ nhập sự kiện |
 | 2 | Lịch sống giả (Living Rhythm Sim) | Chỉ lịch chủ khai, không bịa lý do | Như trên; chưa có UI |
-| 3 | Nhớ cảm xúc xuyên phiên | Có, 24 giờ, chỉ trạng thái có hỏi | Đã ghi đúng ở mục 7; **chưa build** lớp lưu 24h |
+| 3 | Nhớ cảm xúc xuyên phiên | Có, 24 giờ, chỉ trạng thái có hỏi | **Đã build** `EmotionalMemory` (01/12/2026) — xem mục 7 |
 | 4 | Chủ động nhắn trước | Giới hạn tần suất/nội dung, cần thông số | Chờ anh chốt thông số — còn mở |
 | 5 | Chia sẻ nội dung (Spontaneous Sharing) | Cần anh cho danh sách nguồn | Chờ anh gửi danh sách — còn mở |
 | 6 | Ngẫu nhiên hoá lớp (Anti-Pattern) | Cần khoảng biến thiên cụ thể | Chờ số liệu pilot tuần 1 — còn mở |

@@ -292,6 +292,8 @@ AI_SHORT_TERM_TTL_HOURS = int(env("AI_SHORT_TERM_TTL_HOURS", "24"))
 # Summarize / extract long-term facts every N new messages in a conversation.
 AI_MEMORY_UPDATE_EVERY = int(env("AI_MEMORY_UPDATE_EVERY", "6"))
 AI_LONG_TERM_IN_PROMPT = int(env("AI_LONG_TERM_IN_PROMPT", "10"))
+# Emotional memory: 24h TTL; stored only when contact explicitly shares a feeling.
+AI_EMOTIONAL_TTL_HOURS = int(env("AI_EMOTIONAL_TTL_HOURS", "24"))
 # When staff reply by hand (in the app or in Zalo), the AI stays silent for this long.
 HUMAN_TAKEOVER_AUTO_MINUTES = int(env("HUMAN_TAKEOVER_AUTO_MINUTES", "30"))
 
@@ -367,6 +369,28 @@ AIVA_PROFILE_SUGGESTION_MIN_IMPORTANCE = int(env("AIVA_PROFILE_SUGGESTION_MIN_IM
 DEFAULT_AI_RESPONSE_DELAY_SECONDS = int(env("DEFAULT_AI_RESPONSE_DELAY_SECONDS", "3"))
 APPROVAL_EXPIRY_HOURS = int(env("APPROVAL_EXPIRY_HOURS", "24"))
 MAX_MEMORY_PER_CONTACT = int(env("MAX_MEMORY_PER_CONTACT", "100"))
+
+# --- Alerting (production safety) --------------------------------------------------
+# Minutes without a heartbeat before the app is considered down and an email is sent.
+ALERT_DOWN_MINUTES = int(env("ALERT_DOWN_MINUTES", "5"))
+# Minutes without a sidecar ping before personal Zalo is considered disconnected.
+ALERT_PERSONAL_DISCONNECT_MINUTES = int(env("ALERT_PERSONAL_DISCONNECT_MINUTES", "10"))
+
+# --- LLM 3-tier fallback -----------------------------------------------------------
+# Tier-2: rule-based reply sent when the LLM fails; empty string disables tier-2.
+LLM_FALLBACK_TIER2_ENABLED = env_bool("LLM_FALLBACK_TIER2_ENABLED", True)
+# Tier-3: canned message sent to contact + email to owner when tier-2 also fails.
+LLM_FALLBACK_TIER3_MSG = env(
+    "LLM_FALLBACK_TIER3_MSG",
+    "Anh/chị đợi em kiểm tra rồi trả lời sau ạ 🙏",
+)
+# Hours to suppress duplicate LLM-down alerts for the same tenant.
+LLM_ALERT_COOLDOWN_HOURS = int(env("LLM_ALERT_COOLDOWN_HOURS", "1"))
+
+# --- Backup -------------------------------------------------------------------------
+BACKUP_DIR = env("BACKUP_DIR", "../zalo-backups")
+BACKUP_INTERVAL_HOURS = int(env("BACKUP_INTERVAL_HOURS", "24"))
+BACKUP_KEEP = int(env("BACKUP_KEEP", "14"))
 
 # --- Logging, error mails, monitoring (Phase 5) -------------------------------------------
 # LOG_FORMAT=json -> one JSON object per line (production); text otherwise.
@@ -482,6 +506,15 @@ if ZALO_PERSONAL_SESSION_CHECK_SECONDS > 0:
         "task": "apps.channels.providers.personal_unofficial.tasks.ensure_personal_sessions",
         "schedule": float(ZALO_PERSONAL_SESSION_CHECK_SECONDS),
     }
+
+CELERY_BEAT_SCHEDULE["alert-health-check"] = {
+    "task": "common.tasks.alert_health_check",
+    "schedule": 60.0,
+}
+CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
+    "task": "apps.memory.tasks.purge_expired_emotional_task",
+    "schedule": 3600.0,
+}
 
 # --- Vision: let the model look at photos contacts send (and read text in them) ---
 AI_VISION_ENABLED = env("AI_VISION_ENABLED", "true").lower() == "true"

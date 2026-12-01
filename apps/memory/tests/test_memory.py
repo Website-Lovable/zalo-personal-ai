@@ -7,7 +7,7 @@ from django.utils import timezone
 from apps.ai_engine.llm import LLMError, LLMResult, MockProvider
 from apps.ai_engine.tasks import update_conversation_memory
 from apps.memory import services
-from apps.memory.models import LongTermMemory, ShortTermMemory
+from apps.memory.models import EmotionalMemory, LongTermMemory, ShortTermMemory
 from tests.factories import ConversationFactory, LongTermMemoryFactory, MessageFactory
 
 pytestmark = pytest.mark.django_db
@@ -120,3 +120,76 @@ def test_update_task(fast, tenant_a):
     conversation = _conversation_with(1, tenant_a)
     assert update_conversation_memory(conversation.pk) is False
     assert update_conversation_memory(999999) is False
+
+
+# --- Emotional memory tests -------------------------------------------------------
+
+
+@override_settings(AI_MEMORY_UPDATE_EVERY=1, AI_EMOTIONAL_TTL_HOURS=24)
+def test_emotional_memory_stored_when_expressed(fast, tenant_a):
+    conversation = _conversation_with(1, tenant_a)
+    fast["provider"] = MockProvider(
+        canned_json={
+            "summary": "Khách lo lắng",
+            "key_points": [],
+            "facts": [],
+            "emotional_state": "lo lắng về sức khỏe",
+            "emotional_intensity": 7,
+        }
+    )
+    assert services.update_memory(conversation, force=True)
+    emo = EmotionalMemory.objects.get(contact=conversation.contact)
+    assert emo.state == "lo lắng về sức khỏe"
+    assert emo.intensity == 7
+    assert emo.expires_at > timezone.now()
+
+    # get_context returns emotional_state
+    ctx = services.get_context(conversation)
+    assert ctx.emotional_state == "lo lắng về sức khỏe"
+
+
+@override_settings(AI_MEMORY_UPDATE_EVERY=1, AI_EMOTIONAL_TTL_HOURS=24)
+def test_emotional_memory_not_stored_when_absent(fast, tenant_a):
+    conversation = _conversation_with(1, tenant_a)
+    fast["provider"] = MockProvider(
+        canned_json={
+            "summary": "Trò chuyện bình thường",
+            "key_points": [],
+            "facts": [],
+            "emotional_state": "",
+            "emotional_intensity": 1,
+        }
+    )
+    assert services.update_memory(conversation, force=True)
+    assert EmotionalMemory.objects.filter(contact=conversation.contact).count() == 0
+    ctx = services.get_context(conversation)
+    assert ctx.emotional_state == ""
+
+
+def test_expired_emotional_ignored_and_purged(tenant_a):
+    conversation = ConversationFactory(contact__channel__tenant=tenant_a)
+    EmotionalMemory.objects.create(
+        tenant=tenant_a,
+        contact=conversation.contact,
+        conversation=conversation,
+        state="buồn",
+        intensity=5,
+        expires_at=timezone.now() - timedelta(seconds=1),
+    )
+    assert services.get_context(conversation).emotional_state == ""
+    assert services.purge_expired_emotional() == 1
+
+
+def test_emotional_memory_per_contact(tenant_a, tenant_b):
+    a = ConversationFactory(contact__channel__tenant=tenant_a)
+    b = ConversationFactory(contact__channel__tenant=tenant_b)
+    EmotionalMemory.objects.create(
+        tenant=tenant_b,
+        contact=b.contact,
+        conversation=b,
+        state="bí mật của B",
+        intensity=5,
+        expires_at=timezone.now() + timedelta(hours=24),
+    )
+    # Tenant A must not see tenant B's emotional memory
+    assert services.get_context(a).emotional_state == ""

@@ -536,6 +536,12 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
         lines += [f"- Open point: {safety.mask_sensitive(p)}" for p in memory.key_points]
     if not (memory.long_term or memory.summary or memory.key_points):
         lines.append("(no earlier memory)")
+    # emotional_state_24h: include only if present; AI must NOT bring it up unprompted
+    if memory.emotional_state:
+        lines.append(
+            f"Contact's recent emotional state (last 24h, do NOT mention unless they raise it): "
+            f"{safety.mask_sensitive(memory.emotional_state)}"
+        )
     local = timezone.localtime(now or timezone.now())
     lines += ["", f"Current time: {local:%Y-%m-%d %H:%M} ({local.tzname()}), {part_of_day(local)}"]
     latest = next(
