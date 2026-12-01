@@ -1636,7 +1636,14 @@
     const signupBox = h("div", { class: "stack signup-cta hidden" },
       h("div", { class: "divider small muted", text: "Chưa có tài khoản?" }),
       h("a", { id: "btn_register", class: "btn block", href: "#/register", text: "Đăng ký" }),
-      h("a", { class: "small center-link", href: "#/pricing", text: "Xem bảng giá: Base miễn phí, Pro, Enterprise" }));
+      h("a", { class: "small center-link pricing-link", href: "#/pricing" },
+        h("span", { text: "Xem bảng giá:" }),
+        h("span", { class: "pricing-link-plans" },
+          h("span", { text: "Base miễn phí" }),
+          h("span", { "aria-hidden": "true", text: "|" }),
+          h("span", { text: "Pro" }),
+          h("span", { "aria-hidden": "true", text: "|" }),
+          h("span", { text: "Enterprise" }))));
     loadPlans().then((cfg) => { if (cfg.signup_enabled) signupBox.classList.remove("hidden"); }).catch(() => {});
     mount(h("div", { class: "login" }, h("div", { class: "card stack" }, logo, h("h1", { text: "Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Đăng nhập để quản lý trợ lý trả lời tin nhắn." }), form, forgot, signupBox)));
     user.focus();
