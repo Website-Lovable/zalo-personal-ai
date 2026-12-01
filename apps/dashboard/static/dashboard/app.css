@@ -198,6 +198,8 @@ textarea { min-height: 96px; resize: vertical; }
 .login .signup .card { max-width: none; }
 .center { text-align: center; }
 .center-link { display: block; text-align: center; }
+.pricing-link { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px 10px; }
+.pricing-link-plans { display: inline-flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 .divider { display: flex; align-items: center; gap: 10px; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 
