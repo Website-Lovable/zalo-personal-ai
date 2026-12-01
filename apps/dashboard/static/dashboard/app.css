@@ -153,6 +153,7 @@ textarea { min-height: 96px; resize: vertical; }
 .banner.danger { background: var(--danger-soft); color: var(--danger); }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
 .banner.info { background: var(--primary-soft); color: var(--primary); }
+.banner.ok { background: var(--ok-soft); color: var(--ok); }
 
 .quote { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; }
 .messages { display: flex; flex-direction: column; gap: 8px; }
@@ -237,3 +238,25 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .choice { align-items: flex-start; cursor: pointer; }
 .choice input { margin-top: 2px; flex: none; }
 .choice-desc { display: block; margin-top: 2px; }
+
+/* KPI và hiệu quả */
+.spark { width: 96px; height: 28px; display: block; }
+.spark polyline { stroke: var(--primary); }
+.spark circle { fill: var(--primary); }
+.spark line { stroke: var(--border); }
+.kpi-table td { vertical-align: top; }
+details.card > summary { cursor: pointer; list-style: revert; }
+details.card[open] > summary { margin-bottom: 12px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.data-table td.num { text-align: right; white-space: nowrap; }
+@media print {
+  .nav, .topbar, .btn { display: none !important; }
+}
+@media (max-width: 640px) {
+  .kpi-table thead { display: none; }
+  .kpi-table tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .kpi-table tr:last-child { border-bottom: none; }
+  .kpi-table td { display: flex; justify-content: space-between; gap: 12px; border: none; padding: 3px 0; text-align: right; }
+  .kpi-table td:first-child { display: block; text-align: left; padding-bottom: 6px; }
+  .kpi-table td[data-label]::before { content: attr(data-label); color: var(--muted); text-align: left; flex: none; }
+}

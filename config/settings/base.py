@@ -59,6 +59,8 @@ INSTALLED_APPS = [
     "apps.permissions",
     "apps.dashboard",
     "apps.integrations.aiva",
+    "apps.billing",
+    "apps.kpi",
 ]
 
 MIDDLEWARE = [
@@ -152,6 +154,7 @@ REST_FRAMEWORK = {
         "auth_signup_resend_email": env("THROTTLE_SIGNUP_RESEND_EMAIL", "3/hour"),
         "auth_signup_verify": env("THROTTLE_SIGNUP_VERIFY", "20/hour"),
         "plan_upgrade_request": env("THROTTLE_PLAN_UPGRADE_REQUEST", "5/hour"),
+        "billing_checkout": env("THROTTLE_BILLING_CHECKOUT", "10/hour"),
         "auth_refresh": env("THROTTLE_AUTH_REFRESH", "30/min"),
         # Forgot password: per client IP, per target e-mail, and for the set-new-password step
         "auth_password_reset": env("THROTTLE_PASSWORD_RESET_IP", "10/hour"),
@@ -181,6 +184,36 @@ SIGNUP_VERIFY_TIMEOUT = int(env("SIGNUP_VERIFY_TIMEOUT_SECONDS", str(3 * 24 * 36
 # Who is told about new signups and Pro/Enterprise upgrade requests (empty = ERROR_EMAIL_TO).
 SIGNUP_NOTIFY_EMAILS = env_list("SIGNUP_NOTIFY_EMAILS") or env_list("ERROR_EMAIL_TO")
 
+# --- Online payment (apps/billing, OnePay) ------------------------------------------------
+# Off by default: Pro / Enterprise stay "request an upgrade, operator switches the tier".
+BILLING_ENABLED = env_bool("BILLING_ENABLED", False)
+# sandbox = OnePay test gateway (mtf.onepay.vn, public test merchant unless overridden; no real
+# money). live = real gateway; needs the merchant credentials below and the GĐ's go-ahead.
+ONEPAY_MODE = env("ONEPAY_MODE", "sandbox")
+if ONEPAY_MODE not in {"sandbox", "live"}:
+    raise ImproperlyConfigured("ONEPAY_MODE must be sandbox or live")
+ONEPAY_PAYMENT_URL = env("ONEPAY_PAYMENT_URL", "")
+ONEPAY_MERCHANT = env("ONEPAY_MERCHANT", "")
+ONEPAY_ACCESS_CODE = env("ONEPAY_ACCESS_CODE", "")
+ONEPAY_SECURE_SECRET = env("ONEPAY_SECURE_SECRET", "")
+# In sandbox mode only these tenant slugs may check out (test cards must not hand out free
+# paid plans on a public site). Empty = nobody.
+BILLING_SANDBOX_TENANTS = env_list("BILLING_SANDBOX_TENANTS")
+# Monthly prices in VND (what OnePay charges). Base is always free.
+BILLING_PRICES_VND = {
+    "basic": 0,
+    "pro": int(env("BILLING_PRICE_PRO_VND", "499000")),
+    "enterprise": int(env("BILLING_PRICE_ENTERPRISE_VND", "1199000")),
+}
+BILLING_MONTH_OPTIONS = tuple(int(m) for m in env_list("BILLING_MONTH_OPTIONS", "1,3,6,12"))
+BILLING_PERIOD_DAYS = int(env("BILLING_PERIOD_DAYS", "30"))
+# Days a paid plan keeps working after its period ends before falling back to Base.
+BILLING_GRACE_DAYS = int(env("BILLING_GRACE_DAYS", "3"))
+# Owner is e-mailed this many days before the paid period ends.
+BILLING_REMIND_DAYS = int(env("BILLING_REMIND_DAYS", "3"))
+# A checkout not paid within this time is marked expired (a late OnePay success still counts).
+BILLING_ORDER_TTL_MINUTES = int(env("BILLING_ORDER_TTL_MINUTES", "60"))
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Zalo Personal AI Assistant API",
     "DESCRIPTION": "Multi-tenant API (Phase 3: AI engine).",
@@ -191,6 +224,7 @@ SPECTACULAR_SETTINGS = {
         "ReplyPermissionEnum": "apps.contacts.models.ReplyPermission",
         "DataOriginEnum": "common.models.DataOrigin",
         "ChannelStatusEnum": "apps.channels.models.Channel.Status",
+        "PaymentOrderStatusEnum": "apps.billing.models.PaymentOrder.Status",
     },
 }
 
@@ -433,6 +467,10 @@ CELERY_BEAT_SCHEDULE = {
     "aiva-deliver-outbox": {
         "task": "apps.integrations.aiva.tasks.deliver_due_outbox",
         "schedule": 60.0,
+    },
+    "billing-housekeeping": {
+        "task": "apps.billing.tasks.billing_housekeeping",
+        "schedule": 3600.0,
     },
     "zalo-bot-poll": {
         "task": "apps.channels.tasks.poll_bot_channels",
