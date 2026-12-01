@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "apps.dashboard",
     "apps.integrations.aiva",
     "apps.billing",
+    "apps.kpi",
 ]
 
 MIDDLEWARE = [
@@ -223,6 +224,7 @@ SPECTACULAR_SETTINGS = {
         "ReplyPermissionEnum": "apps.contacts.models.ReplyPermission",
         "DataOriginEnum": "common.models.DataOrigin",
         "ChannelStatusEnum": "apps.channels.models.Channel.Status",
+        "PaymentOrderStatusEnum": "apps.billing.models.PaymentOrder.Status",
     },
 }
 

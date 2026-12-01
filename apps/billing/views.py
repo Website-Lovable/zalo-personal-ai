@@ -42,6 +42,27 @@ class PaymentOrderSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class OperatorPaymentOrderSerializer(PaymentOrderSerializer):
+    """Orders of every tenant for the Operator Console. No card data exists to show:
+    OnePay hosts the card form, we only keep its answer. ``raw_response`` stays out."""
+
+    tenant_id = serializers.IntegerField(read_only=True)
+    tenant_name = serializers.CharField(source="tenant.name", read_only=True)
+    tenant_slug = serializers.CharField(source="tenant.slug", read_only=True)
+    created_by = serializers.CharField(source="created_by.username", read_only=True, default="")
+
+    class Meta(PaymentOrderSerializer.Meta):
+        fields = [
+            *PaymentOrderSerializer.Meta.fields,
+            "tenant_id",
+            "tenant_name",
+            "tenant_slug",
+            "created_by",
+            "confirmed_via",
+        ]
+        read_only_fields = fields
+
+
 class CheckoutSerializer(serializers.Serializer):
     tier = serializers.ChoiceField(choices=PAID_TIERS)
     months = serializers.IntegerField(default=1, min_value=1, max_value=36)
@@ -161,3 +182,49 @@ class OnePayIPNView(APIView):
         data.update({k: v for k, v in request.POST.items()})
         ok, _order = services.settle(data, via="ipn")
         return HttpResponse(IPN_OK if ok else IPN_BAD, content_type="text/plain")
+
+
+class OperatorPaymentsView(APIView):
+    """Operator console: read-only list of payment orders of all tenants (staff only)."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(responses={200: OperatorPaymentOrderSerializer(many=True)})
+    def get(self, request):
+        from django.db.models import Count, Q, Sum
+
+        qs = PaymentOrder.objects.select_related("tenant", "created_by").order_by("-created_at")
+        status = request.query_params.get("status", "")
+        if status:
+            if status not in PaymentOrder.Status.values:
+                raise ValidationError({"status": ["Trạng thái không hợp lệ."]})
+            qs = qs.filter(status=status)
+        q = request.query_params.get("q", "").strip()[:100]
+        if q:
+            qs = qs.filter(
+                Q(order_code__icontains=q)
+                | Q(provider_txn_no__icontains=q)
+                | Q(tenant__name__icontains=q)
+                | Q(tenant__slug__icontains=q)
+            )
+        try:
+            limit = max(1, min(int(request.query_params.get("page_size", 50)), 200))
+            offset = max(0, int(request.query_params.get("offset", 0)))
+        except ValueError:
+            raise ValidationError({"detail": "Tham số phân trang không hợp lệ."}) from None
+        summary = PaymentOrder.objects.aggregate(
+            total=Count("id"),
+            paid=Count("id", filter=Q(status="paid")),
+            pending=Count("id", filter=Q(status="pending")),
+            paid_live_vnd=Sum("amount_vnd", filter=Q(status="paid", sandbox=False)),
+        )
+        summary["paid_live_vnd"] = summary["paid_live_vnd"] or 0
+        return Response(
+            {
+                "count": qs.count(),
+                "summary": summary,
+                "results": OperatorPaymentOrderSerializer(
+                    qs[offset : offset + limit], many=True
+                ).data,
+            }
+        )

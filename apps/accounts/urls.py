@@ -1,6 +1,8 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from apps.billing.views import OperatorPaymentsView
+
 from . import password_reset, signup, views
 
 router = DefaultRouter()
@@ -41,5 +43,6 @@ urlpatterns = [
         views.OperatorTenantDetailView.as_view(),
         name="operator-tenant-detail",
     ),
+    path("operator/payments/", OperatorPaymentsView.as_view(), name="operator-payments"),
     *router.urls,
 ]
