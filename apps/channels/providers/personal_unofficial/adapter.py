@@ -109,6 +109,26 @@ class PersonalSessionAdapter(ABC):
         """
         return "unsupported"
 
+    def set_group_allowlist(self, channel, group_ids: list[str]) -> None:
+        """Tell the sidecar which groups of ``channel`` may forward content (``apps.groups``).
+        Replaces the whole list; a group left out stops being forwarded. Best effort.
+        """
+        return None
+
+    def send_group_text(
+        self,
+        channel,
+        group_id: str,
+        text: str,
+        *,
+        mention_uid: str = "",
+        mention_name: str = "",
+        quote_msg_id: str = "",
+    ) -> AdapterSendResult:
+        """Reply in a group, @-mentioning the person who asked. Raise ``RestrictionDetected``
+        on restriction signs, same as ``send_text``."""
+        return AdapterSendResult(ok=False, error="unsupported")
+
 
 class SidecarError(Exception):
     """The sidecar could not be reached or answered with an unexpected response."""
@@ -256,6 +276,31 @@ class SidecarAdapter(PersonalSessionAdapter):
             return ""
         data = data or {}
         return str(data.get("message_id") or "") if data.get("ok") else ""
+
+    def set_group_allowlist(self, channel, group_ids: list[str]) -> None:
+        self._request(
+            "PUT", f"/v1/sessions/{self._key(channel)}/groups/allowlist", {"group_ids": group_ids}
+        )
+
+    def send_group_text(
+        self, channel, group_id, text, *, mention_uid="", mention_name="", quote_msg_id=""
+    ) -> AdapterSendResult:
+        path = f"/v1/sessions/{self._key(channel)}/groups/send"
+        payload = {"thread_id": group_id, "text": text}
+        if mention_uid and mention_name:
+            payload["mention_uid"] = mention_uid
+            payload["mention_name"] = mention_name
+        if quote_msg_id:
+            payload["quote"] = {"msg_id": quote_msg_id}
+        status, data = self._request("POST", path, payload)
+        if status == 409 and data.get("error") == "no_session":
+            self._restore(channel)
+            status, data = self._request("POST", path, payload)
+        if data.get("restriction"):
+            raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
+        if status == 200 and data.get("ok"):
+            return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
+        return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
 
 
 def get_adapter() -> PersonalSessionAdapter:

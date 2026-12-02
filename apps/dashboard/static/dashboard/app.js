@@ -20,6 +20,8 @@
     approval_kind: { draft: "Bản nháp", escalation: "Cần người xử lý" },
     rule_action: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời", escalate: "Chuyển cấp trên" },
     role: { owner: "Chủ tài khoản", admin: "Quản trị", team_lead: "Trưởng nhóm", staff: "Nhân viên", viewer: "Chỉ xem" },
+    group_status: { off: "Chưa bật", active: "Đang chạy", paused: "Tạm dừng", removed: "Bị mời ra khỏi nhóm" },
+    draft_status: { pending: "Chờ duyệt", approved: "Đã duyệt", sent: "Đã gửi", rejected: "Từ chối", expired: "Hết hạn" },
     outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
@@ -79,6 +81,7 @@
     more: "M6 10a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2z",
     send: "M2 21l21-9L2 3v7l15 2-15 2z",
     channel: "M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z",
+    groups: "M12 11a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 12 11zm-5 2.5A3.5 3.5 0 1 0 3.5 10 3.5 3.5 0 0 0 7 13.5zm10 0A3.5 3.5 0 1 0 13.5 10 3.5 3.5 0 0 0 17 13.5zM12 13c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z",
     chart: "M4 20V10h3v10zm6 0V4h3v16zm6 0v-7h3v7z",
     gear: "M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4L10.7 6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z",
   };
@@ -233,9 +236,10 @@
     { href: "#/contacts", name: "Liên hệ", icon: "people", match: /^#\/contacts/ },
     { href: "#/owner-sends", name: "Chờ chủ gửi", icon: "send", badge: "pending_owner_sends", match: /^#\/owner-sends/, desktop: true },
     { href: "#/channels", name: "Kênh Zalo", icon: "channel", match: /^#\/channels/, desktop: true },
+    { href: "#/groups", name: "Nhóm Zalo", icon: "groups", match: /^#\/groups/, desktop: true },
     { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true },
     { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/settings/, desktop: true },
-    { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|owner-sends|channels|analytics|settings)/, mobile: true },
+    { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|owner-sends|channels|groups|analytics|settings)/, mobile: true },
   ];
   let current = null; // { live(ev) } of the visible page
 
@@ -728,6 +732,70 @@
     });
   }
 
+  // Nhóm Zalo (Trợ lý nhóm học viên): bật/tắt nhóm, duyệt/gửi bản nháp trả lời.
+  async function viewGroups() {
+    current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created") viewGroups(); } };
+    await page("Nhóm Zalo", async () => {
+      const [groups, drafts] = await Promise.all([
+        api("/api/groups/"),
+        api("/api/group-drafts/?status=pending"),
+      ]);
+      const draftSection = h("div", { class: "stack" },
+        h("h2", { text: "Bản nháp chờ duyệt" }),
+        !drafts.results.length ? empty("Không có bản nháp nào đang chờ.")
+          : h("div", { class: "list" }, drafts.results.map(groupDraftCard)));
+      const groupSection = h("div", { class: "stack" },
+        h("h2", { text: "Danh sách nhóm" }),
+        !groups.results.length
+          ? empty("Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ) để nhóm xuất hiện ở đây.")
+          : h("div", { class: "list" }, groups.results.map(groupCard)));
+      return h("div", { class: "stack" }, draftSection, groupSection);
+    });
+  }
+
+  function groupCard(g) {
+    const statusKind = { active: "ok", paused: "warn", removed: "danger", off: "" }[g.status] || "";
+    const toggle = async () => {
+      const turningOn = g.status !== "active";
+      if (turningOn && !confirm(`Bật trợ lý cho nhóm “${g.name || g.zalo_group_id}”?\n\nTrợ lý sẽ đọc tin trong nhóm và có thể tự trả lời khi được nhắc tên hoặc trả lời tin của mình, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày.`)) return;
+      try {
+        await api(`/api/groups/${g.id}/${turningOn ? "enable" : "disable"}/`, { method: "POST" });
+        toast(turningOn ? "Đã bật trợ lý cho nhóm." : "Đã tạm dừng nhóm.");
+        viewGroups();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    return h("article", { class: "card stack" },
+      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: g.name || g.zalo_group_id }), chip(label("group_status", g.status), statusKind), originChip(g.data_origin)),
+      h("div", { class: "row small muted" }, h("span", { text: `${fmtNum(g.member_count)} thành viên` }), h("span", { text: `Tối đa ${g.max_replies_per_hour}/giờ, ${g.max_replies_per_day}/ngày` })),
+      g.status === "removed" ? h("div", { class: "banner warn small", text: "Trợ lý đã bị mời ra khỏi nhóm này." })
+        : can("owner") ? h("div", { class: "row" }, h("button", { class: "btn small" + (g.status === "active" ? " danger" : " primary"), onclick: toggle, text: g.status === "active" ? "Tạm dừng" : "Bật trợ lý" })) : null);
+  }
+
+  function groupDraftCard(d) {
+    const text = h("textarea", { rows: "3" });
+    text.value = d.draft_text;
+    const reject = async () => {
+      if (!confirm("Từ chối bản nháp này?")) return;
+      try { await api(`/api/group-drafts/${d.id}/reject/`, { method: "POST" }); toast("Đã từ chối."); viewGroups(); }
+      catch (e) { toast(e.message, "error"); }
+    };
+    const send = async () => {
+      if (!text.value.trim()) { toast("Chưa có nội dung.", "error"); return; }
+      try {
+        await api(`/api/group-drafts/${d.id}/send/`, { method: "POST", body: { text: text.value.trim() } });
+        toast("Đã gửi vào nhóm.");
+        viewGroups();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    return h("article", { class: "card stack" },
+      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: d.group_name }), chip(label("draft_status", d.status))),
+      h("div", { class: "muted small", text: `${d.trigger_from_name || "Thành viên"} hỏi: ${d.trigger_text}` }),
+      field("Trả lời", text),
+      h("div", { class: "row" },
+        h("button", { class: "btn small primary", onclick: send, text: "Gửi" }),
+        h("button", { class: "btn small ghost danger-text", onclick: reject, text: "Từ chối" })));
+  }
+
   // Connect a Zalo channel (owner): pick the type, then QR (personal), OA consent or Bot token.
   const CONNECT_TYPES = [
     ["zalo_personal", "Zalo cá nhân", "Dùng số Zalo của bạn. Đăng nhập bằng cách quét mã QR trên điện thoại, không cần nhập số điện thoại hay mật khẩu."],
@@ -947,7 +1015,7 @@
   // More (mobile) --------------------------------------------------------------------
   function viewMore() {
     current = null;
-    const items = [["#/owner-sends", "Chờ chủ gửi", "pending_owner_sends"], ["#/channels", "Kênh Zalo"], ["#/analytics", "Thống kê"], ["#/settings", "Cài đặt"]];
+    const items = [["#/owner-sends", "Chờ chủ gửi", "pending_owner_sends"], ["#/channels", "Kênh Zalo"], ["#/groups", "Nhóm Zalo"], ["#/analytics", "Thống kê"], ["#/settings", "Cài đặt"]];
     mount(shell("Thêm", h("div", { class: "list" }, items.map(([href, t, badge]) => h("a", { class: "card list-item row", href },
       h("span", { class: "grow", text: t }), badge && state.stats && state.stats[badge] ? h("span", { class: "badge", text: state.stats[badge] }) : null, h("span", { class: "muted", text: "›" }))))));
   }
@@ -1924,6 +1992,7 @@
     [/^#\/channels(?:\?.*)?$/, viewChannels],
     [/^#\/channels\/connect$/, () => viewChannelConnect(null)],
     [/^#\/channels\/(\d+)\/connect$/, viewChannelConnect],
+    [/^#\/groups$/, viewGroups],
     [/^#\/analytics$/, viewAnalytics],
     [/^#\/more$/, viewMore],
     [/^#\/settings$/, viewSettings],

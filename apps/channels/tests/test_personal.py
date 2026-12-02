@@ -144,7 +144,12 @@ def test_core_modules_do_not_import_the_personal_package():
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parents[2]
-    allowed = {"providers/personal_unofficial", "channels/tests", "channels/providers/__init__.py"}
+    allowed = {
+        "providers/personal_unofficial",
+        "channels/tests",
+        "channels/providers/__init__.py",
+        "groups/tests",
+    }
 
     def guarded_imports(tree):
         ok = set()
