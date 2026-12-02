@@ -87,22 +87,28 @@ class PersonalUnofficialProvider(ChannelProvider):
         return [e.message for e in self.parse_events(payload) if e.message is not None]
 
     def parse_events(self, payload: dict[str, Any]) -> list[ChannelEvent]:
-        """Sidecar event ``{"type": "message", "event_id", "message": {...}}``.
+        """Sidecar event ``{"type": "message"|"group_event", "event_id", "message"/...}``.
 
-        Group chats are ignored (1-1 only); ``is_self`` marks the owner's own messages typed
-        on the phone, stored as outbound so the conversation copy stays complete.
+        ``is_self`` marks the owner's own messages typed on the phone, stored as outbound so
+        the conversation copy stays complete. A group message only ever arrives for a group
+        the sidecar has been told (via the allowlist) is bật; see ``_parse_group_message``.
         """
+        if payload.get("type") == "group_event":
+            return [
+                ChannelEvent(
+                    kind="group_removed",
+                    event_name="group_event",
+                    dedupe_key=(
+                        f"group_event:{payload.get('thread_id', '')}:{timezone.now().timestamp()}"
+                    ),
+                    user_id=str(payload.get("thread_id") or ""),
+                )
+            ]
         if payload.get("type") != "message":
             return []
         msg = payload.get("message") or {}
-        if msg.get("thread_type") != "user":
-            return [
-                ChannelEvent(
-                    kind="ignore",
-                    event_name="group_message",
-                    dedupe_key=str(payload.get("event_id", "")),
-                )
-            ]
+        if msg.get("thread_type") == "group":
+            return [self._parse_group_message(payload, msg)]
         msg_id = str(msg.get("msg_id") or payload.get("event_id") or "")
         thread_id = str(msg.get("thread_id") or "")
         text = msg.get("text")
@@ -145,6 +151,45 @@ class PersonalUnofficialProvider(ChannelProvider):
                 outbound=bool(msg.get("is_self")),
             )
         ]
+
+    @staticmethod
+    def _parse_group_message(payload: dict[str, Any], msg: dict[str, Any]) -> ChannelEvent:
+        """A message from an allowlisted group. Never stored or acted on unless the group is
+        ``active`` in Django (``apps.groups``); see ``apps.groups.inbound.handle_group_message``.
+        """
+        msg_id = str(msg.get("msg_id") or payload.get("event_id") or "")
+        group_id = str(msg.get("thread_id") or "")
+        text = msg.get("text")
+        sent_at = None
+        if msg.get("ts"):
+            try:
+                sent_at = datetime.fromtimestamp(int(msg["ts"]) / 1000, tz=UTC)
+            except (TypeError, ValueError):
+                sent_at = None
+        quote = msg.get("quote") if isinstance(msg.get("quote"), dict) else None
+        inbound = InboundMessage(
+            sender_id=str(msg.get("from_id") or ""),
+            text=text if isinstance(text, str) else "",
+            message_id=msg_id,
+            sent_at=sent_at,
+            sender_name=str(msg.get("from_name") or "")[:255],
+            message_type="text" if isinstance(text, str) else "other",
+            raw={
+                "group_id": group_id,
+                "mentions_me": bool(msg.get("mentions_me")),
+                "replies_to_me": bool(msg.get("replies_to_me")),
+                "quote_msg_id": str(quote.get("msg_id") or "") if quote else "",
+            },
+            cli_message_id=str(msg.get("cli_msg_id") or "")[:100],
+        )
+        return ChannelEvent(
+            kind="group_message",
+            event_name="group_message",
+            dedupe_key=f"group:{group_id}:{msg_id}" if msg_id else str(payload.get("event_id", "")),
+            user_id=group_id,
+            message=inbound,
+            outbound=bool(msg.get("is_self")),
+        )
 
     def send_text(self, recipient_id: str, text: str) -> SendResult:
         from apps.channels.models import Channel

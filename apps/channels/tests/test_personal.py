@@ -658,6 +658,89 @@ def test_group_messages_are_ignored(enabled, client, live, django_capture_on_com
     assert not Message.objects.filter(zalo_message_id="g1").exists()
 
 
+def group_event(msg_id="g1", thread_id="group-1", mentions_me=False, quote=None, **extra):
+    return {
+        "type": "message",
+        "event_id": f"k:{msg_id}",
+        "account_id": "fake-zalo-account-1",
+        "message": {
+            "thread_id": thread_id,
+            "thread_type": "group",
+            "from_id": "member-1",
+            "from_name": "Lan Phạm",
+            "msg_id": msg_id,
+            "text": "Chào cả nhóm",
+            "ts": int(time.time() * 1000),
+            "is_self": False,
+            "mentions_me": mentions_me,
+            "quote": quote,
+            "replies_to_me": bool(quote and quote.get("from_id") == "fake-zalo-account-1"),
+            **extra,
+        },
+    }
+
+
+def test_group_message_never_stored_until_the_group_is_enabled(
+    enabled, client, live, django_capture_on_commit_callbacks
+):
+    from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = post_event(client, live, group_event())
+    assert response.json()["status"] == "ok"
+    group = ZaloGroup.objects.get(channel=live, zalo_group_id="group-1")
+    assert group.status == GroupStatus.OFF  # off by default (decision 02/12/2026)
+    assert not GroupMessage.objects.filter(group=group).exists()
+
+
+def test_group_message_is_stored_once_an_admin_turns_the_group_on(
+    enabled, client, live, django_capture_on_commit_callbacks
+):
+    from apps.groups.models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
+
+    ZaloGroup.objects.create(
+        tenant=live.tenant,
+        channel=live,
+        zalo_group_id="group-1",
+        name="Lớp K12",
+        status=GroupStatus.ACTIVE,
+    )
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, group_event(mentions_me=True))
+    message = GroupMessage.objects.get(group__zalo_group_id="group-1")
+    assert message.from_name == "Lan Phạm"
+    assert message.mentions_me is True
+    # A direct mention queues a draft for the owner to approve, never an auto-send.
+    assert GroupReplyDraft.objects.filter(trigger_message=message, status="pending").exists()
+    # Tin của khách khác nói chuyện với nhau (không @ ai) thì trợ lý im lặng.
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, group_event("g2", mentions_me=False))
+    quiet = GroupMessage.objects.get(zalo_msg_id="g2")
+    assert not GroupReplyDraft.objects.filter(trigger_message=quiet).exists()
+
+
+def test_being_removed_from_a_group_stops_only_that_group(
+    enabled, client, live, django_capture_on_commit_callbacks
+):
+    from apps.groups.models import GroupStatus, ZaloGroup
+
+    group = ZaloGroup.objects.create(
+        tenant=live.tenant, channel=live, zalo_group_id="group-1", status=GroupStatus.ACTIVE
+    )
+    removal = {
+        "type": "group_event",
+        "account_id": "fake-zalo-account-1",
+        "thread_id": "group-1",
+        "event": "removed_from_group",
+    }
+    with django_capture_on_commit_callbacks(execute=True):
+        post_event(client, live, removal)
+    group.refresh_from_db()
+    assert group.status == GroupStatus.REMOVED
+    live.refresh_from_db()
+    assert live.status == Channel.Status.ACTIVE  # the 1-1 channel itself is unaffected
+
+
 def test_webhook_rejects_bad_signature_and_unknown_channel(enabled, client, live):
     assert post_event(client, live, message_event(), secret="wrong").status_code == 401
     other = ChannelFactory(channel_type="zalo_oa")

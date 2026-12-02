@@ -6,6 +6,8 @@ Event types (all signed with the shared sidecar secret, see ``provider.verify_si
   ``kind == "disconnected"`` (dropped connection) reconnects instead, see
   ``control.handle_disconnect``.
 - ``session_updated``: refreshed session cookies -> stored encrypted.
+- ``group_event``: the assistant was removed from an allowlisted group -> that group stops
+  (``apps.groups.inbound.handle_group_removed``); the channel itself is unaffected.
 """
 
 from __future__ import annotations
@@ -73,7 +75,7 @@ class PersonalSidecarWebhookView(View):
                 channel, account_id=account_id, session=str(payload.get("session") or "")
             )
             return JsonResponse({"status": "ok"})
-        if kind == "message":
+        if kind in ("message", "group_event"):
             from apps.channels.services import record_webhook_event
 
             event = record_webhook_event(channel, payload, source="sidecar")

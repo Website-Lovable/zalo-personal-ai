@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "apps.channels",
     "apps.contacts",
     "apps.conversations",
+    "apps.groups",
     "apps.ai_engine",
     "apps.memory",
     "apps.permissions",
