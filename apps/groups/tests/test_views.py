@@ -1,0 +1,146 @@
+import pytest
+from django.utils import timezone
+
+from apps.groups.models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
+from tests.factories import ChannelFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _group(tenant, **kwargs):
+    channel = kwargs.pop("channel", None) or ChannelFactory(
+        tenant=tenant, channel_type="zalo_personal"
+    )
+    defaults = {
+        "tenant": tenant,
+        "channel": channel,
+        "zalo_group_id": kwargs.pop("zalo_group_id", "g1"),
+        "status": GroupStatus.OFF,
+    }
+    defaults.update(kwargs)
+    return ZaloGroup.objects.create(**defaults)
+
+
+def _draft(group, **kwargs):
+    message = GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.INBOUND,
+        zalo_msg_id="m1",
+        text="Học phí bao nhiêu ạ?",
+        mentions_me=True,
+        idempotency_key=f"test:{group.pk}:trigger",
+        zalo_timestamp=timezone.now(),
+    )
+    defaults = {
+        "tenant": group.tenant,
+        "group": group,
+        "trigger_message": message,
+        "draft_text": "Học phí là 2 triệu em nhé.",
+    }
+    defaults.update(kwargs)
+    return GroupReplyDraft.objects.create(**defaults)
+
+
+def test_groups_are_tenant_scoped(client_a, client_b, tenant_a, tenant_b):
+    _group(tenant_a)
+    _group(tenant_b)
+    assert client_a.get("/api/groups/").json()["count"] == 1
+    assert client_b.get("/api/groups/").json()["count"] == 1
+
+
+def test_enable_turns_a_group_active_and_stamps_who(client_a, tenant_a, owner_a):
+    group = _group(tenant_a)
+    response = client_a.post(f"/api/groups/{group.pk}/enable/")
+    assert response.status_code == 200, response.json()
+    group.refresh_from_db()
+    assert group.status == GroupStatus.ACTIVE
+    assert group.enabled_by_id == owner_a.pk
+    assert group.enabled_at is not None
+
+
+def test_enable_is_blocked_past_the_plan_limit(client_a, tenant_a):
+    tenant_a.subscription_tier = "basic"
+    tenant_a.save(update_fields=["subscription_tier"])
+    first = _group(tenant_a, zalo_group_id="g1")
+    second = _group(tenant_a, zalo_group_id="g2")
+    assert client_a.post(f"/api/groups/{first.pk}/enable/").status_code == 200
+    response = client_a.post(f"/api/groups/{second.pk}/enable/")
+    assert response.status_code == 400
+    second.refresh_from_db()
+    assert second.status == GroupStatus.OFF
+
+
+def test_enable_requires_owner_role(tenant_a, admin_a):
+    from conftest import auth_client
+
+    group = _group(tenant_a)
+    client = auth_client(admin_a)
+    assert client.post(f"/api/groups/{group.pk}/enable/").status_code == 403
+
+
+def test_disable_pauses_an_active_group(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.ACTIVE)
+    response = client_a.post(f"/api/groups/{group.pk}/disable/")
+    assert response.status_code == 200
+    group.refresh_from_db()
+    assert group.status == GroupStatus.PAUSED
+
+
+def test_group_messages_lists_recent_messages(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.ACTIVE)
+    GroupMessage.objects.create(
+        tenant=tenant_a,
+        group=group,
+        direction=GroupMessage.Direction.INBOUND,
+        text="Chào thầy",
+        idempotency_key="test:1",
+        zalo_timestamp=timezone.now(),
+    )
+    response = client_a.get(f"/api/groups/{group.pk}/messages/")
+    assert response.status_code == 200
+    assert [m["text"] for m in response.json()] == ["Chào thầy"]
+
+
+def test_drafts_are_tenant_scoped(client_a, client_b, tenant_a, tenant_b):
+    _draft(_group(tenant_a, status=GroupStatus.ACTIVE))
+    _draft(_group(tenant_b, status=GroupStatus.ACTIVE))
+    assert client_a.get("/api/group-drafts/").json()["count"] == 1
+    assert client_b.get("/api/group-drafts/").json()["count"] == 1
+
+
+def test_reject_a_pending_draft(client_a, tenant_a, owner_a):
+    draft = _draft(_group(tenant_a, status=GroupStatus.ACTIVE))
+    response = client_a.post(f"/api/group-drafts/{draft.pk}/reject/")
+    assert response.status_code == 200
+    draft.refresh_from_db()
+    assert draft.status == GroupReplyDraft.Status.REJECTED
+    assert draft.handled_by_id == owner_a.pk
+
+
+def test_cannot_reject_an_already_handled_draft(client_a, tenant_a):
+    draft = _draft(_group(tenant_a, status=GroupStatus.ACTIVE), status=GroupReplyDraft.Status.SENT)
+    assert client_a.post(f"/api/group-drafts/{draft.pk}/reject/").status_code == 403
+
+
+def test_send_requires_text(client_a, tenant_a):
+    draft = _draft(_group(tenant_a, status=GroupStatus.ACTIVE))
+    response = client_a.post(f"/api/group-drafts/{draft.pk}/send/", {}, format="json")
+    assert response.status_code == 400
+
+
+def test_send_delivers_through_the_adapter(client_a, tenant_a):
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+
+    FakePersonalAdapter.reset()
+    group = _group(tenant_a, status=GroupStatus.ACTIVE)
+    draft = _draft(group)
+    response = client_a.post(
+        f"/api/group-drafts/{draft.pk}/send/", {"text": "2 triệu em nhé"}, format="json"
+    )
+    assert response.status_code == 200, response.json()
+    draft.refresh_from_db()
+    assert draft.status == GroupReplyDraft.Status.SENT
+    assert FakePersonalAdapter.group_sent == [
+        (group.channel_id, group.zalo_group_id, "2 triệu em nhé")
+    ]

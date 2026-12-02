@@ -36,6 +36,7 @@ from apps.dashboard.views import (
     app_shell,
     landing,
 )
+from apps.groups.views import GroupReplyDraftViewSet, ZaloGroupViewSet
 from apps.integrations.aiva.views import (
     ExchangeLogViewSet,
     IntegrationStatusView,
@@ -61,6 +62,8 @@ router.register("integrations/aiva/outbox", OutboxViewSet, basename="aiva-outbox
 router.register("integrations/aiva/exchanges", ExchangeLogViewSet, basename="aiva-exchange")
 # Personal Zalo (isolated, flag-gated). Remove with apps/channels/providers/personal_unofficial.
 router.register("personal-channels", PersonalChannelViewSet, basename="personal-channel")
+router.register("groups", ZaloGroupViewSet, basename="zalo-group")
+router.register("group-drafts", GroupReplyDraftViewSet, basename="group-draft")
 
 
 def healthz(request):

@@ -40,6 +40,12 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     stickers: list[tuple] = []
     #: scripted outcomes for the next sends: "error" or a RestrictionDetected kind
     _script: list[str] = []
+    #: channel_id -> last allowlist pushed by apps.groups.services.sync_allowlist
+    group_allowlists: dict[int, list[str]] = {}
+    #: (channel_id, group_id, text actually sent, with the @mention prefix if any)
+    group_sent: list[tuple] = []
+    #: scripted outcomes for the next group sends: "error" or a RestrictionDetected kind
+    _group_script: list[str] = []
     #: channel ids with a live session; ``drop_sessions`` simulates a sidecar restart
     live: set[int] = set()
     #: scripted outcomes for the next restores: a RestrictionDetected kind
@@ -92,6 +98,21 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         FakePersonalAdapter.sent.append((channel.pk, thread_id, text))
         return AdapterSendResult(ok=True, message_id=f"fake-{uuid.uuid4().hex[:12]}")
 
+    def set_group_allowlist(self, channel, group_ids) -> None:
+        FakePersonalAdapter.group_allowlists[channel.pk] = list(group_ids)
+
+    def send_group_text(
+        self, channel, group_id, text, *, mention_uid="", mention_name="", quote_msg_id=""
+    ) -> AdapterSendResult:
+        if FakePersonalAdapter._group_script:
+            outcome = FakePersonalAdapter._group_script.pop(0)
+            if outcome == "error":
+                return AdapterSendResult(ok=False, error="fake group send error")
+            raise RestrictionDetected(outcome, "fake restriction")
+        sent_text = f"@{mention_name} {text}" if mention_uid and mention_name else text
+        FakePersonalAdapter.group_sent.append((channel.pk, group_id, sent_text))
+        return AdapterSendResult(ok=True, message_id=f"fake-group-{uuid.uuid4().hex[:12]}")
+
     def logout(self, channel) -> None:
         FakePersonalAdapter.live.discard(channel.pk)
 
@@ -119,6 +140,10 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._restore_script.extend(kinds)
 
     @classmethod
+    def fail_next_group_send(cls, *outcomes: str):
+        cls._group_script.extend(outcomes)
+
+    @classmethod
     def reset(cls):
         cls.live.clear()
         cls._restore_script.clear()
@@ -128,4 +153,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls.reactions.clear()
         cls.stickers.clear()
         cls._script.clear()
+        cls.group_allowlists.clear()
+        cls.group_sent.clear()
+        cls._group_script.clear()
         cls.account_id = "fake-zalo-account-1"

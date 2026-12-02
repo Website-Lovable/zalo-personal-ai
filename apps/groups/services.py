@@ -9,9 +9,22 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
-from .models import GroupMessage, GroupStatus, ZaloGroup
+from .models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
+
+#: Số nhóm đang chạy tối đa theo gói (mục "Thương mại hóa" của phương án); ``None`` = không
+#: giới hạn. Một tenant không có trong bảng (dữ liệu cũ, gói lạ) coi như Basic.
+PLAN_MAX_ACTIVE_GROUPS = {"basic": 1, "pro": 5, "enterprise": None}
+
+
+def max_active_groups(tenant) -> int | None:
+    return PLAN_MAX_ACTIVE_GROUPS.get(tenant.subscription_tier, 1)
+
+
+class SendNotAllowed(Exception):
+    """Human-readable (Vietnamese) reason a draft could not go out just now."""
 
 
 def get_or_create_group(channel, zalo_group_id: str, name: str = "") -> ZaloGroup:
@@ -73,3 +86,82 @@ def decide(group: ZaloGroup, message: GroupMessage, now=None) -> SpeakDecision:
     if sent_day >= group.max_replies_per_day:
         return SpeakDecision(False, "rate_day")
     return SpeakDecision(True, "mentioned" if message.mentions_me else "quoted")
+
+
+def sync_allowlist(channel) -> None:
+    """Push the channel's currently-active group ids down to the sidecar.
+
+    Best effort: a failure here never blocks the API call that triggered it (enabling or
+    disabling a group). The sidecar only ever forwards ids it has been given, so if this push
+    is lost, a group that should be silenced simply stays silenced — the failure mode is more
+    privacy, never less. The periodic session keep-alive is a natural place to retry later.
+    """
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import SidecarError, get_adapter
+    except ImportError:  # Phase 2b not installed
+        return
+
+    group_ids = list(
+        ZaloGroup.objects.filter(channel=channel, status=GroupStatus.ACTIVE).values_list(
+            "zalo_group_id", flat=True
+        )
+    )
+    try:
+        get_adapter().set_group_allowlist(channel, group_ids)
+    except SidecarError:
+        pass
+
+
+def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
+    """Send an approved (or edited) draft now. Re-checks the speech budget at send time,
+    since time has passed since the draft was written and another draft may have used it up.
+    """
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # Phase 2b not installed
+        raise SendNotAllowed("Kênh Zalo cá nhân chưa được cài đặt.") from None
+
+    group = draft.group
+    if draft.status != GroupReplyDraft.Status.PENDING:
+        raise SendNotAllowed("Bản nháp này đã được xử lý.")
+    if not group.is_active:
+        raise SendNotAllowed("Nhóm không còn đang chạy.")
+    decision = decide(group, draft.trigger_message)
+    if not decision.should_reply and decision.reason in ("rate_hour", "rate_day"):
+        raise SendNotAllowed("Đã đạt hạn mức số lần trả lời của nhóm, thử lại sau.")
+    try:
+        result = get_adapter().send_group_text(
+            group.channel,
+            group.zalo_group_id,
+            text,
+            mention_uid=draft.mention_uid,
+            mention_name=draft.mention_name,
+            quote_msg_id=draft.trigger_message.zalo_msg_id,
+        )
+    except RestrictionDetected as exc:
+        raise SendNotAllowed(f"Zalo có dấu hiệu hạn chế: {exc}") from exc
+    except SidecarError as exc:
+        raise SendNotAllowed(f"Không gửi được: {exc}") from exc
+    if not result.ok:
+        raise SendNotAllowed(result.error or "Gửi thất bại.")
+    with transaction.atomic():
+        draft.status = GroupReplyDraft.Status.SENT
+        draft.handled_by = user
+        draft.handled_at = timezone.now()
+        draft.draft_text = text
+        draft.save(update_fields=["status", "handled_by", "handled_at", "draft_text"])
+        GroupMessage.objects.create(
+            tenant=group.tenant,
+            group=group,
+            direction=GroupMessage.Direction.OUTBOUND,
+            zalo_msg_id=result.message_id,
+            text=text,
+            zalo_timestamp=timezone.now(),
+            idempotency_key=f"zalogroup-out:{draft.pk}",
+            data_origin=group.data_origin,
+        )
+    return draft
