@@ -1907,7 +1907,8 @@
     mount(h("div", { class: "login" }, h("div", { class: "card stack" },
       h("h1", { text: already ? "Tài khoản đã kích hoạt" : "Không kích hoạt được" }),
       h("p", { class: "muted", text: apiMessage(data) || "Liên kết không hợp lệ." }),
-      already ? h("a", { class: "btn primary block", href: "#/", text: "Đăng nhập" }) : resendBox(""),
+      already ? h("a", { class: "btn primary block", href: "#/", text: "Đăng nhập" })
+        : data && data.code === "deleted" ? h("a", { class: "btn primary block", href: "#/register", text: "Đăng ký lại" }) : resendBox(""),
       already ? null : backToLogin())));
   }
 

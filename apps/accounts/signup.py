@@ -49,6 +49,10 @@ GENERIC_RESEND_MESSAGE = (
     "hoạt. Vui lòng kiểm tra hộp thư (kể cả thư rác)."
 )
 INVALID_VERIFY_MESSAGE = "Liên kết xác minh không hợp lệ hoặc đã hết hạn."
+DELETED_ACCOUNT_MESSAGE = (
+    "Tài khoản này đã bị xóa khỏi hệ thống. Vui lòng đăng ký lại (có thể dùng lại email "
+    "và tên đăng nhập cũ)."
+)
 
 
 def _normalize_email(value) -> str:
@@ -356,7 +360,10 @@ class VerifyEmailView(APIView):
                 max_age=settings.SIGNUP_VERIFY_TIMEOUT,
             )
             user = User.objects.select_related("tenant").get(pk=int(payload["u"]))
-        except (signing.BadSignature, KeyError, TypeError, ValueError, User.DoesNotExist):
+        except User.DoesNotExist:
+            # Genuine signed link, but the operator deleted the account / tenant since.
+            raise ValidationError({"detail": DELETED_ACCOUNT_MESSAGE, "code": "deleted"}) from None
+        except (signing.BadSignature, KeyError, TypeError, ValueError):
             raise ValidationError({"detail": INVALID_VERIFY_MESSAGE}) from None
         if _normalize_email(user.email) != payload.get("e"):
             raise ValidationError({"detail": INVALID_VERIFY_MESSAGE})

@@ -7,6 +7,7 @@ is inactive are rejected here (defence in depth; the API permission classes chec
 
 from django.http import JsonResponse
 from django.utils.functional import SimpleLazyObject
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 
@@ -20,7 +21,9 @@ def _resolve_user(request):
         return None
     try:
         result = JWTAuthentication().authenticate(request)
-    except (InvalidToken, TokenError):
+    except (InvalidToken, TokenError, AuthenticationFailed):
+        # e.g. the user (or their whole tenant) was deleted while a browser still holds a
+        # valid access token: let DRF answer 401 so the app logs out, instead of a 500.
         return None
     return result[0] if result else None
 
