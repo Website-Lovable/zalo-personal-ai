@@ -237,6 +237,14 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 /* Connect a Zalo channel */
 .prewrap { white-space: pre-line; }
 .qr-image { display: block; margin: 0 auto; max-width: 100%; height: auto; background: #fff; padding: 8px; border-radius: var(--radius); }
+.btn[hidden] { display: none; }
+.login-result { text-align: center; padding: 24px 16px; border-radius: var(--radius); background: var(--ok-soft); color: var(--ok); }
+.login-result.error { background: var(--danger-soft); color: var(--danger); }
+.login-result h3 { margin: 12px 0 4px; font-size: 1.25rem; color: inherit; }
+.login-result p { margin: 0; }
+.login-result-icon { width: 72px; height: 72px; margin: 0 auto; border-radius: 50%; background: currentColor; display: flex; align-items: center; justify-content: center; }
+.login-result-icon svg { width: 44px; height: 44px; fill: #fff; }
+.login-result-icon span { color: #fff; font-size: 40px; font-weight: 700; line-height: 1; }
 .choice { align-items: flex-start; cursor: pointer; }
 .choice input { margin-top: 2px; flex: none; }
 .choice-desc { display: block; margin-top: 2px; }

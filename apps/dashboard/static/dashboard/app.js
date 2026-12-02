@@ -804,8 +804,14 @@
     }
     const box = h("div", { class: "stack" });
     const startBtn = h("button", { class: "btn primary block", text: ch.status === "active" ? "Đăng nhập lại bằng mã QR" : "Tạo mã QR để đăng nhập" });
+    // Result panel that replaces the QR code once the phone has scanned it (or it failed).
+    const resultPanel = (kind, title, detail) => h("div", { class: "login-result " + kind, role: "status", "aria-live": "polite" },
+      h("div", { class: "login-result-icon" }, kind === "error" ? h("span", { text: "!" }) : icon("check")),
+      h("h3", { text: title }),
+      detail ? h("p", { class: "small", text: detail }) : null);
     const startLogin = async () => {
       stopLoginPoll();
+      startBtn.hidden = false;
       startBtn.disabled = true;
       try {
         const qr = await api(`/api/personal-channels/${ch.id}/login/start/`, { method: "POST" });
@@ -819,22 +825,38 @@
           h("p", { class: "muted small", text: "Mã hết hạn lúc " + fmtTime(qr.expires_at) + "." }),
           status);
         const hash = location.hash;
+        let scanned = false;
         const poll = async () => {
           if (location.hash !== hash) return stopLoginPoll();
           try {
             const r = await api(`/api/personal-channels/${ch.id}/login/status/`, { method: "POST", body: { login_id: qr.login_id } });
             if (r.state === "confirmed") {
-              toast("Đã kết nối Zalo: " + (r.display_name || r.account_id || ""));
-              location.hash = "#/channels";
+              const name = r.display_name || r.account_id || "";
+              startBtn.hidden = true;
+              const back = h("button", { class: "btn primary block", text: "Về danh sách kênh" });
+              back.addEventListener("click", () => { location.hash = "#/channels"; });
+              box.replaceChildren(
+                resultPanel("ok", "Kết nối thành công!", name ? "Đã kết nối tài khoản Zalo: " + name + "." : "Tài khoản Zalo đã được kết nối."),
+                back);
+              toast("Đã kết nối Zalo" + (name ? ": " + name : ""));
               return;
             }
             if (r.state === "expired" || r.state === "failed") {
-              status.textContent = r.state === "expired" ? "Mã QR đã hết hạn. Bấm tạo mã mới." : "Đăng nhập không thành công. Bấm tạo mã mới.";
+              box.replaceChildren(resultPanel("error",
+                r.state === "expired" ? "Mã QR đã hết hạn" : "Đăng nhập không thành công",
+                "Bấm \"Tạo mã QR để đăng nhập\" để thử lại."));
               startBtn.disabled = false;
               return;
             }
-            if (r.state === "scanned") status.textContent = "Đã quét. Hãy bấm Đăng nhập trên điện thoại…";
-          } catch (e) { status.textContent = e.message; startBtn.disabled = false; return; }
+            if (r.state === "scanned" && !scanned) {
+              scanned = true;
+              box.replaceChildren(resultPanel("ok", "Quét mã thành công!", "Hãy bấm Đăng nhập trên điện thoại để hoàn tất kết nối…"));
+            }
+          } catch (e) {
+            box.replaceChildren(resultPanel("error", "Chưa kết nối được", e.message + " Bấm \"Tạo mã QR để đăng nhập\" để thử lại."));
+            startBtn.disabled = false;
+            return;
+          }
           loginPoll = setTimeout(poll, 3000);
         };
         loginPoll = setTimeout(poll, 3000);
