@@ -733,23 +733,24 @@
   }
 
   // Nhóm Zalo (Trợ lý nhóm học viên): bật/tắt nhóm, duyệt/gửi bản nháp trả lời.
+  let groupQuery = "";
   async function viewGroups() {
     current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created") viewGroups(); } };
     await page("Nhóm Zalo", async () => {
-      const [groups, drafts] = await Promise.all([
-        api("/api/groups/"),
-        api("/api/group-drafts/?status=pending"),
-      ]);
+      const drafts = await api("/api/group-drafts/?status=pending");
       const draftSection = h("div", { class: "stack" },
         h("h2", { text: "Bản nháp chờ duyệt" }),
         !drafts.results.length ? empty("Không có bản nháp nào đang chờ.")
           : h("div", { class: "list" }, drafts.results.map(groupDraftCard)));
       const syncBtn = can("admin") ? h("button", { class: "btn small", onclick: syncGroups, text: "Đồng bộ nhóm" }) : null;
+      const groupList = await searchableList({
+        placeholder: "Tìm nhóm theo tên…", query: () => groupQuery, setQuery: (q) => { groupQuery = q; },
+        url: (q) => "/api/groups/" + (q ? "?search=" + encodeURIComponent(q) : ""),
+        row: groupCard, emptyText: (q) => (q ? "Không tìm thấy nhóm nào." : "Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới."),
+      });
       const groupSection = h("div", { class: "stack" },
         h("div", { class: "row" }, h("h2", { class: "grow", text: "Danh sách nhóm" }), syncBtn),
-        !groups.results.length
-          ? empty("Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới.")
-          : h("div", { class: "list" }, groups.results.map(groupCard)));
+        groupList);
       return h("div", { class: "stack" }, draftSection, groupSection);
     });
   }

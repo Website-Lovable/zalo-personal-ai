@@ -43,6 +43,7 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     permission_classes = [IsTenantMember, RolePermission]
     queryset = ZaloGroup.objects.select_related("channel")
     filterset_fields = ["status", "channel", "data_origin"]
+    search_fields = ["name", "zalo_group_id"]
     action_roles = {"enable": "owner", "disable": "owner", "sync": "admin"}
 
     def get_queryset(self):
