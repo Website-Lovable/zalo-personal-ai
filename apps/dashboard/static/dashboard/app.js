@@ -1293,6 +1293,31 @@
         return h("td", {}, sel, t.requested_tier ? h("div", {}, chip("Yêu cầu: " + ({ pro: "Pro", enterprise: "Enterprise" }[t.requested_tier] || t.requested_tier), "warn")) : null,
           t.self_signup ? h("div", { class: "muted small", text: "Tự đăng ký" }) : null);
       };
+      // Disable = soft: users cannot log in and the AI stops replying, data and Zalo sessions are kept.
+      const setActive = async (t, active) => {
+        const msg = active
+          ? `Kích hoạt lại “${t.name}”?\n\nNgười dùng đăng nhập lại được và AI tiếp tục tự trả lời.`
+          : `Vô hiệu hóa “${t.name}”?\n\nNgười dùng của tenant này không đăng nhập được và AI ngừng tự trả lời ngay. Dữ liệu và kết nối Zalo được giữ nguyên, có thể kích hoạt lại bất cứ lúc nào.`;
+        if (!confirm(msg)) return;
+        try { await api(`/api/operator/tenants/${t.id}/`, { method: "PATCH", body: { is_active: active } }); toast(active ? "Đã kích hoạt lại " + t.name + "." : "Đã vô hiệu hóa " + t.name + "."); viewOperator(); }
+        catch (e) { toast(e.message, "error"); }
+      };
+      // Delete = permanent: the tenant with all users, channels, contacts and conversations.
+      const deleteTenant = async (t) => {
+        if (!confirm(`XÓA HẲN tenant “${t.name}”?\n\nToàn bộ dữ liệu sẽ bị xóa vĩnh viễn và KHÔNG khôi phục được: ${t.users} người dùng, ${t.channels} kênh Zalo (phiên Zalo sẽ bị dừng), liên hệ, hội thoại, tin nhắn.\n\nNếu chỉ muốn tạm dừng, hãy bấm "Vô hiệu hóa".`)) return;
+        const typed = prompt(`Để xác nhận, gõ lại đúng tên tenant: ${t.name}`, "");
+        if (typed === null) return;
+        if (typed.trim() !== t.name.trim()) { toast("Tên tenant không khớp, chưa xóa.", "error"); return; }
+        try { await api(`/api/operator/tenants/${t.id}/`, { method: "DELETE", body: { confirm_name: typed.trim() } }); toast("Đã xóa tenant " + t.name + "."); viewOperator(); }
+        catch (e) { toast(e.message, "error"); }
+      };
+      const actionsCell = (t) => t.protected
+        ? h("td", { class: "muted small", text: "Tài khoản quản trị" })
+        : h("td", {}, h("div", { class: "row" },
+            t.is_active
+              ? h("button", { class: "btn small ghost", text: "Vô hiệu hóa", "aria-label": "Vô hiệu hóa " + t.name, onclick: () => setActive(t, false) })
+              : h("button", { class: "btn small", text: "Kích hoạt lại", "aria-label": "Kích hoạt lại " + t.name, onclick: () => setActive(t, true) }),
+            h("button", { class: "btn small ghost danger-text", text: "Xóa", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) })));
       const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
       const createForm = h("form", { class: "stack" },
         field("Tên tổ chức / doanh nghiệp", inTenant),
@@ -1329,13 +1354,14 @@
           h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
           h("div", { class: "table-wrap" },
             h("table", { class: "data-table" },
-              h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }))),
+              h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }), h("th", { text: "Thao tác" }))),
               h("tbody", {}, ...rows.map((t) => h("tr", {},
                 h("td", {}, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
                 tierCell(t),
                 h("td", { text: t.channels }), h("td", { text: t.users }),
                 h("td", { class: "muted small", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
-                h("td", {}, t.is_active ? chip("Active", "ok") : chip("Tắt", "danger"))))))),
+                h("td", {}, t.is_active ? chip("Active", "ok") : chip("Đã vô hiệu hóa", "danger")),
+                actionsCell(t)))))),
         payments));
     });
   }

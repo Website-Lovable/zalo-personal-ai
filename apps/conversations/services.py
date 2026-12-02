@@ -48,6 +48,9 @@ def dispatch_reply(
 ) -> DispatchResult:
     contact = conversation.contact
     channel = conversation.channel
+    if not conversation.tenant.is_active:
+        # Operator disabled this tenant: nothing may go out on its behalf.
+        raise ReplyNotAllowed(f"Tenant {conversation.tenant_id} is disabled")
     if not contact.can_receive_reply():
         raise ReplyNotAllowed(f"Contact {contact.pk} may not receive a reply")
 
