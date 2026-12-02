@@ -27,6 +27,10 @@ class SendNotAllowed(Exception):
     """Human-readable (Vietnamese) reason a draft could not go out just now."""
 
 
+class SyncFailed(Exception):
+    """Human-readable (Vietnamese) reason the owner's group list could not be synced."""
+
+
 def get_or_create_group(channel, zalo_group_id: str, name: str = "") -> ZaloGroup:
     group, created = ZaloGroup.objects.get_or_create(
         tenant=channel.tenant,
@@ -86,6 +90,37 @@ def decide(group: ZaloGroup, message: GroupMessage, now=None) -> SpeakDecision:
     if sent_day >= group.max_replies_per_day:
         return SpeakDecision(False, "rate_day")
     return SpeakDecision(True, "mentioned" if message.mentions_me else "quoted")
+
+
+def sync_groups(channel) -> list[ZaloGroup]:
+    """Pull the owner's current group list from Zalo itself and create/update rows for it.
+
+    Unlike ``get_or_create_group`` (called from the inbound webhook), this surfaces groups the
+    account is already in even before any message has arrived from them, so a newly-connected
+    account's groups show up on the "Nhóm Zalo" page right away.
+    """
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import SidecarError, get_adapter
+    except ImportError:  # Phase 2b not installed
+        raise SyncFailed("Kênh Zalo cá nhân chưa được cài đặt.") from None
+
+    try:
+        remote_groups = get_adapter().list_groups(channel)
+    except SidecarError as exc:
+        raise SyncFailed(f"Không đồng bộ được danh sách nhóm: {exc}") from exc
+
+    groups = []
+    for remote in remote_groups:
+        group_id = str(remote.get("group_id") or "")
+        if not group_id:
+            continue
+        group = get_or_create_group(channel, group_id, str(remote.get("name") or ""))
+        member_count = remote.get("member_count")
+        if isinstance(member_count, int) and group.member_count != member_count:
+            group.member_count = member_count
+            group.save(update_fields=["member_count", "updated_at"])
+        groups.append(group)
+    return groups
 
 
 def sync_allowlist(channel) -> None:

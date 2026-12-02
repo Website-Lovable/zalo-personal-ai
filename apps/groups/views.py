@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.channels.models import Channel, ChannelType
 from common.audit import log_action
 from common.tenancy import get_request_tenant
 
@@ -25,6 +26,10 @@ from .serializers import GroupMessageSerializer, GroupReplyDraftSerializer, Zalo
 
 class SendDraftRequestSerializer(serializers.Serializer):
     text = serializers.CharField(allow_blank=False)
+
+
+class SyncGroupsRequestSerializer(serializers.Serializer):
+    channel = serializers.IntegerField(required=False)
 
 
 class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -38,13 +43,45 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     permission_classes = [IsTenantMember, RolePermission]
     queryset = ZaloGroup.objects.select_related("channel")
     filterset_fields = ["status", "channel", "data_origin"]
-    action_roles = {"enable": "owner", "disable": "owner"}
+    action_roles = {"enable": "owner", "disable": "owner", "sync": "admin"}
 
     def get_queryset(self):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
 
-    def _audit(self, verb: str, group: ZaloGroup) -> None:
-        log_action(f"zalo_group.{verb}", tenant=group.tenant, obj=group, request=self.request)
+    def _audit(self, verb: str, obj, *, tenant=None) -> None:
+        log_action(f"zalo_group.{verb}", tenant=tenant or obj.tenant, obj=obj, request=self.request)
+
+    @extend_schema(request=SyncGroupsRequestSerializer, responses=ZaloGroupSerializer(many=True))
+    @action(detail=False, methods=["post"])
+    def sync(self, request):
+        """Lấy lại danh sách nhóm hiện có từ tài khoản Zalo, không cần chờ có tin nhắn mới."""
+        tenant = get_request_tenant(self.request)
+        serializer = SyncGroupsRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        channels = Channel.objects.alive().filter(
+            tenant=tenant, channel_type=ChannelType.ZALO_PERSONAL
+        )
+        channel_id = serializer.validated_data.get("channel")
+        if channel_id:
+            channel = channels.filter(pk=channel_id).first()
+            if channel is None:
+                raise ValidationError({"detail": "Không tìm thấy kênh Zalo cá nhân."})
+        else:
+            matches = list(channels[:2])
+            if not matches:
+                raise ValidationError({"detail": "Chưa kết nối kênh Zalo cá nhân."})
+            if len(matches) > 1:
+                raise ValidationError(
+                    {"detail": "Có nhiều kênh Zalo cá nhân, hãy chọn kênh cụ thể."}
+                )
+            channel = matches[0]
+        try:
+            services.sync_groups(channel)
+        except services.SyncFailed as exc:
+            raise ValidationError({"detail": str(exc)}) from exc
+        self._audit("synced", channel, tenant=tenant)
+        groups = self.get_queryset().filter(channel=channel)
+        return Response(self.get_serializer(groups, many=True).data)
 
     @extend_schema(request=None, responses=ZaloGroupSerializer)
     @action(detail=True, methods=["post"])

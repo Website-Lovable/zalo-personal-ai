@@ -19,6 +19,7 @@ from .adapter import (
     LoginStatus,
     PersonalSessionAdapter,
     RestrictionDetected,
+    SidecarError,
 )
 
 _PIXEL = (
@@ -46,6 +47,11 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     group_sent: list[tuple] = []
     #: scripted outcomes for the next group sends: "error" or a RestrictionDetected kind
     _group_script: list[str] = []
+    #: channel_id -> groups ``list_groups`` returns next, e.g. [{"group_id":.., "name":..,
+    #: "member_count":..}]
+    group_sync_results: dict[int, list[dict]] = {}
+    #: scripted error messages for the next ``list_groups`` calls
+    _sync_script: list[str] = []
     #: channel ids with a live session; ``drop_sessions`` simulates a sidecar restart
     live: set[int] = set()
     #: scripted outcomes for the next restores: a RestrictionDetected kind
@@ -113,6 +119,11 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         FakePersonalAdapter.group_sent.append((channel.pk, group_id, sent_text))
         return AdapterSendResult(ok=True, message_id=f"fake-group-{uuid.uuid4().hex[:12]}")
 
+    def list_groups(self, channel) -> list[dict]:
+        if FakePersonalAdapter._sync_script:
+            raise SidecarError(FakePersonalAdapter._sync_script.pop(0))
+        return list(FakePersonalAdapter.group_sync_results.get(channel.pk, []))
+
     def logout(self, channel) -> None:
         FakePersonalAdapter.live.discard(channel.pk)
 
@@ -144,6 +155,10 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._group_script.extend(outcomes)
 
     @classmethod
+    def fail_next_sync(cls, *messages: str):
+        cls._sync_script.extend(messages)
+
+    @classmethod
     def reset(cls):
         cls.live.clear()
         cls._restore_script.clear()
@@ -156,4 +171,6 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls.group_allowlists.clear()
         cls.group_sent.clear()
         cls._group_script.clear()
+        cls.group_sync_results.clear()
+        cls._sync_script.clear()
         cls.account_id = "fake-zalo-account-1"

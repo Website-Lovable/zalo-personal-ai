@@ -1,8 +1,9 @@
 import pytest
 from django.utils import timezone
 
+from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
 from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
-from apps.groups.services import decide, get_or_create_group, mark_removed
+from apps.groups.services import SyncFailed, decide, get_or_create_group, mark_removed, sync_groups
 from tests.factories import ChannelFactory
 
 pytestmark = pytest.mark.django_db
@@ -107,3 +108,27 @@ def test_mark_removed_stops_the_group():
 def test_mark_removed_unknown_group_is_a_no_op():
     channel = ChannelFactory(channel_type="zalo_personal")
     assert mark_removed(channel, "nonexistent") is None
+
+
+def test_sync_groups_creates_and_updates_from_the_zalo_account():
+    FakePersonalAdapter.reset()
+    channel = ChannelFactory(channel_type="zalo_personal")
+    existing = get_or_create_group(channel, "g1", "Tên cũ")
+    FakePersonalAdapter.group_sync_results[channel.pk] = [
+        {"group_id": "g1", "name": "Tên mới", "member_count": 20},
+        {"group_id": "g2", "name": "Lớp mới", "member_count": 5},
+    ]
+    groups = sync_groups(channel)
+    assert {g.zalo_group_id for g in groups} == {"g1", "g2"}
+    existing.refresh_from_db()
+    assert existing.name == "Tên mới"
+    assert existing.member_count == 20
+    assert ZaloGroup.objects.filter(channel=channel, zalo_group_id="g2").exists()
+
+
+def test_sync_groups_raises_when_the_sidecar_fails():
+    FakePersonalAdapter.reset()
+    FakePersonalAdapter.fail_next_sync("sidecar unreachable")
+    channel = ChannelFactory(channel_type="zalo_personal")
+    with pytest.raises(SyncFailed):
+        sync_groups(channel)

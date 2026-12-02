@@ -14,6 +14,7 @@ const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/send$`), "send"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/groups/send$`), "groupSend"],
   ["PUT", new RegExp(`^/v1/sessions/(${KEY})/groups/allowlist$`), "groupAllowlist"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/groups/sync$`), "groupSync"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/typing$`), "typing"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/react$`), "react"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/sticker$`), "sticker"],
@@ -139,6 +140,10 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
         case "groupAllowlist": {
           const groupIds = Array.isArray(payload.group_ids) ? payload.group_ids : [];
           return reply(res, 200, manager.setGroupAllowlist(key, groupIds));
+        }
+        case "groupSync": {
+          const result = await manager.listGroups(key);
+          return reply(res, result.status, result.body);
         }
         case "typing": {
           const threadId = String(payload.thread_id ?? "");

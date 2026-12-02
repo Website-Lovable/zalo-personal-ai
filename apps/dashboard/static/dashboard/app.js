@@ -744,13 +744,22 @@
         h("h2", { text: "Bản nháp chờ duyệt" }),
         !drafts.results.length ? empty("Không có bản nháp nào đang chờ.")
           : h("div", { class: "list" }, drafts.results.map(groupDraftCard)));
+      const syncBtn = can("admin") ? h("button", { class: "btn small", onclick: syncGroups, text: "Đồng bộ nhóm" }) : null;
       const groupSection = h("div", { class: "stack" },
-        h("h2", { text: "Danh sách nhóm" }),
+        h("div", { class: "row" }, h("h2", { class: "grow", text: "Danh sách nhóm" }), syncBtn),
         !groups.results.length
-          ? empty("Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ) để nhóm xuất hiện ở đây.")
+          ? empty("Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới.")
           : h("div", { class: "list" }, groups.results.map(groupCard)));
       return h("div", { class: "stack" }, draftSection, groupSection);
     });
+  }
+
+  async function syncGroups() {
+    try {
+      const groups = await api("/api/groups/sync/", { method: "POST" });
+      toast(`Đã đồng bộ, tìm thấy ${groups.length} nhóm.`);
+      viewGroups();
+    } catch (e) { toast(e.message, "error"); }
   }
 
   function groupCard(g) {

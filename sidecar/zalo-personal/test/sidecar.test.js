@@ -232,6 +232,44 @@ test("photos and videos carry their type and links, never other fields", async (
   assert.equal(attachmentOf({ params: "{}" }), null);
 });
 
+test("listGroups fetches ids then info, and shapes the result", async () => {
+  const api = fakeApi();
+  api.getAllGroups = async () => ({ gridVerMap: { g1: "1", g2: "1" } });
+  api.getGroupInfo = async (ids) => {
+    assert.deepEqual(ids, ["g1", "g2"]);
+    return {
+      gridInfoMap: {
+        g1: { groupId: "g1", name: "Lớp AI K1", totalMember: 12 },
+        g2: { groupId: "g2", name: "Lớp AI K2", totalMember: 8 },
+      },
+    };
+  };
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.listGroups(KEY);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.groups, [
+    { group_id: "g1", name: "Lớp AI K1", member_count: 12 },
+    { group_id: "g2", name: "Lớp AI K2", member_count: 8 },
+  ]);
+});
+
+test("listGroups with no groups, no session, and a failing call", async () => {
+  const api = fakeApi();
+  api.getAllGroups = async () => ({ gridVerMap: {} });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  assert.deepEqual((await manager.listGroups(KEY)).body, { ok: true, groups: [] });
+  assert.equal((await manager.listGroups("other-key")).status, 409);
+
+  api.getAllGroups = async () => {
+    throw new Error("boom");
+  };
+  const result = await manager.listGroups(KEY);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, false);
+});
+
 test("listener kicked -> restriction event and session dropped", async () => {
   const api = fakeApi();
   const events = [];
