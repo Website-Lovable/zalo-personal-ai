@@ -222,7 +222,9 @@ def _complete_login(channel, user, status):
 
 def logout(channel, user):
     _require_personal(channel)
-    if settings.ZALO_PERSONAL_UNOFFICIAL_ENABLED and channel.session_data:
+    # Always ask the sidecar: a channel deleted mid-QR-login has no session_data yet but a
+    # live sidecar session that would otherwise keep running (02/12 orphan after tenant delete).
+    if settings.ZALO_PERSONAL_UNOFFICIAL_ENABLED:
         try:
             get_adapter().logout(channel)
         except Exception:  # noqa: BLE001 - best effort, the local session is wiped anyway

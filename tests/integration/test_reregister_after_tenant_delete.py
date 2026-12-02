@@ -75,3 +75,24 @@ def test_open_browser_of_deleted_user_gets_401_not_500(operator):
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
     for path in ("/api/dashboard/stats/", "/api/contacts/", "/api/auth/me/"):
         assert client.get(path).status_code == 401, path
+
+
+@override_settings(ZALO_PERSONAL_UNOFFICIAL_ENABLED=True)
+def test_delete_stops_sidecar_session_of_channel_mid_qr_login(operator, tenant_b):
+    from apps.channels.models import Channel
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+    from tests.factories import ChannelFactory
+
+    FakePersonalAdapter.reset()
+    tenant_b.name = "Học Viện Ai"
+    tenant_b.save()
+    channel = ChannelFactory(
+        tenant=tenant_b,
+        channel_type="zalo_personal",
+        status=Channel.Status.DISCONNECTED,
+        session_data="",  # QR shown, login not finished
+    )
+    FakePersonalAdapter.live.add(channel.pk)
+    _delete(operator, tenant_b)
+    assert channel.pk not in FakePersonalAdapter.live
+    FakePersonalAdapter.reset()
