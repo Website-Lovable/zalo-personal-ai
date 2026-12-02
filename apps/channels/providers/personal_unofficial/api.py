@@ -7,11 +7,13 @@ the caller's tenant are visible. The risk statement and acknowledgement endpoint
 
 from __future__ import annotations
 
+import logging
+
 from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
@@ -22,6 +24,19 @@ from common.tenancy import get_request_tenant
 from . import control
 from .adapter import SidecarError
 from .limits import Limits, stop_state, usage_counts
+
+logger = logging.getLogger(__name__)
+
+
+class SidecarUnavailable(APIException):
+    """The login service (Node sidecar) is down: an operator problem, not the user's."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = (
+        "Dịch vụ đăng nhập Zalo cá nhân đang tạm ngừng. Vui lòng thử lại sau ít phút; "
+        "nếu vẫn lỗi, hãy báo quản trị viên hệ thống."
+    )
+    default_code = "sidecar_unavailable"
 
 
 class LoginStartSerializer(serializers.Serializer):
@@ -133,9 +148,14 @@ class PersonalChannelViewSet(
         except FeatureDisabledError as exc:
             raise NotFound("Tính năng Zalo cá nhân đang tắt.") from exc
         except SidecarError as exc:
-            raise ValidationError(
-                {"detail": "Không kết nối được dịch vụ đăng nhập Zalo cá nhân (sidecar)."}
-            ) from exc
+            # Logged so the operator sees *why* (the user only gets a friendly message).
+            logger.error(
+                "Personal Zalo sidecar call failed (%s, tenant %s): %s",
+                getattr(fn, "__name__", "call"),
+                getattr(get_request_tenant(self.request), "pk", None),
+                exc,
+            )
+            raise SidecarUnavailable() from exc
 
     @extend_schema(request=None, responses=LoginStartSerializer)
     @action(detail=True, methods=["post"], url_path="login/start")
