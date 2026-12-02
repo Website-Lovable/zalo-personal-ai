@@ -49,6 +49,15 @@ def test_groups_are_tenant_scoped(client_a, client_b, tenant_a, tenant_b):
     assert client_b.get("/api/groups/").json()["count"] == 1
 
 
+def test_groups_can_be_searched_by_name_or_zalo_id(client_a, tenant_a):
+    _group(tenant_a, zalo_group_id="g1", name="Lớp AI K1")
+    _group(tenant_a, zalo_group_id="g2", name="Lớp Marketing K2")
+    by_name = client_a.get("/api/groups/?search=Marketing").json()
+    assert [g["zalo_group_id"] for g in by_name["results"]] == ["g2"]
+    by_id = client_a.get("/api/groups/?search=g1").json()
+    assert [g["zalo_group_id"] for g in by_id["results"]] == ["g1"]
+
+
 def test_enable_turns_a_group_active_and_stamps_who(client_a, tenant_a, owner_a):
     group = _group(tenant_a)
     response = client_a.post(f"/api/groups/{group.pk}/enable/")
