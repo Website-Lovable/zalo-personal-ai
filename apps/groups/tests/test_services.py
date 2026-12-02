@@ -1,0 +1,109 @@
+import pytest
+from django.utils import timezone
+
+from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
+from apps.groups.services import decide, get_or_create_group, mark_removed
+from tests.factories import ChannelFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _group(**kwargs):
+    channel = kwargs.pop("channel", None) or ChannelFactory(channel_type="zalo_personal")
+    defaults = {
+        "tenant": channel.tenant,
+        "channel": channel,
+        "zalo_group_id": "g1",
+        "status": GroupStatus.ACTIVE,
+    }
+    defaults.update(kwargs)
+    return ZaloGroup.objects.create(**defaults)
+
+
+def _inbound(group, **kwargs):
+    defaults = {
+        "tenant": group.tenant,
+        "group": group,
+        "direction": GroupMessage.Direction.INBOUND,
+        "zalo_msg_id": "m1",
+        "idempotency_key": f"test:{group.pk}:{kwargs.get('zalo_msg_id', 'm1')}",
+        "zalo_timestamp": timezone.now(),
+    }
+    defaults.update(kwargs)
+    return GroupMessage.objects.create(**defaults)
+
+
+def test_get_or_create_group_is_idempotent_and_updates_name():
+    channel = ChannelFactory(channel_type="zalo_personal")
+    g1 = get_or_create_group(channel, "g1", "Lớp cũ")
+    assert g1.status == GroupStatus.OFF  # off until an owner enables it
+    g2 = get_or_create_group(channel, "g1", "Lớp mới")
+    assert g1.pk == g2.pk
+    g2.refresh_from_db()
+    assert g2.name == "Lớp mới"
+
+
+def test_silent_unless_group_is_active():
+    group = _group(status=GroupStatus.OFF)
+    message = _inbound(group, mentions_me=True)
+    decision = decide(group, message)
+    assert decision.should_reply is False
+    assert decision.reason == "group_not_active"
+
+
+def test_silent_on_plain_chatter_between_members():
+    group = _group()
+    message = _inbound(group, mentions_me=False, replies_to_me=False)
+    decision = decide(group, message)
+    assert decision.should_reply is False
+    assert decision.reason == "no_direct_signal"
+
+
+def test_replies_when_mentioned_or_quoted():
+    group = _group()
+    mentioned = _inbound(group, mentions_me=True, zalo_msg_id="m2")
+    assert decide(group, mentioned).should_reply is True
+    quoted = _inbound(group, replies_to_me=True, zalo_msg_id="m3")
+    decision = decide(group, quoted)
+    assert decision.should_reply is True
+    assert decision.reason == "quoted"
+
+
+def test_never_more_than_the_hourly_speech_budget():
+    group = _group(max_replies_per_hour=2)
+    message = _inbound(group, mentions_me=True, zalo_msg_id="trigger")
+    for i in range(2):
+        GroupMessage.objects.create(
+            tenant=group.tenant,
+            group=group,
+            direction=GroupMessage.Direction.OUTBOUND,
+            idempotency_key=f"out:{i}",
+            zalo_timestamp=timezone.now(),
+        )
+    decision = decide(group, message)
+    assert decision.should_reply is False
+    assert decision.reason == "rate_hour"
+
+
+def test_own_message_in_the_group_never_triggers_a_reply():
+    group = _group()
+    message = _inbound(
+        group, direction=GroupMessage.Direction.OUTBOUND, mentions_me=True, zalo_msg_id="own"
+    )
+    decision = decide(group, message)
+    assert decision.should_reply is False
+    assert decision.reason == "own_message"
+
+
+def test_mark_removed_stops_the_group():
+    group = _group()
+    result = mark_removed(group.channel, group.zalo_group_id)
+    group.refresh_from_db()
+    assert group.status == GroupStatus.REMOVED
+    assert group.removed_at is not None
+    assert result.pk == group.pk
+
+
+def test_mark_removed_unknown_group_is_a_no_op():
+    channel = ChannelFactory(channel_type="zalo_personal")
+    assert mark_removed(channel, "nonexistent") is None

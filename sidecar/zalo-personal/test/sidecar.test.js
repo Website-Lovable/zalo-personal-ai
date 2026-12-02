@@ -96,7 +96,7 @@ test("QR login: pending -> scanned -> confirmed hands the session over once", as
   assert.equal(manager.loginStatus("other-key", started.login_id), null);
 });
 
-test("only 1-1 messages are forwarded; groups are dropped", async () => {
+test("only 1-1 messages are forwarded; groups not on the allowlist are dropped", async () => {
   const api = fakeApi();
   const events = [];
   const manager = new SessionManager({
@@ -123,6 +123,82 @@ test("only 1-1 messages are forwarded; groups are dropped", async () => {
   assert.equal(event.event_id, `${KEY}:2`);
   assert.equal(event.message.attachment, null);
   assert.equal(event.message.cli_msg_id, "");
+});
+
+test("a group on the allowlist is forwarded with mentions, quote and mentions_me", async () => {
+  const api = fakeApi({ ownId: "me-1" });
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push(event),
+  });
+  manager.attach(KEY, api, "me-1");
+  manager.setGroupAllowlist(KEY, ["g1"]);
+  api.listener.emit("message", {
+    type: 1,
+    threadId: "g1",
+    isSelf: false,
+    data: {
+      msgId: "10",
+      uidFrom: "u1",
+      dName: "Lan",
+      content: "@Trợ lý ơi giúp em với",
+      ts: "1700000000000",
+      mentions: [{ uid: "me-1", pos: 0, len: 8 }],
+      quote: { ownerId: "me-1", cliMsgId: 5, globalMsgId: 5, msg: "Mẹo tuần này" },
+    },
+  });
+  assert.equal(events.length, 1);
+  const [event] = events;
+  assert.equal(event.message.thread_type, "group");
+  assert.equal(event.message.mentions_me, true);
+  assert.equal(event.message.replies_to_me, true);
+  assert.equal(event.message.quote.text, "Mẹo tuần này");
+
+  // A group not on the list stays silent, even after a different one was allowed.
+  api.listener.emit("message", { type: 1, threadId: "g2", data: { msgId: "11", content: "x" } });
+  assert.equal(events.length, 1);
+});
+
+test("the assistant being removed from a group becomes a group_event; another member leaving does not", async () => {
+  const api = fakeApi({ ownId: "me-1" });
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push(event),
+  });
+  manager.attach(KEY, api, "me-1");
+  manager.setGroupAllowlist(KEY, ["g1"]);
+  api.listener.emit("group_event", {
+    type: "remove_member",
+    threadId: "g1",
+    data: { updateMembers: [{ id: "u2" }] },
+  });
+  assert.equal(events.length, 0); // someone else was removed
+  api.listener.emit("group_event", {
+    type: "remove_member",
+    threadId: "g1",
+    data: { updateMembers: [{ id: "me-1" }] },
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "group_event");
+  assert.equal(events[0].event, "removed_from_group");
+});
+
+test("groupSend puts the mention at the start and targets ThreadType.Group", async () => {
+  const api = fakeApi();
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.sendGroup(KEY, "g1", "chị xem lại ngân sách nhé", {
+    mentionUid: "u1",
+    mentionName: "Lan",
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  const [text, threadId, type] = api.sent[0];
+  assert.equal(threadId, "g1");
+  assert.equal(type, 1);
+  assert.equal(text.startsWith("@Lan "), true);
 });
 
 test("photos and videos carry their type and links, never other fields", async () => {

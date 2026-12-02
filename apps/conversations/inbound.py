@@ -35,6 +35,14 @@ def handle_channel_event(channel, event: ChannelEvent) -> bool:
         return True
     if event.kind == "message" and event.message is not None:
         return _store_message(channel, event)
+    if event.kind == "group_message":
+        from apps.groups.inbound import handle_group_message
+
+        return handle_group_message(channel, event)
+    if event.kind == "group_removed":
+        from apps.groups.inbound import handle_group_removed
+
+        return handle_group_removed(channel, event)
     return False
 
 

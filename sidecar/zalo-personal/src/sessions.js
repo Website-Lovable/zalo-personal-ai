@@ -20,8 +20,25 @@ const QR_DECLINED = 3;
 const GOT_LOGIN_INFO = 4;
 
 const THREAD_USER = 0; // zca-js ThreadType.User
+const THREAD_GROUP = 1; // zca-js ThreadType.Group
 const QR_TTL_MS = 100_000;
 const LOGIN_KEEP_MS = 10 * 60_000;
+
+// zca-js GroupEventType values we react to (see node_modules/zca-js/dist/models/GroupEvent.js).
+const GROUP_EVENT_REMOVE_MEMBER = "remove_member";
+const GROUP_EVENT_BLOCK_MEMBER = "block_member";
+
+function threadTypeFor(type) {
+  return type === THREAD_GROUP ? "group" : "user";
+}
+
+// Only groups the owner has turned on in Django ever leave this process (Phase: Nhóm Zalo,
+// decision 02/12/2026 "chỉ nhóm đã bật"). ``allowedGroupIds`` is pushed down by Django
+// through PUT /v1/sessions/:key/groups/allowlist; content of a group not on the list never
+// reaches ``emit``, matching the existing 1-1 privacy boundary ("group content never leaves").
+export function isGroupAllowed(allowedGroupIds, groupId) {
+  return allowedGroupIds instanceof Set && allowedGroupIds.has(String(groupId));
+}
 
 // Photo, video, file, link...: zca-js gives an object with href/thumb/title/description.
 // Only plain strings and http(s) links are passed on; Django decides what to do with them.
@@ -51,6 +68,14 @@ export class SessionManager {
     this.log = log;
     this.logins = new Map();
     this.sessions = new Map();
+    this.groupAllowlists = new Map(); // key -> Set(groupId)
+  }
+
+  // Django pushes this down whenever the owner turns a group on or off. Replaces the whole
+  // list (not a diff), so a group dropped from it stops being forwarded immediately.
+  setGroupAllowlist(key, groupIds) {
+    this.groupAllowlists.set(key, new Set((groupIds || []).map(String)));
+    return { ok: true };
   }
 
   startLogin(key) {
@@ -181,15 +206,31 @@ export class SessionManager {
     this.sessions.set(key, entry);
     const { listener } = api;
     listener.on("message", (message) => {
-      if (message.type !== THREAD_USER) return; // 1-1 chats only; group content never leaves
       const data = message.data ?? {};
+      if (message.type === THREAD_GROUP) {
+        const allowed = this.groupAllowlists.get(key);
+        // Not bật trong Django: content never leaves this process, same boundary as before.
+        if (!isGroupAllowed(allowed, message.threadId)) return;
+      } else if (message.type !== THREAD_USER) {
+        return;
+      }
+      const mentionsMe = Array.isArray(data.mentions)
+        ? data.mentions.some((m) => String(m?.uid) === String(accountId))
+        : false;
+      const quote = data.quote
+        ? {
+            msg_id: String(data.quote.cliMsgId ?? data.quote.globalMsgId ?? ""),
+            from_id: String(data.quote.ownerId ?? ""),
+            text: typeof data.quote.msg === "string" ? data.quote.msg.slice(0, 2000) : "",
+          }
+        : null;
       this.emit(key, {
         type: "message",
         event_id: `${key}:${data.msgId}`,
         account_id: accountId,
         message: {
           thread_id: String(message.threadId),
-          thread_type: "user",
+          thread_type: threadTypeFor(message.type),
           from_id: String(data.uidFrom ?? ""),
           from_name: String(data.dName ?? ""),
           msg_id: String(data.msgId ?? ""),
@@ -199,7 +240,26 @@ export class SessionManager {
           attachment: attachmentOf(data.content),
           ts: Number(data.ts) || null,
           is_self: Boolean(message.isSelf),
+          ...(message.type === THREAD_GROUP
+            ? { mentions_me: mentionsMe, quote, replies_to_me: Boolean(quote?.from_id === accountId) }
+            : {}),
         },
+      }).catch(() => {});
+    });
+    listener.on("group_event", (groupEvent) => {
+      const allowed = this.groupAllowlists.get(key);
+      if (!isGroupAllowed(allowed, groupEvent.threadId)) return;
+      const kind = String(groupEvent.type ?? "");
+      if (kind !== GROUP_EVENT_REMOVE_MEMBER && kind !== GROUP_EVENT_BLOCK_MEMBER) return;
+      const removed = Array.isArray(groupEvent.data?.updateMembers)
+        ? groupEvent.data.updateMembers.map((m) => String(m?.id ?? m))
+        : [];
+      if (!removed.includes(String(accountId))) return; // someone else left/was removed
+      this.emit(key, {
+        type: "group_event",
+        account_id: accountId,
+        thread_id: String(groupEvent.threadId),
+        event: "removed_from_group",
       }).catch(() => {});
     });
     listener.on("closed", (code) => {
@@ -223,6 +283,46 @@ export class SessionManager {
     if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
     try {
       const response = await entry.api.sendMessage({ msg: text }, threadId, THREAD_USER);
+      const messageId = response?.message?.msgId;
+      return { status: 200, body: { ok: true, message_id: String(messageId ?? "") } };
+    } catch (error) {
+      const restriction = classifyError(error);
+      if (restriction) this.stop(key);
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          error: String(error?.message ?? "send failed").slice(0, 200),
+          ...(restriction ? { restriction } : {}),
+        },
+      };
+    }
+  }
+
+  // Group reply with an optional @mention and an optional quoted message (Phase: Nhóm Zalo).
+  // ``mentionUid``/``mentionName`` put one @name at the very start of ``text``, which is how
+  // every reply in a group is meant to read (always addressed to the person who asked).
+  async sendGroup(key, threadId, text, { mentionUid, mentionName, quote } = {}) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    const content = { msg: text };
+    if (mentionUid && mentionName) {
+      const label = `@${mentionName}`;
+      content.msg = `${label} ${text}`;
+      content.mentions = [{ uid: String(mentionUid), pos: 0, len: label.length }];
+    }
+    if (quote && quote.msg_id) {
+      content.quote = {
+        msgId: quote.msg_id,
+        cliMsgId: Number(quote.msg_id) || 0,
+        globalMsgId: Number(quote.msg_id) || 0,
+        uidFrom: String(quote.from_id ?? ""),
+        ts: Date.now(),
+        ttl: 0,
+      };
+    }
+    try {
+      const response = await entry.api.sendMessage(content, threadId, THREAD_GROUP);
       const messageId = response?.message?.msgId;
       return { status: 200, body: { ok: true, message_id: String(messageId ?? "") } };
     } catch (error) {

@@ -12,6 +12,8 @@ const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/restore$`), "restore"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/state$`), "state"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/send$`), "send"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/groups/send$`), "groupSend"],
+  ["PUT", new RegExp(`^/v1/sessions/(${KEY})/groups/allowlist$`), "groupAllowlist"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/typing$`), "typing"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/react$`), "react"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/sticker$`), "sticker"],
@@ -117,6 +119,26 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
           if (!text || !threadId) return reply(res, 400, { error: "missing_fields" });
           const result = await manager.send(key, threadId, text);
           return reply(res, result.status, result.body);
+        }
+        case "groupSend": {
+          const text = String(payload.text ?? "");
+          const threadId = String(payload.thread_id ?? "");
+          if (!text || !threadId) return reply(res, 400, { error: "missing_fields" });
+          const mentionUid = payload.mention_uid ? String(payload.mention_uid) : undefined;
+          const mentionName = payload.mention_name ? String(payload.mention_name).slice(0, 100) : undefined;
+          const quote =
+            payload.quote && typeof payload.quote === "object"
+              ? {
+                  msg_id: String(payload.quote.msg_id ?? ""),
+                  from_id: String(payload.quote.from_id ?? ""),
+                }
+              : undefined;
+          const result = await manager.sendGroup(key, threadId, text, { mentionUid, mentionName, quote });
+          return reply(res, result.status, result.body);
+        }
+        case "groupAllowlist": {
+          const groupIds = Array.isArray(payload.group_ids) ? payload.group_ids : [];
+          return reply(res, 200, manager.setGroupAllowlist(key, groupIds));
         }
         case "typing": {
           const threadId = String(payload.thread_id ?? "");

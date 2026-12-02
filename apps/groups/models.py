@@ -1,0 +1,114 @@
+"""Nhóm Zalo (Phase: Trợ lý nhóm học viên). Isolated from the 1-1 pipeline on purpose, the
+same way ``apps.channels.providers.personal_unofficial`` is isolated: a group's content is
+never read or stored unless the owner has explicitly turned that group on here, and every
+model carries ``tenant`` like the rest of the app (CLAUDE.md rule 1).
+"""
+
+from __future__ import annotations
+
+from django.db import models
+
+from common.models import TenantScopedModel
+
+
+class GroupStatus(models.TextChoices):
+    OFF = "off", "Chưa bật"
+    ACTIVE = "active", "Đang chạy"
+    PAUSED = "paused", "Tạm dừng"
+    REMOVED = "removed", "Bị mời ra khỏi nhóm"
+
+
+class ZaloGroup(TenantScopedModel):
+    """One Zalo group the owner may let the assistant read and answer in.
+
+    ``status`` starts at ``off``: the sidecar only forwards content for groups whose
+    ``zalo_group_id`` is on the channel's pushed allowlist (``tasks.sync_group_allowlist``),
+    so a group stays completely silent, unread and unstored until an owner/admin enables it.
+    """
+
+    channel = models.ForeignKey(
+        "zalo_channels.Channel", on_delete=models.CASCADE, related_name="zalo_groups"
+    )
+    zalo_group_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=10, choices=GroupStatus.choices, default=GroupStatus.OFF)
+    member_count = models.PositiveIntegerField(default=0)
+    # Mẫu ngành / cách xưng hô (đào tạo, spa, bất động sản...); giữ tối giản cho bản 2 ngày.
+    industry = models.CharField(max_length=30, default="training")
+    assistant_name = models.CharField(max_length=100, blank=True)
+    max_replies_per_day = models.PositiveIntegerField(default=12)
+    max_replies_per_hour = models.PositiveIntegerField(default=4)
+    enabled_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    enabled_at = models.DateTimeField(null=True, blank=True)
+    removed_at = models.DateTimeField(null=True, blank=True)  # bị mời ra khỏi nhóm
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["channel", "zalo_group_id"], name="unique_group_per_channel"
+            )
+        ]
+
+    def __str__(self):
+        return self.name or self.zalo_group_id
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == GroupStatus.ACTIVE
+
+
+class GroupMessage(TenantScopedModel):
+    """A copy of one message in an active group. Kept 90 days (Phase plan mục 8), then purged
+    by a scheduled task — members did not consent individually to longer storage.
+    """
+
+    class Direction(models.TextChoices):
+        INBOUND = "inbound", "Từ nhóm"
+        OUTBOUND = "outbound", "Trợ lý gửi"
+
+    group = models.ForeignKey(ZaloGroup, on_delete=models.CASCADE, related_name="messages")
+    direction = models.CharField(max_length=10, choices=Direction.choices)
+    zalo_msg_id = models.CharField(max_length=100, blank=True)
+    from_zalo_uid = models.CharField(max_length=64, blank=True)
+    from_name = models.CharField(max_length=255, blank=True)
+    text = models.TextField(blank=True)
+    mentions_me = models.BooleanField(default=False)
+    replies_to_me = models.BooleanField(default=False)
+    quote_msg_id = models.CharField(max_length=100, blank=True)
+    zalo_timestamp = models.DateTimeField(null=True, blank=True)
+    idempotency_key = models.CharField(max_length=255, unique=True)
+
+    class Meta:
+        ordering = ["-zalo_timestamp", "-id"]
+        indexes = [models.Index(fields=["group", "zalo_timestamp"])]
+
+
+class GroupReplyDraft(TenantScopedModel):
+    """An AI-written reply to an inbound group message, held for one tap before it goes out
+    (CLAUDE.md rule 3: AI only proposes). Day-1 scope only drafts direct Q&A replies
+    (mentioned / quoted); scheduled content posts are a separate, later model.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Chờ duyệt"
+        APPROVED = "approved", "Đã duyệt"
+        SENT = "sent", "Đã gửi"
+        REJECTED = "rejected", "Từ chối"
+        EXPIRED = "expired", "Hết hạn"
+
+    group = models.ForeignKey(ZaloGroup, on_delete=models.CASCADE, related_name="drafts")
+    trigger_message = models.ForeignKey(GroupMessage, on_delete=models.CASCADE, related_name="+")
+    draft_text = models.TextField()
+    mention_uid = models.CharField(max_length=64, blank=True)
+    mention_name = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    handled_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    handled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
