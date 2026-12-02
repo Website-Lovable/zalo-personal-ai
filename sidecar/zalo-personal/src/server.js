@@ -39,24 +39,38 @@ function reply(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export function makeEmitter({ djangoUrl, secret, fetchImpl = fetch, log = () => {} }) {
+// Retry schedule for delivering an event to Django. It must outlast a web container restart
+// (a deploy takes ~10-30 s): with the old 3 tries over ~3.5 s, inbound Zalo messages that
+// arrived during a deploy were dropped (field report 02/12/2026). Django de-duplicates
+// message events, so a retry after a slow-but-successful delivery is harmless.
+export const EMIT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000, 15000, 15000, 30000];
+
+export function makeEmitter({
+  djangoUrl,
+  secret,
+  fetchImpl = fetch,
+  log = () => {},
+  delays = EMIT_DELAYS_MS,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+}) {
   return async function emit(key, event) {
     const body = JSON.stringify(event);
     const url = `${djangoUrl.replace(/\/$/, "")}/webhooks/zalo-personal/${key}/`;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
       try {
         const response = await fetchImpl(url, {
           method: "POST",
           headers: signedHeaders(secret, body),
           body,
         });
-        if (response.ok || (response.status >= 400 && response.status < 500)) return;
+        if (response.ok || (response.status >= 400 && response.status < 500)) return true;
       } catch {
         // retry below
       }
-      await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+      if (attempt < delays.length) await sleep(delays[attempt]);
     }
     log("event delivery failed", key, event.type);
+    return false;
   };
 }
 
