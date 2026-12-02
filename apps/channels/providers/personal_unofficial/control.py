@@ -21,6 +21,8 @@ from .adapter import LoginState, RestrictionDetected, get_adapter
 
 logger = logging.getLogger(__name__)
 
+SIDECAR_DOWN_ALERT_KEY = "zalo-personal:sidecar-down-alert"
+
 #: Sent when a personal channel stops by itself. kwargs: channel, kind, detail.
 personal_channel_auto_stopped = django.dispatch.Signal()
 
@@ -455,7 +457,18 @@ def keep_session(channel) -> str:
         handle_restriction(channel, exc)
         return "stopped"
     except SidecarError as exc:
-        logger.warning("Keep-alive for personal channel %s: %s", channel.pk, exc)
+        # The sidecar container is down: every personal channel is deaf until it is back.
+        # Loud once per 30 min (not every beat) so the operator notices without log spam.
+        from django.core.cache import cache
+
+        level = logging.ERROR if cache.add(SIDECAR_DOWN_ALERT_KEY, 1, 30 * 60) else logging.WARNING
+        logger.log(
+            level,
+            "Keep-alive for personal channel %s: sidecar unreachable (%s). Start it with "
+            "`docker compose --profile personal up -d zalo-personal`.",
+            channel.pk,
+            exc,
+        )
         return "unreachable"
     if result == "restored":
         log_action("channel.personal_session_restored", obj=channel)
