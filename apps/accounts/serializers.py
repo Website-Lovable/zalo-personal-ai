@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.contrib.auth import password_validation
 from django.db import transaction
 from django.utils import timezone
-from rest_framework import serializers
+from rest_framework import exceptions, serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -212,6 +212,12 @@ class TenantTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         data = super().validate(attrs)
+        tenant = self.user.tenant
+        if tenant is not None and not tenant.is_active and not self.user.is_staff:
+            # Disabled by the operator: refuse before a token is handed out.
+            raise exceptions.PermissionDenied(
+                "Tài khoản của đơn vị này đang bị vô hiệu hóa. Vui lòng liên hệ quản trị viên."
+            )
         log_action(
             "auth.login",
             user=self.user,

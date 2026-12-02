@@ -1,4 +1,4 @@
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -356,6 +356,14 @@ class OperatorTenantsView(APIView):
         limit = min(int(request.query_params.get("page_size", 50)), 200)
         offset = int(request.query_params.get("offset", 0))
         total = qs.count()
+        # Tenants the console may not disable / delete: the operator's own and any holding a
+        # platform admin account (same rule as _guard_operator_target).
+        protected = set(
+            User.objects.filter(models.Q(is_staff=True) | models.Q(is_superuser=True))
+            .exclude(tenant=None)
+            .values_list("tenant_id", flat=True)
+        )
+        protected.add(getattr(request.user, "tenant_id", None))
         rows = []
         for t in qs[offset : offset + limit].prefetch_related():
             rows.append(
@@ -373,6 +381,7 @@ class OperatorTenantsView(APIView):
                     "users": User.objects.filter(tenant=t).count(),
                     "channels": Channel.objects.filter(tenant=t).alive().count(),
                     "created_at": t.created_at.isoformat(),
+                    "protected": t.id in protected,
                 }
             )
         return Response({"count": total, "results": rows})
@@ -432,13 +441,38 @@ class OperatorTenantsView(APIView):
         )
 
 
+def _guard_operator_target(request, tenant: Tenant) -> None:
+    """Refuse disabling / deleting the operator's own tenant or one holding a platform admin."""
+    if tenant.pk == getattr(request.user, "tenant_id", None):
+        raise ValidationError({"detail": "Không thể thao tác với tenant mà bạn đang đăng nhập."})
+    if (
+        User.objects.filter(tenant=tenant)
+        .filter(models.Q(is_staff=True) | models.Q(is_superuser=True))
+        .exists()
+    ):
+        raise ValidationError(
+            {"detail": "Tenant có tài khoản quản trị hệ thống, không thao tác qua màn này."}
+        )
+
+
 class OperatorTenantDetailView(APIView):
-    """Operator console: change a tenant's tier (e.g. after a Pro / Enterprise payment)."""
+    """Operator console for one tenant (Django staff only).
+
+    PATCH ``{"tier": ...}`` changes the plan (e.g. after a Pro / Enterprise payment).
+    PATCH ``{"is_active": false|true}`` disables / re-enables the tenant: while disabled its
+    users cannot log in or call the API and the AI never replies (``checker.skip_reason`` and
+    ``dispatch_reply`` both check ``tenant.is_active``). Data and Zalo sessions are kept so
+    re-enabling resumes where it stopped.
+    DELETE ``{"confirm_name": "<exact tenant name>"}`` removes the tenant and ALL its data.
+    """
 
     permission_classes = [permissions.IsAdminUser]
+    serializer_class = None
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     def patch(self, request, pk: int):
+        if "is_active" in request.data:
+            return self._set_active(request, pk)
         tier = str(request.data.get("tier", ""))
         if tier not in Tenant.Tier.values:
             raise ValidationError({"tier": ["Gói không hợp lệ."]})
@@ -462,3 +496,63 @@ class OperatorTenantDetailView(APIView):
                 request=request,
             )
         return Response({"id": tenant.id, "tier": tenant.subscription_tier, "requested_tier": None})
+
+    def _set_active(self, request, pk: int):
+        value = request.data.get("is_active")
+        if not isinstance(value, bool):
+            raise ValidationError({"is_active": ["Phải là true hoặc false."]})
+        with transaction.atomic():
+            tenant = Tenant.objects.select_for_update().filter(pk=pk).first()
+            if tenant is None:
+                raise NotFound("Không tìm thấy tenant.")
+            _guard_operator_target(request, tenant)
+            if tenant.is_active != value:
+                tenant.is_active = value
+                tenant.save(update_fields=["is_active", "updated_at"])
+                log_action(
+                    "operator.tenant_enabled" if value else "operator.tenant_disabled",
+                    tenant=tenant,
+                    user=request.user,
+                    obj=tenant,
+                    changes={"is_active": value},
+                    request=request,
+                )
+        return Response({"id": tenant.id, "is_active": tenant.is_active})
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses={204: None})
+    def delete(self, request, pk: int):
+        from apps.channels.models import Channel, ChannelRiskAcknowledgement
+        from apps.channels.services import delete_channel
+        from apps.contacts.models import Contact
+        from apps.conversations.models import Conversation
+
+        tenant = Tenant.objects.filter(pk=pk).first()
+        if tenant is None:
+            raise NotFound("Không tìm thấy tenant.")
+        _guard_operator_target(request, tenant)
+        confirm = str(request.data.get("confirm_name", "")).strip()
+        if confirm != tenant.name.strip():
+            raise ValidationError({"confirm_name": ["Tên tenant gõ lại không khớp."]})
+
+        snapshot = {
+            "tenant_id": tenant.pk,
+            "name": tenant.name,
+            "slug": tenant.slug,
+            "users": list(User.objects.filter(tenant=tenant).values_list("username", flat=True)),
+            "channels": Channel.objects.filter(tenant=tenant).count(),
+            "contacts": Contact.objects.filter(tenant=tenant).count(),
+            "conversations": Conversation.objects.filter(tenant=tenant).count(),
+        }
+        # Stop every Zalo session (personal sidecar logout, Bot deleteWebhook) before the data
+        # disappears, so nothing keeps answering on behalf of a deleted tenant.
+        for channel in Channel.objects.filter(tenant=tenant).alive():
+            delete_channel(channel, request.user)
+        with transaction.atomic():
+            # acknowledged_by is PROTECT; these records belong to the tenant being deleted.
+            ChannelRiskAcknowledgement.objects.filter(tenant=tenant).delete()
+            tenant.delete()
+            # Written to the operator's own tenant so it survives the cascade.
+            log_action(
+                "operator.tenant_deleted", user=request.user, changes=snapshot, request=request
+            )
+        return Response(status=204)
