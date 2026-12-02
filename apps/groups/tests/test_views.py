@@ -144,3 +144,29 @@ def test_send_delivers_through_the_adapter(client_a, tenant_a):
     assert FakePersonalAdapter.group_sent == [
         (group.channel_id, group.zalo_group_id, "2 triệu em nhé")
     ]
+
+
+def test_sync_pulls_groups_from_the_zalo_account(client_a, tenant_a):
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+
+    FakePersonalAdapter.reset()
+    channel = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    FakePersonalAdapter.group_sync_results[channel.pk] = [
+        {"group_id": "g1", "name": "Lớp AI K1", "member_count": 15}
+    ]
+    response = client_a.post("/api/groups/sync/")
+    assert response.status_code == 200, response.json()
+    assert [g["zalo_group_id"] for g in response.json()] == ["g1"]
+    assert ZaloGroup.objects.filter(tenant=tenant_a, zalo_group_id="g1").exists()
+
+
+def test_sync_requires_a_connected_personal_channel(client_a, tenant_a):
+    assert client_a.post("/api/groups/sync/").status_code == 400
+
+
+def test_sync_requires_admin_role(tenant_a, viewer_a):
+    from conftest import auth_client
+
+    ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    client = auth_client(viewer_a)
+    assert client.post("/api/groups/sync/").status_code == 403

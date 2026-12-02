@@ -129,6 +129,12 @@ class PersonalSessionAdapter(ABC):
         on restriction signs, same as ``send_text``."""
         return AdapterSendResult(ok=False, error="unsupported")
 
+    def list_groups(self, channel) -> list[dict]:
+        """The owner's full group list from Zalo itself (``apps.groups`` sync), not only the
+        groups that have already sent a message. Each item: ``group_id``, ``name``,
+        ``member_count``. Raise ``SidecarError`` if the sidecar could not be reached."""
+        return []
+
 
 class SidecarError(Exception):
     """The sidecar could not be reached or answered with an unexpected response."""
@@ -301,6 +307,16 @@ class SidecarAdapter(PersonalSessionAdapter):
         if status == 200 and data.get("ok"):
             return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
         return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
+
+    def list_groups(self, channel) -> list[dict]:
+        path = f"/v1/sessions/{self._key(channel)}/groups/sync"
+        status, data = self._request("POST", path)
+        if status == 409 and data.get("error") == "no_session":
+            self._restore(channel)
+            status, data = self._request("POST", path)
+        if status != 200 or not data.get("ok"):
+            raise SidecarError(str(data.get("error") or f"HTTP {status}"))
+        return [g for g in (data.get("groups") or []) if isinstance(g, dict)]
 
 
 def get_adapter() -> PersonalSessionAdapter:

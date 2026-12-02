@@ -339,6 +339,30 @@ export class SessionManager {
     }
   }
 
+  // Owner's full group list from Zalo itself (not just groups a message has arrived from),
+  // so a newly-connected account's existing groups show up before anyone sends anything.
+  async listGroups(key) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      const all = await entry.api.getAllGroups();
+      const ids = Object.keys(all?.gridVerMap ?? {});
+      if (!ids.length) return { status: 200, body: { ok: true, groups: [] } };
+      const info = await entry.api.getGroupInfo(ids);
+      const groups = Object.values(info?.gridInfoMap ?? {}).map((g) => ({
+        group_id: String(g.groupId),
+        name: String(g.name ?? ""),
+        member_count: Number(g.totalMember) || 0,
+      }));
+      return { status: 200, body: { ok: true, groups } };
+    } catch (error) {
+      return {
+        status: 200,
+        body: { ok: false, error: String(error?.message ?? "list failed").slice(0, 200) },
+      };
+    }
+  }
+
   async typing(key, threadId) {
     const entry = this.sessions.get(key);
     if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
