@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
 import { classifyClose, classifyError } from "../src/classify.js";
-import { createServer, makeEmitter } from "../src/server.js";
+import { createServer, EMIT_DELAYS_MS, makeEmitter } from "../src/server.js";
 import { attachmentOf, LoginState, SessionManager } from "../src/sessions.js";
 import { sign, signedHeaders, verify } from "../src/signing.js";
 
@@ -360,4 +360,56 @@ test("emitter signs events for Django", async () => {
   await emit(KEY, { type: "message" });
   assert.equal(calls[0][0], `http://web:8000/webhooks/zalo-personal/${KEY}/`);
   assert.ok(verify(SECRET, calls[0][1].headers, Buffer.from(calls[0][1].body)));
+});
+
+test("emitter keeps retrying through a web restart (deploy) instead of dropping the message", async () => {
+  // Field report 02/12/2026: two inbound messages were lost during a ~10 s web restart.
+  const total = EMIT_DELAYS_MS.reduce((a, b) => a + b, 0);
+  assert.ok(total >= 60_000, `retry window ${total} ms is shorter than a deploy`);
+  let calls = 0;
+  const slept = [];
+  const emit = makeEmitter({
+    djangoUrl: "http://web:8000",
+    secret: SECRET,
+    sleep: async (ms) => slept.push(ms),
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls < 5) throw new Error("ECONNREFUSED"); // web is down for 4 tries
+      return { ok: true, status: 200 };
+    },
+  });
+  assert.equal(await emit(KEY, { type: "message" }), true);
+  assert.equal(calls, 5);
+  assert.deepEqual(slept, EMIT_DELAYS_MS.slice(0, 4));
+});
+
+test("emitter gives up after the schedule and does not retry 4xx", async () => {
+  let calls = 0;
+  const logs = [];
+  const down = makeEmitter({
+    djangoUrl: "http://web:8000",
+    secret: SECRET,
+    delays: [1, 1],
+    sleep: async () => {},
+    log: (...a) => logs.push(a),
+    fetchImpl: async () => {
+      calls += 1;
+      return { ok: false, status: 502 };
+    },
+  });
+  assert.equal(await down(KEY, { type: "message" }), false);
+  assert.equal(calls, 3);
+  assert.equal(logs.length, 1);
+  calls = 0;
+  const rejected = makeEmitter({
+    djangoUrl: "http://web:8000",
+    secret: SECRET,
+    sleep: async () => {},
+    fetchImpl: async () => {
+      calls += 1;
+      return { ok: false, status: 404 };
+    },
+  });
+  await rejected(KEY, { type: "message" });
+  assert.equal(calls, 1);
 });

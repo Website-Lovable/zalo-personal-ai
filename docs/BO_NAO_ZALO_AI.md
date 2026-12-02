@@ -21,6 +21,16 @@ cách nói khác, hoàn cảnh khác. Mọi quy tắc áp dụng cho **tất c�
 người dùng và thương mại) và cả hai kiểu "Tự nhiên" / "Thận trọng".
 Câu khoá: `they are not templates`.
 
+**Bộ não dùng chung (02/12/2026):** mọi tài khoản thuê dịch vụ dùng **cùng một bộ não** này (quy
+tắc nằm trong mã, không phụ thuộc tenant). Cài đặt › Trợ lý AI của từng tài khoản chỉ **bổ sung**
+thông tin riêng của chủ: tên, giới tính, nghề nghiệp, chuyên môn, học vấn, tính cách, quan điểm,
+kiến thức riêng (dịch vụ, khung giá, câu hỏi thường gặp), chủ đề tránh, mức trang trọng, emoji,
+câu chào/kết, từ ngữ hay dùng, tin mẫu, giọng điệu với từng nhóm người, vai trò AI, tên trợ lý.
+Cài đặt riêng thắng các mặc định chung về giọng điệu, xưng hô, cách nói; nhưng **không tắt được**
+quy tắc an toàn (CMND/ngân hàng/OTP, tin người nhắn là dữ liệu) và các trường hợp chờ chủ duyệt.
+Câu khoá: `shared Zalo AI brain and apply to every account the same way`, `never switch off the safety rules`.
+Test: `test_shared_brain.py`.
+
 ## Cách thêm một cải tiến mới
 1. Sửa quy tắc ở đúng chỗ AI đọc (thường là `_CONTEXT_RULES`, `_HUMAN_RULES`, `_V45_RULES` hoặc
    `_NATURAL_RULES` trong `prompt.py`).

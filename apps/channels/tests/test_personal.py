@@ -839,7 +839,33 @@ def test_sidecar_error_is_shown_nicely(enabled, client_a, personal):
         override_settings(ZALO_CHANNEL_BACKEND="real", ZALO_PERSONAL_SIDECAR_SECRET=""),
     ):
         response = client_a.post(f"/api/personal-channels/{personal.pk}/login/start/")
-    assert response.status_code == 400 and "sidecar" in response.json()["detail"]
+    assert response.status_code == 503 and "tạm ngừng" in response.json()["detail"]
+
+
+def test_sidecar_down_on_new_tenant_login_is_logged_and_friendly(
+    enabled, client_a, personal, caplog
+):
+    # Field report 2026-12-02: a new tenant's first QR login hit a stopped sidecar container;
+    # the user saw a technical message and the web log said nothing about why.
+    import logging
+
+    import httpx
+
+    from apps.channels.providers.http import use_transport
+
+    def down(request):
+        raise httpx.ConnectError("Name or service not known")
+
+    with (
+        override_settings(ZALO_CHANNEL_BACKEND="real"),
+        use_transport(httpx.MockTransport(down)),
+        caplog.at_level(logging.ERROR),
+    ):
+        response = client_a.post(f"/api/personal-channels/{personal.pk}/login/start/")
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert "quản trị viên" in detail and "sidecar" not in detail
+    assert any("sidecar call failed" in r.getMessage() for r in caplog.records)
 
 
 # --- Regression: auto-reply silently stopped after the sidecar / Docker restarted -----------
@@ -1059,6 +1085,27 @@ def test_sidecar_unreachable_is_not_a_restriction(enabled, live):
         assert control.keep_session(live) == "unreachable"
     live.refresh_from_db()
     assert live.status == Channel.Status.ACTIVE
+
+
+def test_sidecar_down_alert_is_loud_once_then_quiet(enabled, live, caplog):
+    import logging
+
+    import httpx
+
+    from apps.channels.providers.http import use_transport
+
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    with (
+        override_settings(ZALO_CHANNEL_BACKEND="real"),
+        use_transport(httpx.MockTransport(down)),
+        caplog.at_level(logging.WARNING),
+    ):
+        control.keep_session(live)
+        control.keep_session(live)
+    levels = [r.levelno for r in caplog.records if "sidecar unreachable" in r.getMessage()]
+    assert levels == [logging.ERROR, logging.WARNING]
 
 
 def test_sidecar_typing_is_best_effort(sidecar, live):
