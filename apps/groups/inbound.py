@@ -9,12 +9,13 @@ still applies: every row still carries ``tenant``).
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
 from .models import GroupMessage
-from .services import decide, get_or_create_group, mark_removed
+from .services import APP_SENT_PREFIX, RATE_REASONS, decide, get_or_create_group, mark_removed
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ def handle_group_message(channel, event) -> bool:
     direction = (
         GroupMessage.Direction.OUTBOUND if event.outbound else GroupMessage.Direction.INBOUND
     )
+    if event.outbound and _is_echo_of_app_reply(group, msg):
+        return False
     message, created = GroupMessage.objects.get_or_create(
         idempotency_key=f"zalogroup:{group.pk}:{direction}:{msg.message_id}"[:255],
         defaults={
@@ -61,13 +64,29 @@ def handle_group_message(channel, event) -> bool:
     if event.outbound:
         return True  # the owner typed in the group directly; nothing to draft
     decision = decide(group, message)
-    if decision.should_reply:
+    if decision.should_reply or decision.reason in RATE_REASONS:
+        # Over budget still drafts: auto-send then holds it with the reason on the draft
+        # (a human can send it later) rather than the question going unanswered unseen.
         from .tasks import generate_group_reply_draft
 
         transaction.on_commit(lambda: generate_group_reply_draft.delay(message.pk))
     else:
         logger.info("Group message %s: staying silent (%s)", message.pk, decision.reason)
     return True
+
+
+def _is_echo_of_app_reply(group, msg) -> bool:
+    """Zalo echoes the assistant's own send back as an outbound event; it is the same reply,
+    not a second one typed by the owner."""
+    sent = GroupMessage.objects.filter(
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        idempotency_key__startswith=APP_SENT_PREFIX,
+    )
+    if msg.message_id and sent.filter(zalo_msg_id=msg.message_id).exists():
+        return True
+    since = timezone.now() - timedelta(minutes=5)
+    return bool(msg.text) and sent.filter(text=msg.text, created_at__gte=since).exists()
 
 
 def handle_group_removed(channel, event) -> bool:

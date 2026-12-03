@@ -741,6 +741,11 @@
   let groupDraftGroup = ""; // "" = mọi nhóm, otherwise the group id as a string
   const GROUP_DRAFT_TABS = [["pending", "Chờ duyệt"], ["sent", "Đã gửi"], ["rejected", "Từ chối"], ["expired", "Hết hạn"]];
   const groupLabel = (g) => g.name || "Nhóm " + g.zalo_group_id;
+  // 0 = không giới hạn (mặc định).
+  const limitText = (g) =>
+    g.max_replies_per_hour || g.max_replies_per_day
+      ? `tối đa ${g.max_replies_per_hour || "∞"} lần/giờ và ${g.max_replies_per_day || "∞"} lần/ngày`
+      : "không giới hạn số lần trả lời";
 
   async function viewGroups() {
     current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created" || ev.type === "group_draft.updated") viewGroups(); } };
@@ -845,7 +850,7 @@
     const toggle = async (ev) => {
       const btn = ev.currentTarget;
       const turningOn = g.status !== "active";
-      if (turningOn && !confirm(`Bật trợ lý cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ đọc tin trong nhóm và soạn trả lời khi được nhắc tên hoặc khi có người trả lời tin của trợ lý, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày.`)) return;
+      if (turningOn && !confirm(`Bật trợ lý cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ đọc tin trong nhóm và soạn trả lời khi được nhắc tên hoặc khi có người trả lời tin của trợ lý, ${limitText(g)}.`)) return;
       if (!turningOn && !confirm(`Tạm dừng nhóm “${groupLabel(g)}”?\n\nTrợ lý ngừng đọc và trả lời nhóm này. Tự động gửi cũng sẽ tắt, khi bật lại cần bật lại tự động gửi.`)) return;
       busy(btn, true, turningOn ? "Đang bật…" : "Đang dừng…");
       try {
@@ -856,7 +861,7 @@
     };
     const toggleAutoSend = async (ev) => {
       const btn = ev.currentTarget;
-      if (!g.auto_send && !confirm(`Bật tự động gửi cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ gửi thẳng câu trả lời vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày. Tin nào không gửi được sẽ nằm lại ở “Chờ duyệt” kèm lý do.`)) return;
+      if (!g.auto_send && !confirm(`Bật tự động gửi cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ gửi thẳng câu trả lời vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, ${limitText(g)}. Tin nào không gửi được sẽ nằm lại ở “Chờ duyệt” kèm lý do.`)) return;
       busy(btn, true, "Đang lưu…");
       try {
         await api(`/api/groups/${g.id}/auto-send/`, { method: "POST" });
@@ -876,7 +881,7 @@
       h("div", { class: "small", text: groupModeText(g) }),
       h("div", { class: "row small muted" },
         h("span", { text: `${fmtNum(g.member_count)} thành viên` }),
-        h("span", { text: `· Tối đa ${g.max_replies_per_hour}/giờ, ${g.max_replies_per_day}/ngày` }),
+        h("span", { text: `· ${limitText(g)}` }),
         h("span", { text: "· Lần gửi gần nhất: " + (g.last_sent_at ? fmtTime(g.last_sent_at) : "chưa có") })),
       g.status === "removed" ? h("div", { class: "banner warn small", text: "Trợ lý đã bị mời ra khỏi nhóm này." }) : null,
       h("div", { class: "row" },

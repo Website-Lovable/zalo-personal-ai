@@ -78,7 +78,7 @@ def test_never_more_than_the_hourly_speech_budget():
             tenant=group.tenant,
             group=group,
             direction=GroupMessage.Direction.OUTBOUND,
-            idempotency_key=f"out:{i}",
+            idempotency_key=f"zalogroup-out:{i}",
             zalo_timestamp=timezone.now(),
         )
     decision = decide(group, message)
@@ -132,3 +132,32 @@ def test_sync_groups_raises_when_the_sidecar_fails():
     channel = ChannelFactory(channel_type="zalo_personal")
     with pytest.raises(SyncFailed):
         sync_groups(channel)
+
+
+def test_zalos_echo_of_our_own_reply_does_not_count_against_the_budget():
+    group = _group(max_replies_per_hour=2)
+    message = _inbound(group, mentions_me=True, zalo_msg_id="trigger")
+    # One reply we sent plus the echo Zalo sent back for it = still one reply.
+    for key in ("zalogroup-out:1", "zalogroup:echo:1"):
+        GroupMessage.objects.create(
+            tenant=group.tenant,
+            group=group,
+            direction=GroupMessage.Direction.OUTBOUND,
+            idempotency_key=key,
+            zalo_timestamp=timezone.now(),
+        )
+    assert decide(group, message).should_reply is True
+
+
+def test_zero_means_no_limit_on_replies():
+    group = _group(max_replies_per_hour=0, max_replies_per_day=0)
+    message = _inbound(group, mentions_me=True, zalo_msg_id="trigger")
+    for i in range(30):
+        GroupMessage.objects.create(
+            tenant=group.tenant,
+            group=group,
+            direction=GroupMessage.Direction.OUTBOUND,
+            idempotency_key=f"zalogroup-out:{i}",
+            zalo_timestamp=timezone.now(),
+        )
+    assert decide(group, message).should_reply is True
