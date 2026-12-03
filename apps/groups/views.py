@@ -7,6 +7,7 @@ assistant (CLAUDE.md rule 2); sending a draft is the human approval step (rule 3
 
 from __future__ import annotations
 
+from django.db.models import Count, Max, Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
@@ -52,7 +53,21 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     }
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        return (
+            super()
+            .get_queryset()
+            .filter(tenant=get_request_tenant(self.request))
+            .annotate(
+                pending_drafts=Count(
+                    "drafts", filter=Q(drafts__status=GroupReplyDraft.Status.PENDING)
+                ),
+                last_sent_at=Max(
+                    "drafts__handled_at", filter=Q(drafts__status=GroupReplyDraft.Status.SENT)
+                ),
+            )
+            # Aggregating drops Meta.ordering (GROUP BY); keep newest-first for stable pages.
+            .order_by("-id")
+        )
 
     def _audit(self, verb: str, obj, *, tenant=None) -> None:
         log_action(f"zalo_group.{verb}", tenant=tenant or obj.tenant, obj=obj, request=self.request)
@@ -157,12 +172,26 @@ class GroupReplyDraftViewSet(
 
     serializer_class = GroupReplyDraftSerializer
     permission_classes = [IsTenantMember, RolePermission]
-    queryset = GroupReplyDraft.objects.select_related("group", "trigger_message")
+    queryset = GroupReplyDraft.objects.select_related("group", "trigger_message", "handled_by")
     filterset_fields = ["status", "group"]
-    action_roles = {"reject": "viewer", "send": "viewer"}
+    action_roles = {"reject": "viewer", "send": "viewer", "counts": "viewer"}
 
     def get_queryset(self):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+
+    @action(detail=False, methods=["get"])
+    def counts(self, request):
+        """Số bản nháp theo trạng thái (cho số trên các tab), có thể lọc ``?group=<id>``."""
+        qs = self.get_queryset()
+        group = request.query_params.get("group")
+        if group:
+            if not group.isdigit():
+                raise ValidationError({"group": "Mã nhóm không hợp lệ."})
+            qs = qs.filter(group_id=int(group))
+        rows = qs.values("status").annotate(n=Count("id"))
+        data = {status: 0 for status, _ in GroupReplyDraft.Status.choices}
+        data.update({row["status"]: row["n"] for row in rows})
+        return Response(data)
 
     def _require_pending(self, draft) -> None:
         if draft.status != GroupReplyDraft.Status.PENDING:

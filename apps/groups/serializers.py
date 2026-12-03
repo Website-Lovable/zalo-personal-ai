@@ -9,6 +9,17 @@ from .models import GroupMessage, GroupReplyDraft, ZaloGroup
 
 class ZaloGroupSerializer(serializers.ModelSerializer):
     channel = serializers.PrimaryKeyRelatedField(read_only=True)
+    # Annotated by ``ZaloGroupViewSet.get_queryset``; 0/None when the row was built elsewhere
+    # (e.g. the sync action's own response), so the field never breaks a serializer call.
+    pending_drafts = serializers.SerializerMethodField()
+    last_sent_at = serializers.SerializerMethodField()
+
+    def get_pending_drafts(self, obj) -> int:
+        return getattr(obj, "pending_drafts", 0) or 0
+
+    def get_last_sent_at(self, obj) -> str | None:
+        value = getattr(obj, "last_sent_at", None)
+        return serializers.DateTimeField().to_representation(value) if value else None
 
     class Meta:
         model = ZaloGroup
@@ -30,6 +41,8 @@ class ZaloGroupSerializer(serializers.ModelSerializer):
             "data_origin",
             "created_at",
             "updated_at",
+            "pending_drafts",
+            "last_sent_at",
         ]
         read_only_fields = [
             "id",
@@ -66,9 +79,44 @@ class GroupMessageSerializer(serializers.ModelSerializer):
 
 
 class GroupReplyDraftSerializer(serializers.ModelSerializer):
-    group_name = serializers.CharField(source="group.name", read_only=True)
+    """One reply draft, with everything the review card needs to say *which group* it goes
+    to, who asked and when, and — once handled — who sent it (a person or auto-send)."""
+
+    group_name = serializers.SerializerMethodField()
+    group_status = serializers.CharField(source="group.status", read_only=True)
+    group_auto_send = serializers.BooleanField(source="group.auto_send", read_only=True)
     trigger_text = serializers.CharField(source="trigger_message.text", read_only=True)
     trigger_from_name = serializers.CharField(source="trigger_message.from_name", read_only=True)
+    trigger_at = serializers.SerializerMethodField()
+    handled_by_name = serializers.SerializerMethodField()
+    sent_by = serializers.SerializerMethodField()
+    hold_reason = serializers.SerializerMethodField()
+
+    def get_group_name(self, obj) -> str:
+        return obj.group.name or f"Nhóm {obj.group.zalo_group_id}"
+
+    def get_trigger_at(self, obj) -> str | None:
+        msg = obj.trigger_message
+        value = msg.zalo_timestamp or msg.created_at
+        return serializers.DateTimeField().to_representation(value) if value else None
+
+    def get_handled_by_name(self, obj) -> str:
+        user = obj.handled_by
+        if user is None:
+            return ""
+        return user.get_full_name() or user.username
+
+    def get_sent_by(self, obj) -> str:
+        """``auto`` = sent by the group's auto-send switch, ``human`` = a person pressed Gửi,
+        ``""`` = not sent (yet)."""
+        if obj.status != GroupReplyDraft.Status.SENT:
+            return ""
+        return "human" if obj.handled_by_id else "auto"
+
+    def get_hold_reason(self, obj) -> str:
+        # Added by the backend auto-send fix (``GroupReplyDraft.hold_reason``); read defensively
+        # so this serializer works on databases migrated before or after that field lands.
+        return getattr(obj, "hold_reason", "") or ""
 
     class Meta:
         model = GroupReplyDraft
@@ -76,15 +124,21 @@ class GroupReplyDraftSerializer(serializers.ModelSerializer):
             "id",
             "group",
             "group_name",
+            "group_status",
+            "group_auto_send",
             "trigger_message",
             "trigger_text",
             "trigger_from_name",
+            "trigger_at",
             "draft_text",
             "mention_uid",
             "mention_name",
             "status",
             "handled_by",
+            "handled_by_name",
             "handled_at",
+            "sent_by",
+            "hold_reason",
             "created_at",
         ]
         read_only_fields = [

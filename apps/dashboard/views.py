@@ -31,6 +31,7 @@ STAT_FIELDS = [
     "pending_escalations",
     "my_pending_approvals",
     "pending_owner_sends",
+    "pending_group_drafts",
     "messages_in_today",
     "messages_out_today",
     "ai_auto_sent_today",

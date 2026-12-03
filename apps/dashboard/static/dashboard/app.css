@@ -262,3 +262,20 @@ details.card[open] > summary { margin-bottom: 12px; }
   .kpi-table td:first-child { display: block; text-align: left; padding-bottom: 6px; }
   .kpi-table td[data-label]::before { content: attr(data-label); color: var(--muted); text-align: left; flex: none; }
 }
+
+/* Nhóm Zalo */
+.group-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.group-summary-wide { grid-column: 1 / -1; }
+.group-filters { align-items: flex-start; }
+.group-filter { width: auto; max-width: 100%; min-width: 180px; }
+.group-target { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.group-target strong { font-size: 16px; }
+.stack-tight { display: flex; flex-direction: column; gap: 4px; }
+.quote.reply { background: var(--primary-soft); }
+.muted-card .quote.reply { background: var(--surface-2); color: var(--muted); }
+.held-card { border-color: var(--warn); }
+.pending-pill { background: var(--warn-soft); color: var(--warn); border-color: transparent; font-weight: 600; }
+@media (max-width: 640px) {
+  .group-filter { width: 100%; }
+  .group-summary .kpi .value { font-size: 20px; }
+}
