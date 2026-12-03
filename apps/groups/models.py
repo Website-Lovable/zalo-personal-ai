@@ -36,8 +36,9 @@ class ZaloGroup(TenantScopedModel):
     # Mẫu ngành / cách xưng hô (đào tạo, spa, bất động sản...); giữ tối giản cho bản 2 ngày.
     industry = models.CharField(max_length=30, default="training")
     assistant_name = models.CharField(max_length=100, blank=True)
-    max_replies_per_day = models.PositiveIntegerField(default=12)
-    max_replies_per_hour = models.PositiveIntegerField(default=4)
+    # 0 = không giới hạn (mặc định, theo yêu cầu của chủ); đặt số > 0 để bật lại trần.
+    max_replies_per_day = models.PositiveIntegerField(default=0)
+    max_replies_per_hour = models.PositiveIntegerField(default=0)
     # Mặc định TẮT (CLAUDE.md rule 3: AI chỉ đề xuất). Chỉ owner mới được bật, giống xác nhận
     # rủi ro bằng văn bản ở rule 2 — bật rồi thì bản nháp đạt tốc độ cho phép sẽ tự gửi luôn,
     # không chờ duyệt từng tin.
