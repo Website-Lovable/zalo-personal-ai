@@ -72,3 +72,48 @@ def test_auto_send_quotes_the_message_it_answers_with_its_sender_and_time():
     assert quote["from_id"] == "u1"
     assert quote["text"] == "Học phí bao nhiêu ạ?"
     assert quote["ts_ms"] == int(message.zalo_timestamp.timestamp() * 1000)
+
+
+def test_a_second_auto_reply_in_quick_succession_is_queued_not_dropped(settings, monkeypatch):
+    from apps.groups import tasks
+    from apps.groups.models import GroupMessage
+
+    settings.ZALO_GROUP_SEND_GAP_SECONDS = (5, 10)
+    FakePersonalAdapter.reset()
+    message = _message(auto_send=True)
+    GroupMessage.objects.create(
+        tenant=message.tenant,
+        group=message.group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        idempotency_key="zalogroup-out:0",
+        zalo_timestamp=timezone.now(),
+    )
+    scheduled = []
+    monkeypatch.setattr(
+        tasks.auto_send_group_draft,
+        "apply_async",
+        lambda args, countdown: scheduled.append((args, countdown)),
+    )
+    generate_group_reply_draft(message.pk)
+    draft = GroupReplyDraft.objects.get(trigger_message=message)
+    assert draft.status == GroupReplyDraft.Status.PENDING
+    assert draft.hold_reason.startswith("Xếp hàng gửi")
+    assert scheduled and 0 < scheduled[0][1] <= 10
+    # When its turn comes the queued draft goes out.
+    tasks.auto_send_group_draft(draft.pk)
+    draft.refresh_from_db()
+    assert draft.status == GroupReplyDraft.Status.SENT
+
+
+def test_a_queued_draft_a_human_already_rejected_is_not_sent(settings):
+    from apps.groups import tasks
+
+    FakePersonalAdapter.reset()
+    message = _message(auto_send=True)
+    generate_group_reply_draft(message.pk)  # no prior send -> goes out at once
+    draft = GroupReplyDraft.objects.get(trigger_message=message)
+    draft.status = GroupReplyDraft.Status.REJECTED
+    draft.save()
+    before = len(FakePersonalAdapter.group_sent)
+    tasks.auto_send_group_draft(draft.pk)
+    assert len(FakePersonalAdapter.group_sent) == before
