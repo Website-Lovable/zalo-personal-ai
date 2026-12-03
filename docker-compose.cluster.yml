@@ -1,0 +1,80 @@
+# Two machines, one active (cold standby) — docs/VAN_HANH_2_MAY.md.
+# Used ON TOP of the normal files, through COMPOSE_FILE in .env (set by
+# deploy/windows/bat-che-do-2-may.ps1), so the usual `docker compose up -d --build` keeps working:
+#   COMPOSE_FILE=docker-compose.yml;docker-compose.override.yml;docker-compose.cluster.yml
+# Each machine keeps its own database. Only the active machine runs Celery, holds the Zalo
+# session, serves the Cloudflare tunnel and takes backups (every BACKUP_INTERVAL_MINUTES).
+
+x-cluster-env: &cluster-env
+  CLUSTER_ENABLED: "true"
+  CLUSTER_NODE_NAME: ${CLUSTER_NODE_NAME:?set CLUSTER_NODE_NAME in .env}
+  CLUSTER_PREFERRED: ${CLUSTER_PREFERRED:-false}
+
+services:
+  web:
+    environment: *cluster-env
+
+  worker:
+    environment: *cluster-env
+    command: python manage.py run_when_leader -- celery -A config worker --loglevel=info
+
+  beat:
+    environment: *cluster-env
+    command: >
+      python manage.py run_when_leader --
+      celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
+
+  # Decides which machine is active (common/cluster.py).
+  cluster:
+    build: .
+    image: zalo-personal-ai:dev
+    restart: unless-stopped
+    command: python manage.py cluster_guard
+    environment:
+      <<: *cluster-env
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DATABASE_URL: postgres://zalo:zalo@db:5432/zalo_ai
+      REDIS_URL: redis://redis:6379/0
+      ZALO_PERSONAL_UNOFFICIAL_ENABLED: ${ZALO_PERSONAL_UNOFFICIAL_ENABLED:-true}
+      ALLOWED_HOSTS: "localhost,127.0.0.1,web"
+      CLUSTER_HEALTH_URL: http://web:8000/healthz/
+      CLUSTER_PUBLIC_STATUS_URL: ${CLUSTER_PUBLIC_STATUS_URL:-https://appzalo.aitangtoc.com/cluster/status/}
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ${BACKUP_DIR:-../zalo-backups}:/backups:ro
+      - cluster_state:/cluster
+    depends_on:
+      web:
+        condition: service_healthy
+
+  zalo-personal:
+    environment:
+      ZALO_PERSONAL_CLUSTER_STATUS_URL: http://web:8000/cluster/status/
+
+  # Replaces the Windows "Cloudflared" service: runs only on the active machine.
+  tunnel:
+    build: ./deploy/tunnel
+    image: zalo-ai-tunnel:dev
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+      STATUS_URL: http://web:8000/cluster/status/
+      ORIGIN: http://web:8000
+    depends_on:
+      web:
+        condition: service_healthy
+
+  backup:
+    environment:
+      CLUSTER_NODE_NAME: ${CLUSTER_NODE_NAME}
+      CLUSTER_STATUS_URL: http://web:8000/cluster/status/
+      CLUSTER_STATE_DIR: /cluster
+      BACKUP_INTERVAL_MINUTES: ${BACKUP_INTERVAL_MINUTES:-10}
+      BACKUP_KEEP: ${BACKUP_KEEP:-48}
+    volumes:
+      - cluster_state:/cluster
+
+volumes:
+  cluster_state:

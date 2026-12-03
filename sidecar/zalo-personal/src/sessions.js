@@ -459,6 +459,24 @@ export class SessionManager {
     }
   }
 
+  // Close every session (two-machine mode: this machine went on standby). Listener only:
+  // the Zalo login stays valid so the active machine can restore it without a QR.
+  stopAll() {
+    let stopped = 0;
+    for (const key of [...this.sessions.keys()]) {
+      if (this.stop(key)) stopped += 1;
+    }
+    for (const login of this.logins.values()) {
+      try {
+        login.abort?.();
+      } catch {
+        // already finished
+      }
+    }
+    this.logins.clear();
+    return stopped;
+  }
+
   stop(key) {
     const entry = this.sessions.get(key);
     if (!entry) return false;

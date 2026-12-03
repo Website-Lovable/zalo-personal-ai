@@ -15,11 +15,17 @@ def process_inbound_message(message_id: int):
 
 @shared_task(ignore_result=True)
 def retry_auto_reply(run_id: int, attempt: int):
+    from common.cluster import claim_once
+
     from .models import AIReplyLog
     from .pipeline import send_auto_reply
 
     run = AIReplyLog.objects.filter(pk=run_id, outcome=AIReplyLog.Outcome.RETRY_SCHEDULED).first()
     if run is None:
+        return None
+    # Two-machine mode: a copy of this job may exist on each machine (left behind / re-queued
+    # after a takeover). Only the first copy of each (run, attempt) may send.
+    if not claim_once(f"ai-send:{run_id}:{attempt}"):
         return None
     return send_auto_reply(run, attempt, delayed=True).outcome
 

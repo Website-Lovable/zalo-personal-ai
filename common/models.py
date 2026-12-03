@@ -69,3 +69,25 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.timestamp:%Y-%m-%d %H:%M} {self.action} {self.model_name}#{self.object_id}"
+
+
+class ClusterLease(models.Model):
+    """A named, expiring lock shared by every machine that uses the same database.
+
+    Two uses (``common/cluster.py``):
+    - ``primary``: which machine is the active one when two machines run the app (hot
+      standby, docs/VAN_HANH_2_MAY.md). Only the holder runs Celery, keeps the personal Zalo
+      session and serves the Cloudflare tunnel.
+    - ``once:<key>``: a one-time claim so the same send cannot run twice.
+
+    Expiry is compared with the database clock, never a machine clock, so a PC whose clock is
+    off cannot steal or keep the lease.
+    """
+
+    name = models.CharField(max_length=200, primary_key=True)
+    holder = models.CharField(max_length=100, blank=True)
+    acquired_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    def __str__(self):
+        return f"{self.name} -> {self.holder or '-'}"

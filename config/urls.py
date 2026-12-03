@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
+from django.views.decorators.cache import never_cache
 from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
@@ -70,9 +71,28 @@ def healthz(request):
     return JsonResponse({"status": "ok"})
 
 
+@never_cache
+def cluster_status(request):
+    """Which machine is active (two-machine mode). Read by the local sidecar and tunnel."""
+    from common import cluster
+
+    leader = cluster.is_leader()
+    body = {"cluster": cluster.enabled(), "node": cluster.node_name(), "leader": leader}
+    if cluster.enabled():
+        try:
+            body["active_node"] = cluster.current_leader()["holder"]
+        except Exception:  # noqa: BLE001 - database down: leader is already False
+            body["active_node"] = ""
+    # Plain marker line for shell clients (deploy/tunnel/run.sh) that cannot parse JSON.
+    response = JsonResponse(body)
+    response["X-Cluster-Leader"] = "yes" if leader else "no"
+    return response
+
+
 urlpatterns = [
     path("healthz/", healthz, name="healthz"),
     path("readyz/", observability.readyz, name="readyz"),
+    path("cluster/status/", cluster_status, name="cluster-status"),
     path("metrics/", observability.metrics, name="metrics"),
     path(settings.ADMIN_URL, admin.site.urls),
     # Called by Zalo (public; authenticity is checked per request)

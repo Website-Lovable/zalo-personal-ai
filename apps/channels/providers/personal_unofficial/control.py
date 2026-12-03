@@ -36,6 +36,18 @@ def _require_enabled():
         raise FeatureDisabledError("ZALO_PERSONAL_UNOFFICIAL_ENABLED is off")
 
 
+def _require_active_machine():
+    """Two-machine mode: a QR login or resume opened on the standby machine would create a
+    second Zalo session there. Only the active machine may do it."""
+    from common import cluster
+
+    if not cluster.is_leader():
+        raise PersonalChannelError(
+            "Máy này đang ở chế độ dự phòng. Hãy mở ứng dụng qua địa chỉ chính "
+            "(appzalo.aitangtoc.com) rồi thử lại."
+        )
+
+
 def _require_personal(channel):
     if not channel.is_personal:
         raise PersonalChannelError("Chỉ áp dụng cho kênh Zalo cá nhân.")
@@ -57,6 +69,7 @@ def _save_config(channel, **changes):
 def start_login(channel, user) -> dict:
     """Start a QR login. The owner scans it with the Zalo app on their own phone."""
     _require_enabled()
+    _require_active_machine()
     _require_personal(channel)
     if not channel.risk_acknowledged:
         raise PersonalChannelError("Cần xác nhận rủi ro bằng văn bản trước khi đăng nhập.")
@@ -270,6 +283,7 @@ def emergency_stop(channel, user, reason: str = ""):
 def resume(channel, user, *, restriction_reviewed: bool = False):
     """Owner only. Clears a stop; after an auto-stop the owner must confirm they checked."""
     _require_enabled()
+    _require_active_machine()
     _require_personal(channel)
     from apps.channels.models import Channel
 

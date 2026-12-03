@@ -1,6 +1,7 @@
 // HTTP API used only by Django (internal network). Every /v1 request must be signed.
 import http from "node:http";
 
+import { makeFence, STANDBY_BLOCKED } from "./fence.js";
 import { SessionManager } from "./sessions.js";
 import { signedHeaders, verify } from "./signing.js";
 
@@ -77,11 +78,15 @@ export function makeEmitter({
   };
 }
 
-export function createServer({ manager, secret, toleranceSeconds = 300 }) {
+export function createServer({ manager, secret, toleranceSeconds = 300, fence = null }) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://sidecar");
     if (req.method === "GET" && url.pathname === "/healthz") {
-      return reply(res, 200, { ok: true, sessions: manager.sessions.size });
+      return reply(res, 200, {
+        ok: true,
+        sessions: manager.sessions.size,
+        active: fence ? fence.isActive() : true,
+      });
     }
     const route = ROUTES.find(([method, re]) => method === req.method && re.test(url.pathname));
     if (!route) return reply(res, 404, { error: "not_found" });
@@ -102,6 +107,10 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
     }
     const [, re, name] = route;
     const [, key, extra] = url.pathname.match(re);
+    if (fence && !fence.isActive() && STANDBY_BLOCKED.has(name)) {
+      // Django maps this to SidecarStandby: retried later, never a restriction sign.
+      return reply(res, 409, { error: "standby" });
+    }
     try {
       switch (name) {
         case "login":
@@ -200,10 +209,14 @@ async function main() {
     }),
     log,
   });
+  const statusUrl = process.env.ZALO_PERSONAL_CLUSTER_STATUS_URL ?? "";
+  const fence = statusUrl ? makeFence({ statusUrl, manager, log }) : null;
+  if (fence) fence.start(Number(process.env.ZALO_PERSONAL_CLUSTER_CHECK_MS ?? 5000));
   const port = Number(process.env.PORT ?? 3100);
   createServer({
     manager,
     secret,
+    fence,
     toleranceSeconds: Number(process.env.ZALO_PERSONAL_SIGNATURE_TOLERANCE_SECONDS ?? 300),
   }).listen(port, () => log(`zalo-personal sidecar listening on :${port}`));
 }

@@ -548,3 +548,35 @@ AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD = int(
 ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
 # Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
 AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"
+
+# --- Two machines, one active (cold standby; common/cluster.py, docs/VAN_HANH_2_MAY.md) ---
+# Off by default: one machine, everything runs as before. Each machine keeps its OWN database
+# (owner's choice 03/12/2026: no rented/shared database). The active machine backs up every
+# few minutes into a folder both machines see; the standby restores the newest backup when it
+# takes over.
+CLUSTER_ENABLED = env_bool("CLUSTER_ENABLED", False)
+CLUSTER_NODE_NAME = (env("CLUSTER_NODE_NAME", "") or os.environ.get("HOSTNAME", "") or "node")[:100]
+# The main machine (SONNGUYEN) takes over quickly; the standby waits longer so a short
+# restart of the main machine does not trigger a switch.
+CLUSTER_PREFERRED = env_bool("CLUSTER_PREFERRED", False)
+CLUSTER_FAILOVER_AFTER_SECONDS = int(
+    env("CLUSTER_FAILOVER_AFTER_SECONDS", "") or ("30" if CLUSTER_PREFERRED else "300")
+)
+# The active machine steps down when the public site has not answered as itself for this long
+# (its internet is down): it must not keep the Zalo session while the other machine takes over.
+CLUSTER_SELF_DEMOTE_AFTER_SECONDS = int(env("CLUSTER_SELF_DEMOTE_AFTER_SECONDS", "120"))
+# Public status page (through Cloudflare). HTTP 530 there = no machine is serving.
+CLUSTER_PUBLIC_STATUS_URL = env(
+    "CLUSTER_PUBLIC_STATUS_URL", "https://appzalo.aitangtoc.com/cluster/status/"
+)
+# This machine's web; while it does not answer, this machine never becomes / stays active.
+CLUSTER_HEALTH_URL = env("CLUSTER_HEALTH_URL", "")
+CLUSTER_LEASE_SECONDS = int(env("CLUSTER_LEASE_SECONDS", "30"))
+CLUSTER_RENEW_SECONDS = int(env("CLUSTER_RENEW_SECONDS", "5"))
+# Backups both machines see (BACKUP_DIR mounted here) and the folder shared with the backup
+# container, which performs restores on request.
+CLUSTER_BACKUP_DIR = env("CLUSTER_BACKUP_DIR", "/backups")
+CLUSTER_STATE_DIR = env("CLUSTER_STATE_DIR", "/cluster")
+CLUSTER_RESTORE_TIMEOUT_SECONDS = int(env("CLUSTER_RESTORE_TIMEOUT_SECONDS", "900"))
+if CLUSTER_ENABLED and CLUSTER_RENEW_SECONDS * 3 > CLUSTER_LEASE_SECONDS:
+    raise ImproperlyConfigured("CLUSTER_LEASE_SECONDS must be at least 3x CLUSTER_RENEW_SECONDS")
