@@ -113,6 +113,8 @@ class GroupReplyDraft(TenantScopedModel):
         "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     handled_at = models.DateTimeField(null=True, blank=True)
+    # Why an auto-send did not go out and the draft is still waiting for a human.
+    hold_reason = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ["-id"]

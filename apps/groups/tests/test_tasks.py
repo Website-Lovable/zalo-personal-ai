@@ -51,3 +51,24 @@ def test_generate_group_reply_draft_auto_sends_when_the_group_has_it_on():
     assert FakePersonalAdapter.group_sent == [
         (message.group.channel_id, "g1", f"@Lan {draft.draft_text}")
     ]
+
+
+def test_a_failed_auto_send_leaves_the_draft_pending_with_the_reason():
+    FakePersonalAdapter.reset()
+    FakePersonalAdapter.fail_next_group_send("error")
+    message = _message(auto_send=True)
+    generate_group_reply_draft(message.pk)
+    draft = GroupReplyDraft.objects.get(trigger_message=message)
+    assert draft.status == GroupReplyDraft.Status.PENDING
+    assert "fake group send error" in draft.hold_reason
+
+
+def test_auto_send_quotes_the_message_it_answers_with_its_sender_and_time():
+    FakePersonalAdapter.reset()
+    message = _message(auto_send=True)
+    generate_group_reply_draft(message.pk)
+    (quote,) = FakePersonalAdapter.group_quotes
+    assert quote["msg_id"] == "m1"
+    assert quote["from_id"] == "u1"
+    assert quote["text"] == "Học phí bao nhiêu ạ?"
+    assert quote["ts_ms"] == int(message.zalo_timestamp.timestamp() * 1000)

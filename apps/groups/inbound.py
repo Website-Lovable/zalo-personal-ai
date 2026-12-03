@@ -27,7 +27,10 @@ def handle_group_message(channel, event) -> bool:
     group_id = str(raw.get("group_id") or event.user_id or "")
     if not group_id:
         return False
-    group = get_or_create_group(channel, group_id, "" if event.outbound else msg.sender_name)
+    # ``msg.sender_name`` is the member who wrote the message, never the group's own name; the
+    # name only ever comes from the group list sync (it used to overwrite the group's name
+    # with whoever spoke last).
+    group = get_or_create_group(channel, group_id)
     if not group.is_active:
         # Second line of defence: the sidecar's allowlist already keeps a bật=false group's
         # content from ever leaving the phone, so reaching here with an inactive group is
