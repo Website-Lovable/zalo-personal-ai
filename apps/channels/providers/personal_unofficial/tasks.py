@@ -14,6 +14,10 @@ def ensure_personal_sessions():
     """Beat job: re-attach personal Zalo sessions the sidecar lost (restart, dropped link)."""
     if not settings.ZALO_PERSONAL_UNOFFICIAL_ENABLED:
         return {}
+    from common import cluster
+
+    if not cluster.is_leader():
+        return {"standby": 1}  # two-machine mode: only the active machine holds sessions
     results: dict[str, int] = {}
     channels = Channel.objects.filter(
         channel_type=ChannelType.ZALO_PERSONAL, is_active=True, status=Channel.Status.ACTIVE

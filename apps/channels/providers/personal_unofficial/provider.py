@@ -17,11 +17,20 @@ from django.db import transaction
 from django.utils import timezone
 
 from ..base import ChannelEvent, ChannelProvider, InboundMessage, SendResult
-from .adapter import AdapterSendResult, RestrictionDetected, SidecarError, get_adapter
+from .adapter import (
+    AdapterSendResult,
+    RestrictionDetected,
+    SidecarError,
+    SidecarStandby,
+    get_adapter,
+)
 from .limits import check_send
 
 SIGNATURE_HEADER = "X-ZP-Signature"
 TIMESTAMP_HEADER = "X-ZP-Timestamp"
+# Two-machine mode: a send refused because this machine is on standby is retried this much
+# later (by then the takeover is done and the job runs on the active machine's worker).
+STANDBY_RETRY_SECONDS = 20
 
 
 def sign(secret: str, timestamp: str, body: bytes) -> str:
@@ -194,9 +203,15 @@ class PersonalUnofficialProvider(ChannelProvider):
     def send_text(self, recipient_id: str, text: str) -> SendResult:
         from apps.channels.models import Channel
         from apps.contacts.models import Contact
+        from common import cluster
 
         from . import control
 
+        if not cluster.is_leader():
+            # Two-machine mode: only the active machine holds the Zalo session.
+            return SendResult(
+                ok=False, error="cluster:standby", retry_after_seconds=STANDBY_RETRY_SECONDS
+            )
         with transaction.atomic():
             # Row lock: serializes sends of one channel so the caps cannot be overrun.
             channel = Channel.objects.select_for_update().get(pk=self.channel.pk)
@@ -214,6 +229,10 @@ class PersonalUnofficialProvider(ChannelProvider):
                 result = get_adapter().send_text(channel, recipient_id, text)
             except RestrictionDetected as exc:
                 restriction = exc
+            except SidecarStandby:
+                return SendResult(
+                    ok=False, error="cluster:standby", retry_after_seconds=STANDBY_RETRY_SECONDS
+                )
             except SidecarError as exc:
                 restriction, result = None, AdapterSendResult(ok=False, error=str(exc))
             else:

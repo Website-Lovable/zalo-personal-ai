@@ -143,6 +143,11 @@ class SidecarError(Exception):
     """The sidecar could not be reached or answered with an unexpected response."""
 
 
+class SidecarStandby(SidecarError):
+    """Two-machine mode: this machine's sidecar is on standby (another machine is active).
+    Temporary by nature: never a restriction sign, never counted as a failed send."""
+
+
 class SidecarAdapter(PersonalSessionAdapter):
     """Talks to the Node sidecar (``sidecar/zalo-personal``, zca-js 2.4.0) over HTTP.
 
@@ -183,7 +188,12 @@ class SidecarAdapter(PersonalSessionAdapter):
             data = response.json()
         except ValueError as exc:
             raise SidecarError(f"sidecar returned HTTP {response.status_code}") from exc
-        return response.status_code, data if isinstance(data, dict) else {}
+        data = data if isinstance(data, dict) else {}
+        if response.status_code == 409 and data.get("error") == "standby":
+            # Must not reach _restore(): it would read this as an expired session and stop
+            # the channel.
+            raise SidecarStandby("sidecar on standby (another machine is active)")
+        return response.status_code, data
 
     @staticmethod
     def _key(channel) -> str:

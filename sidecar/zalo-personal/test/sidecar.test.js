@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
 import { classifyClose, classifyError } from "../src/classify.js";
+import { makeFence } from "../src/fence.js";
 import { createServer, EMIT_DELAYS_MS, makeEmitter } from "../src/server.js";
 import { attachmentOf, LoginState, SessionManager } from "../src/sessions.js";
 import { sign, signedHeaders, verify } from "../src/signing.js";
@@ -632,4 +633,60 @@ test("emitter gives up after the schedule and does not retry 4xx", async () => {
   });
   await rejected(KEY, { type: "message" });
   assert.equal(calls, 1);
+});
+
+test("fence: standby closes sessions, leader re-opens, unreachable Django means standby", async () => {
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  const api = fakeApi();
+  manager.attach(KEY, api, "acc-1");
+  let answer = { leader: true };
+  const fetchImpl = async () => {
+    if (answer instanceof Error) throw answer;
+    return { ok: true, json: async () => answer };
+  };
+  const fence = makeFence({ statusUrl: "http://web/cluster/status/", manager, fetchImpl });
+  assert.equal(fence.isActive(), false); // starts on standby until Django says otherwise
+  assert.equal(await fence.check(), true);
+  assert.equal(manager.sessions.size, 1);
+  answer = { leader: false };
+  assert.equal(await fence.check(), false);
+  assert.equal(manager.sessions.size, 0);
+  assert.equal(api.listener.started, false);
+  answer = { leader: true };
+  assert.equal(await fence.check(), true);
+  manager.attach(KEY, fakeApi(), "acc-1");
+  answer = new Error("down");
+  assert.equal(await fence.check(), true); // one blip is tolerated
+  assert.equal(await fence.check(), true);
+  assert.equal(await fence.check(), false); // third failure in a row: standby
+  assert.equal(manager.sessions.size, 0);
+});
+
+test("HTTP server refuses session work with 409 standby while fenced", async () => {
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, fakeApi(), "acc-1");
+  let active = false;
+  const fence = { isActive: () => active };
+  const server = createServer({ manager, secret: SECRET, fence });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, payload) => {
+    const body = Buffer.from(JSON.stringify(payload));
+    return fetch(`${base}${path}`, { method: "POST", body, headers: signedHeaders(SECRET, body) });
+  };
+  try {
+    assert.equal((await (await fetch(`${base}/healthz`)).json()).active, false);
+    const send = await post(`/v1/sessions/${KEY}/send`, { thread_id: "u1", text: "hi" });
+    assert.equal(send.status, 409);
+    assert.deepEqual(await send.json(), { error: "standby" });
+    const restore = await post(`/v1/sessions/${KEY}/restore`, { session: "x" });
+    assert.equal(restore.status, 409);
+    const state = await post(`/v1/sessions/${KEY}/state`, {});
+    assert.equal(state.status, 200); // read-only calls still answer
+    active = true;
+    const ok = await post(`/v1/sessions/${KEY}/send`, { thread_id: "u1", text: "hi" });
+    assert.equal(ok.status, 200);
+  } finally {
+    server.close();
+  }
 });
