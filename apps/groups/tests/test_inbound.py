@@ -9,7 +9,7 @@ from tests.factories import ChannelFactory
 pytestmark = pytest.mark.django_db
 
 
-def _event(group_id="g1", sender_name="Phan Quỳnh", msg_id="m1", **raw):
+def _event(group_id="g1", sender_name="Phan Quỳnh", msg_id="m1", outbound=False, **raw):
     message = InboundMessage(
         sender_id="u9",
         text="anh sơn ơi",
@@ -24,6 +24,7 @@ def _event(group_id="g1", sender_name="Phan Quỳnh", msg_id="m1", **raw):
         dedupe_key=f"group:{group_id}:{msg_id}",
         user_id=group_id,
         message=message,
+        outbound=outbound,
     )
 
 
@@ -46,3 +47,49 @@ def test_a_group_first_seen_from_a_message_has_no_made_up_name():
     channel = ChannelFactory(channel_type="zalo_personal")
     handle_group_message(channel, _event(group_id="g-new"))
     assert ZaloGroup.objects.get(zalo_group_id="g-new").name == ""
+
+
+def _active_group(channel):
+    return ZaloGroup.objects.create(
+        tenant=channel.tenant,
+        channel=channel,
+        zalo_group_id="g1",
+        status=GroupStatus.ACTIVE,
+    )
+
+
+def test_zalos_echo_of_the_assistants_own_reply_is_not_stored_twice():
+    # Field report (2026-12-03): each reply was stored twice (ours + Zalo's echo), so 2 replies
+    # used up a budget of 4 and the next direct @ got silence.
+    from apps.groups.models import GroupMessage
+
+    channel = ChannelFactory(channel_type="zalo_personal")
+    group = _active_group(channel)
+    GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        zalo_msg_id="out1",
+        text="@Lan xin chào",
+        idempotency_key="zalogroup-out:1",
+        zalo_timestamp=timezone.now(),
+    )
+    echo = _event(msg_id="out1", outbound=True)
+    assert handle_group_message(channel, echo) is False
+    assert GroupMessage.objects.filter(group=group).count() == 1
+
+
+def test_a_direct_ask_over_the_budget_still_gets_a_held_draft(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from apps.groups import tasks
+
+    queued = []
+    monkeypatch.setattr(tasks.generate_group_reply_draft, "delay", queued.append)
+    channel = ChannelFactory(channel_type="zalo_personal")
+    group = _active_group(channel)
+    group.max_replies_per_hour = 0
+    group.save()
+    with django_capture_on_commit_callbacks(execute=True):
+        assert handle_group_message(channel, _event(mentions_me=True)) is True
+    assert len(queued) == 1

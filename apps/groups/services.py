@@ -23,6 +23,14 @@ def max_active_groups(tenant) -> int | None:
     return PLAN_MAX_ACTIVE_GROUPS.get(tenant.subscription_tier, 1)
 
 
+#: ``GroupMessage.idempotency_key`` prefix of a reply this app sent (vs. Zalo's echo of it).
+APP_SENT_PREFIX = "zalogroup-out:"
+
+#: Speech-budget reasons: the message was a direct ask, so it still gets a draft (held with the
+#: reason shown) instead of vanishing without a trace.
+RATE_REASONS = ("rate_hour", "rate_day")
+
+
 class SendNotAllowed(Exception):
     """Human-readable (Vietnamese) reason a draft could not go out just now."""
 
@@ -77,16 +85,19 @@ def decide(group: ZaloGroup, message: GroupMessage, now=None) -> SpeakDecision:
     if not (message.mentions_me or message.replies_to_me):
         return SpeakDecision(False, "no_direct_signal")
 
+    # Count only replies the assistant itself sent: Zalo echoes every one back as an outbound
+    # event, and counting both halves made 2 replies look like 4 (the budget ran out early).
+    sent_by_app = GroupMessage.objects.filter(
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        idempotency_key__startswith=APP_SENT_PREFIX,
+    )
     hour_ago = now - timedelta(hours=1)
     today_local = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
-    sent_hour = GroupMessage.objects.filter(
-        group=group, direction=GroupMessage.Direction.OUTBOUND, created_at__gte=hour_ago
-    ).count()
+    sent_hour = sent_by_app.filter(created_at__gte=hour_ago).count()
     if sent_hour >= group.max_replies_per_hour:
         return SpeakDecision(False, "rate_hour")
-    sent_day = GroupMessage.objects.filter(
-        group=group, direction=GroupMessage.Direction.OUTBOUND, created_at__gte=today_local
-    ).count()
+    sent_day = sent_by_app.filter(created_at__gte=today_local).count()
     if sent_day >= group.max_replies_per_day:
         return SpeakDecision(False, "rate_day")
     return SpeakDecision(True, "mentioned" if message.mentions_me else "quoted")
@@ -170,7 +181,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
     if not group.is_active:
         raise SendNotAllowed("Nhóm không còn đang chạy.")
     decision = decide(group, draft.trigger_message)
-    if not decision.should_reply and decision.reason in ("rate_hour", "rate_day"):
+    if not decision.should_reply and decision.reason in RATE_REASONS:
         raise SendNotAllowed("Đã đạt hạn mức số lần trả lời của nhóm, thử lại sau.")
     try:
         result = get_adapter().send_group_text(
@@ -206,7 +217,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             zalo_msg_id=result.message_id,
             text=text,
             zalo_timestamp=timezone.now(),
-            idempotency_key=f"zalogroup-out:{draft.pk}",
+            idempotency_key=f"{APP_SENT_PREFIX}{draft.pk}",
             data_origin=group.data_origin,
         )
     return draft
