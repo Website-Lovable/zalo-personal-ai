@@ -44,7 +44,12 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     queryset = ZaloGroup.objects.select_related("channel")
     filterset_fields = ["status", "channel", "data_origin"]
     search_fields = ["name", "zalo_group_id"]
-    action_roles = {"enable": "owner", "disable": "owner", "sync": "admin"}
+    action_roles = {
+        "enable": "owner",
+        "disable": "owner",
+        "sync": "admin",
+        "auto_send": "owner",
+    }
 
     def get_queryset(self):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
@@ -115,9 +120,26 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         """Tạm dừng trợ lý cho nhóm này. Có thể bật lại sau."""
         group = self.get_object()
         group.status = GroupStatus.PAUSED
-        group.save(update_fields=["status", "updated_at"])
+        group.auto_send = False  # bật lại nhóm sau này phải tự xác nhận lại tự động gửi
+        group.save(update_fields=["status", "auto_send", "updated_at"])
         services.sync_allowlist(group.channel)
         self._audit("disabled", group)
+        return Response(self.get_serializer(group).data)
+
+    @extend_schema(request=None, responses=ZaloGroupSerializer)
+    @action(detail=True, methods=["post"], url_path="auto-send")
+    def auto_send(self, request, pk=None):
+        """Bật/tắt tự động gửi bản nháp cho nhóm này, không chờ duyệt từng tin.
+
+        Mặc định TẮT (CLAUDE.md rule 3). Chỉ owner mới bật được, và chỉ cho nhóm đang chạy —
+        đây là owner tự xác nhận rủi ro cho riêng nhóm đó, không áp dụng ngược cho nhóm khác.
+        """
+        group = self.get_object()
+        if not group.is_active:
+            raise ValidationError({"detail": "Chỉ bật tự động gửi cho nhóm đang chạy."})
+        group.auto_send = not group.auto_send
+        group.save(update_fields=["auto_send", "updated_at"])
+        self._audit("auto_send_enabled" if group.auto_send else "auto_send_disabled", group)
         return Response(self.get_serializer(group).data)
 
     @action(detail=True, methods=["get"])

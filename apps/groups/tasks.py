@@ -35,7 +35,7 @@ def generate_group_reply_draft(group_message_id: int) -> None:
     record_usage(message.tenant, result, purpose="group_reply")
     if result.refused or not result.text.strip():
         return
-    GroupReplyDraft.objects.create(
+    draft = GroupReplyDraft.objects.create(
         tenant=message.tenant,
         group=message.group,
         trigger_message=message,
@@ -44,3 +44,10 @@ def generate_group_reply_draft(group_message_id: int) -> None:
         mention_name=message.from_name,
         data_origin=message.data_origin,
     )
+    if message.group.auto_send:
+        from .services import SendNotAllowed, send_draft
+
+        try:
+            send_draft(draft, text=draft.draft_text, user=None)
+        except SendNotAllowed:
+            pass  # stays pending for a human to review (e.g. rate limit hit meanwhile)

@@ -80,6 +80,42 @@ def test_enable_is_blocked_past_the_plan_limit(client_a, tenant_a):
     assert second.status == GroupStatus.OFF
 
 
+def test_auto_send_toggles_on_an_active_group(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.ACTIVE)
+    response = client_a.post(f"/api/groups/{group.pk}/auto-send/")
+    assert response.status_code == 200, response.json()
+    group.refresh_from_db()
+    assert group.auto_send is True
+    response = client_a.post(f"/api/groups/{group.pk}/auto-send/")
+    assert response.status_code == 200
+    group.refresh_from_db()
+    assert group.auto_send is False
+
+
+def test_auto_send_requires_an_active_group(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.OFF)
+    response = client_a.post(f"/api/groups/{group.pk}/auto-send/")
+    assert response.status_code == 400
+    group.refresh_from_db()
+    assert group.auto_send is False
+
+
+def test_auto_send_requires_owner_role(tenant_a, admin_a):
+    from conftest import auth_client
+
+    group = _group(tenant_a, status=GroupStatus.ACTIVE)
+    client = auth_client(admin_a)
+    assert client.post(f"/api/groups/{group.pk}/auto-send/").status_code == 403
+
+
+def test_disable_turns_off_auto_send(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, auto_send=True)
+    response = client_a.post(f"/api/groups/{group.pk}/disable/")
+    assert response.status_code == 200
+    group.refresh_from_db()
+    assert group.auto_send is False
+
+
 def test_enable_requires_owner_role(tenant_a, admin_a):
     from conftest import auth_client
 

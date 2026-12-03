@@ -38,6 +38,10 @@ class ZaloGroup(TenantScopedModel):
     assistant_name = models.CharField(max_length=100, blank=True)
     max_replies_per_day = models.PositiveIntegerField(default=12)
     max_replies_per_hour = models.PositiveIntegerField(default=4)
+    # Mặc định TẮT (CLAUDE.md rule 3: AI chỉ đề xuất). Chỉ owner mới được bật, giống xác nhận
+    # rủi ro bằng văn bản ở rule 2 — bật rồi thì bản nháp đạt tốc độ cho phép sẽ tự gửi luôn,
+    # không chờ duyệt từng tin.
+    auto_send = models.BooleanField(default=False)
     enabled_by = models.ForeignKey(
         "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
