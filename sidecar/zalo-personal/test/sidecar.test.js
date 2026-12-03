@@ -160,6 +160,26 @@ test("a group on the allowlist is forwarded with mentions, quote and mentions_me
   assert.equal(events.length, 1);
 });
 
+test("a group dropped for not being on the allowlist is logged (id only, no content)", async () => {
+  const api = fakeApi({ ownId: "me-1" });
+  const logs = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async () => {},
+    log: (...args) => logs.push(args),
+  });
+  manager.attach(KEY, api, "me-1");
+  manager.setGroupAllowlist(KEY, ["g1"]);
+  api.listener.emit("message", {
+    type: 1,
+    threadId: "g2",
+    data: { msgId: "20", content: "nội dung bí mật của nhóm" },
+  });
+  assert.equal(logs.length, 1);
+  assert.deepEqual(logs[0], ["group message dropped: not on allowlist", KEY, "g2"]);
+  assert.ok(!logs.some((args) => args.some((a) => String(a).includes("bí mật"))));
+});
+
 test("an @all mention counts as mentioning the assistant too (uid \"-1\" sentinel)", async () => {
   const api = fakeApi({ ownId: "me-1" });
   const events = [];
