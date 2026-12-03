@@ -147,3 +147,17 @@ def test_zalos_echo_of_our_own_reply_does_not_count_against_the_budget():
             zalo_timestamp=timezone.now(),
         )
     assert decide(group, message).should_reply is True
+
+
+def test_zero_means_no_limit_on_replies():
+    group = _group(max_replies_per_hour=0, max_replies_per_day=0)
+    message = _inbound(group, mentions_me=True, zalo_msg_id="trigger")
+    for i in range(30):
+        GroupMessage.objects.create(
+            tenant=group.tenant,
+            group=group,
+            direction=GroupMessage.Direction.OUTBOUND,
+            idempotency_key=f"zalogroup-out:{i}",
+            zalo_timestamp=timezone.now(),
+        )
+    assert decide(group, message).should_reply is True

@@ -88,8 +88,17 @@ def test_a_direct_ask_over_the_budget_still_gets_a_held_draft(
     monkeypatch.setattr(tasks.generate_group_reply_draft, "delay", queued.append)
     channel = ChannelFactory(channel_type="zalo_personal")
     group = _active_group(channel)
-    group.max_replies_per_hour = 0
+    group.max_replies_per_hour = 1
     group.save()
+    from apps.groups.models import GroupMessage
+
+    GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        idempotency_key="zalogroup-out:1",
+        zalo_timestamp=timezone.now(),
+    )
     with django_capture_on_commit_callbacks(execute=True):
         assert handle_group_message(channel, _event(mentions_me=True)) is True
     assert len(queued) == 1

@@ -95,10 +95,10 @@ def decide(group: ZaloGroup, message: GroupMessage, now=None) -> SpeakDecision:
     hour_ago = now - timedelta(hours=1)
     today_local = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     sent_hour = sent_by_app.filter(created_at__gte=hour_ago).count()
-    if sent_hour >= group.max_replies_per_hour:
+    if group.max_replies_per_hour and sent_hour >= group.max_replies_per_hour:
         return SpeakDecision(False, "rate_hour")
     sent_day = sent_by_app.filter(created_at__gte=today_local).count()
-    if sent_day >= group.max_replies_per_day:
+    if group.max_replies_per_day and sent_day >= group.max_replies_per_day:
         return SpeakDecision(False, "rate_day")
     return SpeakDecision(True, "mentioned" if message.mentions_me else "quoted")
 
