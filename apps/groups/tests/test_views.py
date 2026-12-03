@@ -301,3 +301,10 @@ def test_dashboard_stats_count_pending_group_drafts(client_a, client_b, tenant_a
     _draft(_group(tenant_a))
     assert client_a.get("/api/dashboard/stats/").json()["pending_group_drafts"] == 1
     assert client_b.get("/api/dashboard/stats/").json()["pending_group_drafts"] == 0
+
+
+def test_held_auto_send_draft_exposes_why_it_was_held(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, auto_send=True)
+    _draft(group, hold_reason="Không gửi được: mất kết nối")
+    row = client_a.get("/api/group-drafts/?status=pending").json()["results"][0]
+    assert row["hold_reason"] == "Không gửi được: mất kết nối"
