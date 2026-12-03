@@ -322,21 +322,28 @@ export class SessionManager {
       content.msg = `${label} ${text}`;
       content.mentions = [{ uid: String(mentionUid), pos: 0, len: label.length }];
     }
-    if (quote && quote.msg_id) {
-      content.quote = {
-        msgId: quote.msg_id,
-        cliMsgId: Number(quote.msg_id) || 0,
-        globalMsgId: Number(quote.msg_id) || 0,
-        uidFrom: String(quote.from_id ?? ""),
-        ts: Date.now(),
-        ttl: 0,
-      };
-    }
-    try {
-      const response = await entry.api.sendMessage(content, threadId, THREAD_GROUP);
-      const messageId = response?.message?.msgId;
-      return { status: 200, body: { ok: true, message_id: String(messageId ?? "") } };
-    } catch (error) {
+    // zca-js reads ``content``/``msgType`` of the quoted message; leaving them out made every
+    // quoted group send throw a TypeError ("reading 'thumb'") and the reply silently never
+    // went out. The quoted message is described as plain text, which zca-js supports.
+    const quoted =
+      quote && quote.msg_id
+        ? {
+            content: String(quote.text ?? ""),
+            msgType: "webchat",
+            propertyExt: undefined,
+            uidFrom: String(quote.from_id ?? ""),
+            msgId: quote.msg_id,
+            cliMsgId: quote.msg_id,
+            ts: Number(quote.ts) || Date.now(),
+            ttl: 0,
+          }
+        : null;
+    const attempt = async (withQuote) => {
+      const body = withQuote && quoted ? { ...content, quote: quoted } : content;
+      const response = await entry.api.sendMessage(body, threadId, THREAD_GROUP);
+      return { status: 200, body: { ok: true, message_id: String(response?.message?.msgId ?? "") } };
+    };
+    const failure = (error) => {
       const restriction = classifyError(error);
       if (restriction) this.stop(key);
       return {
@@ -347,6 +354,21 @@ export class SessionManager {
           ...(restriction ? { restriction } : {}),
         },
       };
+    };
+    try {
+      return await attempt(true);
+    } catch (error) {
+      // A reply that cannot quote still reaches the group: losing the answer is worse than
+      // losing the little quote bubble.
+      if (quoted && !classifyError(error)) {
+        this.log("group send with quote failed, retrying without", key, error?.name ?? "error");
+        try {
+          return await attempt(false);
+        } catch (retryError) {
+          return failure(retryError);
+        }
+      }
+      return failure(error);
     }
   }
 

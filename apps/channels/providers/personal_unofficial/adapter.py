@@ -124,6 +124,9 @@ class PersonalSessionAdapter(ABC):
         mention_uid: str = "",
         mention_name: str = "",
         quote_msg_id: str = "",
+        quote_from_id: str = "",
+        quote_text: str = "",
+        quote_ts_ms: int = 0,
     ) -> AdapterSendResult:
         """Reply in a group, @-mentioning the person who asked. Raise ``RestrictionDetected``
         on restriction signs, same as ``send_text``."""
@@ -289,7 +292,17 @@ class SidecarAdapter(PersonalSessionAdapter):
         )
 
     def send_group_text(
-        self, channel, group_id, text, *, mention_uid="", mention_name="", quote_msg_id=""
+        self,
+        channel,
+        group_id,
+        text,
+        *,
+        mention_uid="",
+        mention_name="",
+        quote_msg_id="",
+        quote_from_id="",
+        quote_text="",
+        quote_ts_ms=0,
     ) -> AdapterSendResult:
         path = f"/v1/sessions/{self._key(channel)}/groups/send"
         payload = {"thread_id": group_id, "text": text}
@@ -297,7 +310,12 @@ class SidecarAdapter(PersonalSessionAdapter):
             payload["mention_uid"] = mention_uid
             payload["mention_name"] = mention_name
         if quote_msg_id:
-            payload["quote"] = {"msg_id": quote_msg_id}
+            payload["quote"] = {
+                "msg_id": quote_msg_id,
+                "from_id": quote_from_id,
+                "text": quote_text[:500],
+                "ts": quote_ts_ms,
+            }
         status, data = self._request("POST", path, payload)
         if status == 409 and data.get("error") == "no_session":
             self._restore(channel)

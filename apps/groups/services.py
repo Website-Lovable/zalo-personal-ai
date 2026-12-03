@@ -147,6 +147,10 @@ def sync_allowlist(channel) -> None:
         pass
 
 
+def _epoch_ms(moment) -> int:
+    return int(moment.timestamp() * 1000) if moment else 0
+
+
 def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
     """Send an approved (or edited) draft now. Re-checks the speech budget at send time,
     since time has passed since the draft was written and another draft may have used it up.
@@ -176,6 +180,9 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             mention_uid=draft.mention_uid,
             mention_name=draft.mention_name,
             quote_msg_id=draft.trigger_message.zalo_msg_id,
+            quote_from_id=draft.trigger_message.from_zalo_uid,
+            quote_text=draft.trigger_message.text,
+            quote_ts_ms=_epoch_ms(draft.trigger_message.zalo_timestamp),
         )
     except RestrictionDetected as exc:
         raise SendNotAllowed(f"Zalo có dấu hiệu hạn chế: {exc}") from exc
@@ -188,7 +195,10 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
         draft.handled_by = user
         draft.handled_at = timezone.now()
         draft.draft_text = text
-        draft.save(update_fields=["status", "handled_by", "handled_at", "draft_text"])
+        draft.hold_reason = ""
+        draft.save(
+            update_fields=["status", "handled_by", "handled_at", "draft_text", "hold_reason"]
+        )
         GroupMessage.objects.create(
             tenant=group.tenant,
             group=group,
