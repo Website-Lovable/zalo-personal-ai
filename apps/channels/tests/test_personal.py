@@ -986,6 +986,25 @@ def test_lost_session_is_reattached_by_the_beat_job(enabled, live):
     assert FakePersonalAdapter.restores == 1
 
 
+def test_keep_alive_repushes_the_group_allowlist_every_tick(enabled, live):
+    # Field report (2026-12-03): a deploy restarted the sidecar, the session came back by
+    # itself, but the group allowlist (kept only in the sidecar's memory) stayed empty —
+    # a group the owner had already bật looked "active" in Django yet never forwarded a
+    # single message, because nothing re-pushed the allowlist except clicking bật/tắt again.
+    from apps.groups.models import GroupStatus, ZaloGroup
+
+    group = ZaloGroup.objects.create(
+        tenant=live.tenant, channel=live, zalo_group_id="g1", status=GroupStatus.ACTIVE
+    )
+    assert ensure_personal_sessions() == {"restored": 1}
+    assert FakePersonalAdapter.group_allowlists.get(live.pk) == [group.zalo_group_id]
+
+    # The sidecar "forgets" again (simulated restart) without anyone touching bật/tắt.
+    FakePersonalAdapter.group_allowlists[live.pk] = []
+    assert ensure_personal_sessions() == {"live": 1}
+    assert FakePersonalAdapter.group_allowlists.get(live.pk) == [group.zalo_group_id]
+
+
 def test_keep_alive_never_touches_stopped_or_unready_channels(enabled, live, owner_a):
     live.config = {**live.config, "emergency_stop": {"by": owner_a.pk}}
     live.save()

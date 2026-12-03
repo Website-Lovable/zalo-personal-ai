@@ -210,7 +210,13 @@ export class SessionManager {
       if (message.type === THREAD_GROUP) {
         const allowed = this.groupAllowlists.get(key);
         // Not bật trong Django: content never leaves this process, same boundary as before.
-        if (!isGroupAllowed(allowed, message.threadId)) return;
+        // Also logged (id only, never content): an empty/missing allowlist here after this
+        // process restarted and the owner never re-toggled bật/tắt looks identical to "not
+        // bật" from inside this file, and used to go completely silent either way.
+        if (!isGroupAllowed(allowed, message.threadId)) {
+          this.log("group message dropped: not on allowlist", key, message.threadId);
+          return;
+        }
       } else if (message.type !== THREAD_USER) {
         return;
       }

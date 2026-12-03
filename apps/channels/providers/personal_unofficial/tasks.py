@@ -39,6 +39,24 @@ def _keep_one(channel) -> str:
     if not cache.add(lock, 1, timeout=60):
         return "busy"  # another worker is restoring this session right now
     try:
-        return control.keep_session(channel)
+        outcome = control.keep_session(channel)
+        if outcome in ("live", "restored"):
+            _resync_group_allowlist(channel)
+        return outcome
     finally:
         cache.delete(lock)
+
+
+def _resync_group_allowlist(channel) -> None:
+    """Re-push this channel's active-group allowlist on every keep-alive tick.
+
+    The sidecar only keeps the allowlist in memory (``sessions.js``), so a restart drops it
+    even though the session itself comes back — a group then looks "active" in Django but
+    stays silently deaf until someone happens to toggle enable/disable again. ``apps.groups``
+    is an optional add-on (not every tenant uses it), so this is a soft, best-effort import.
+    """
+    try:
+        from apps.groups.services import sync_allowlist
+    except ImportError:  # apps.groups not installed for this deployment
+        return
+    sync_allowlist(channel)
