@@ -21,15 +21,19 @@ def _group(tenant, **kwargs):
     return ZaloGroup.objects.create(**defaults)
 
 
+_seq = iter(range(1, 10_000))
+
+
 def _draft(group, **kwargs):
+    n = next(_seq)
     message = GroupMessage.objects.create(
         tenant=group.tenant,
         group=group,
         direction=GroupMessage.Direction.INBOUND,
-        zalo_msg_id="m1",
+        zalo_msg_id=f"m{n}",
         text="Học phí bao nhiêu ạ?",
         mentions_me=True,
-        idempotency_key=f"test:{group.pk}:trigger",
+        idempotency_key=f"test:{group.pk}:trigger:{n}",
         zalo_timestamp=timezone.now(),
     )
     defaults = {
@@ -215,3 +219,92 @@ def test_sync_requires_admin_role(tenant_a, viewer_a):
     ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
     client = auth_client(viewer_a)
     assert client.post("/api/groups/sync/").status_code == 403
+
+
+# --- Review-screen fields: which group, who asked, who sent (UI clarity) -----------------
+
+
+def test_draft_names_its_target_group_and_asker(client_a, tenant_a):
+    group = _group(tenant_a, name="Lớp AI K5", status=GroupStatus.ACTIVE, auto_send=True)
+    _draft(group)
+    row = client_a.get("/api/group-drafts/?status=pending").json()["results"][0]
+    assert row["group_name"] == "Lớp AI K5"
+    assert row["group_status"] == "active"
+    assert row["group_auto_send"] is True
+    assert row["trigger_text"] == "Học phí bao nhiêu ạ?"
+    assert row["trigger_at"]
+    assert row["sent_by"] == ""
+    assert row["hold_reason"] == ""
+
+
+def test_draft_group_name_falls_back_to_zalo_id_when_unnamed(client_a, tenant_a):
+    _draft(_group(tenant_a, zalo_group_id="g-77", name=""))
+    row = client_a.get("/api/group-drafts/").json()["results"][0]
+    assert row["group_name"] == "Nhóm g-77"
+
+
+def test_sent_draft_says_whether_auto_or_who_sent_it(client_a, tenant_a, owner_a):
+    group = _group(tenant_a, name="Lớp AI K5")
+    auto = _draft(group, status=GroupReplyDraft.Status.SENT, handled_at=timezone.now())
+    human = _draft(
+        _group(tenant_a, zalo_group_id="g2", name="Lớp B"),
+        status=GroupReplyDraft.Status.SENT,
+        handled_by=owner_a,
+        handled_at=timezone.now(),
+    )
+    rows = {r["id"]: r for r in client_a.get("/api/group-drafts/?status=sent").json()["results"]}
+    assert rows[auto.pk]["sent_by"] == "auto"
+    assert rows[auto.pk]["handled_by_name"] == ""
+    assert rows[human.pk]["sent_by"] == "human"
+    assert rows[human.pk]["handled_by_name"] == (owner_a.get_full_name() or owner_a.username)
+
+
+def test_draft_counts_by_status_and_group_are_tenant_scoped(client_a, client_b, tenant_a, tenant_b):
+    g1 = _group(tenant_a, zalo_group_id="g1")
+    g2 = _group(tenant_a, zalo_group_id="g2")
+    _draft(g1)
+    _draft(g2)
+    _draft(g2, status=GroupReplyDraft.Status.SENT)
+    _draft(_group(tenant_b, zalo_group_id="other"))
+    counts = client_a.get("/api/group-drafts/counts/").json()
+    assert counts["pending"] == 2 and counts["sent"] == 1 and counts["rejected"] == 0
+    only_g2 = client_a.get(f"/api/group-drafts/counts/?group={g2.pk}").json()
+    assert only_g2["pending"] == 1 and only_g2["sent"] == 1
+    assert client_b.get("/api/group-drafts/counts/").json()["pending"] == 1
+    assert client_a.get("/api/group-drafts/counts/?group=abc").status_code == 400
+
+
+def test_draft_list_filters_by_group(client_a, tenant_a):
+    g1 = _group(tenant_a, zalo_group_id="g1")
+    g2 = _group(tenant_a, zalo_group_id="g2")
+    _draft(g1)
+    target = _draft(g2)
+    rows = client_a.get(f"/api/group-drafts/?group={g2.pk}").json()["results"]
+    assert [r["id"] for r in rows] == [target.pk]
+
+
+def test_group_list_shows_pending_count_and_last_sent(client_a, tenant_a):
+    group = _group(tenant_a, zalo_group_id="g1")
+    idle = _group(tenant_a, zalo_group_id="g2")
+    _draft(group)
+    _draft(group)
+    sent_at = timezone.now()
+    _draft(group, status=GroupReplyDraft.Status.SENT, handled_at=sent_at)
+    rows = {r["id"]: r for r in client_a.get("/api/groups/").json()["results"]}
+    assert rows[group.pk]["pending_drafts"] == 2
+    assert rows[group.pk]["last_sent_at"] is not None
+    assert rows[idle.pk]["pending_drafts"] == 0
+    assert rows[idle.pk]["last_sent_at"] is None
+
+
+def test_dashboard_stats_count_pending_group_drafts(client_a, client_b, tenant_a):
+    _draft(_group(tenant_a))
+    assert client_a.get("/api/dashboard/stats/").json()["pending_group_drafts"] == 1
+    assert client_b.get("/api/dashboard/stats/").json()["pending_group_drafts"] == 0
+
+
+def test_held_auto_send_draft_exposes_why_it_was_held(client_a, tenant_a):
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, auto_send=True)
+    _draft(group, hold_reason="Không gửi được: mất kết nối")
+    row = client_a.get("/api/group-drafts/?status=pending").json()["results"][0]
+    assert row["hold_reason"] == "Không gửi được: mất kết nối"

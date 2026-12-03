@@ -15,6 +15,7 @@ from apps.ai_engine.models import AIControl, AIReplyLog, LLMUsage
 from apps.channels.models import Channel
 from apps.contacts.models import Contact
 from apps.conversations.models import Conversation, Message, PendingOwnerSend
+from apps.groups.models import GroupReplyDraft
 from apps.permissions.models import ApprovalQueue
 from common.models import AuditLog
 
@@ -59,6 +60,9 @@ def overview(tenant, user=None) -> dict:
     )
     data["pending_owner_sends"] = (
         PendingOwnerSend.objects.for_tenant(tenant).filter(status="pending").count()
+    )
+    data["pending_group_drafts"] = (
+        GroupReplyDraft.objects.for_tenant(tenant).filter(status="pending").count()
     )
     data |= (
         Message.objects.for_tenant(tenant)

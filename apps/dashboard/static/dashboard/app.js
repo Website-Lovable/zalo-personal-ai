@@ -236,7 +236,7 @@
     { href: "#/contacts", name: "Liên hệ", icon: "people", match: /^#\/contacts/ },
     { href: "#/owner-sends", name: "Chờ chủ gửi", icon: "send", badge: "pending_owner_sends", match: /^#\/owner-sends/, desktop: true },
     { href: "#/channels", name: "Kênh Zalo", icon: "channel", match: /^#\/channels/, desktop: true },
-    { href: "#/groups", name: "Nhóm Zalo", icon: "groups", match: /^#\/groups/, desktop: true },
+    { href: "#/groups", name: "Nhóm Zalo", icon: "groups", badge: "pending_group_drafts", match: /^#\/groups/, desktop: true },
     { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true },
     { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/settings/, desktop: true },
     { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|owner-sends|channels|groups|analytics|settings)/, mobile: true },
@@ -732,88 +732,241 @@
     });
   }
 
-  // Nhóm Zalo (Trợ lý nhóm học viên): bật/tắt nhóm, duyệt/gửi bản nháp trả lời.
+  // Nhóm Zalo (Trợ lý nhóm học viên): bật/tắt nhóm, duyệt/gửi tin trả lời trong nhóm.
+  // Every reply card names its target group first (the owner manages many groups and must
+  // never guess where a message is going), and handled replies stay visible in their own
+  // tabs with when/who/how they were sent.
   let groupQuery = "";
+  let groupDraftTab = "pending";
+  let groupDraftGroup = ""; // "" = mọi nhóm, otherwise the group id as a string
+  const GROUP_DRAFT_TABS = [["pending", "Chờ duyệt"], ["sent", "Đã gửi"], ["rejected", "Từ chối"], ["expired", "Hết hạn"]];
+  const groupLabel = (g) => g.name || "Nhóm " + g.zalo_group_id;
+
   async function viewGroups() {
-    current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created") viewGroups(); } };
+    current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created" || ev.type === "group_draft.updated") viewGroups(); } };
     await page("Nhóm Zalo", async () => {
-      const drafts = await api("/api/group-drafts/?status=pending");
-      const draftSection = h("div", { class: "stack" },
-        h("h2", { text: "Bản nháp chờ duyệt" }),
-        !drafts.results.length ? empty("Không có bản nháp nào đang chờ.")
-          : h("div", { class: "list" }, drafts.results.map(groupDraftCard)));
-      const syncBtn = can("admin") ? h("button", { class: "btn small", onclick: syncGroups, text: "Đồng bộ nhóm" }) : null;
-      const groupList = await searchableList({
-        placeholder: "Tìm nhóm theo tên…", query: () => groupQuery, setQuery: (q) => { groupQuery = q; },
-        url: (q) => "/api/groups/" + (q ? "?search=" + encodeURIComponent(q) : ""),
-        row: groupCard, emptyText: (q) => (q ? "Không tìm thấy nhóm nào." : "Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới."),
-      });
-      const groupSection = h("div", { class: "stack" },
-        h("div", { class: "row" }, h("h2", { class: "grow", text: "Danh sách nhóm" }), syncBtn),
-        groupList);
-      return h("div", { class: "stack" }, draftSection, groupSection);
+      const groupParam = groupDraftGroup ? "group=" + encodeURIComponent(groupDraftGroup) : "";
+      const [counts, drafts, groupsPage] = await Promise.all([
+        api("/api/group-drafts/counts/" + (groupParam ? "?" + groupParam : "")),
+        api("/api/group-drafts/?status=" + groupDraftTab + (groupParam ? "&" + groupParam : "")),
+        api("/api/groups/?page_size=200"),
+      ]);
+      const allGroups = groupsPage.results;
+      const byId = Object.fromEntries(allGroups.map((g) => [String(g.id), g]));
+      if (groupDraftGroup && !byId[groupDraftGroup]) groupDraftGroup = ""; // group gone / other tenant
+      return h("div", { class: "stack" }, groupOverview(allGroups), groupDraftSection(counts, drafts, allGroups, byId), await groupListSection());
     });
   }
 
-  async function syncGroups() {
+  // One-line health summary so the owner sees at a glance what is running and what waits.
+  function groupOverview(groups) {
+    const active = groups.filter((g) => g.status === "active");
+    const auto = active.filter((g) => g.auto_send);
+    const pending = groups.reduce((n, g) => n + (g.pending_drafts || 0), 0);
+    const heldInAuto = auto.filter((g) => g.pending_drafts).length;
+    return h("div", { class: "group-summary" },
+      summaryTile(active.length, "nhóm đang chạy"),
+      summaryTile(auto.length, "nhóm tự động gửi"),
+      summaryTile(pending, "tin chờ duyệt", pending > 0),
+      heldInAuto ? h("div", { class: "banner warn small group-summary-wide", text: `${heldInAuto} nhóm đang bật Tự động gửi nhưng vẫn có tin bị giữ lại chờ duyệt. Xem lý do trên từng tin bên dưới.` }) : null);
+  }
+  const summaryTile = (n, text, alert) => h("div", { class: "card kpi" + (alert ? " alert" : "") }, h("div", { class: "value", text: fmtNum(n) }), h("div", { class: "label", text }));
+
+  function groupDraftSection(counts, drafts, groups, byId) {
+    const tabs = h("div", { class: "tabs", role: "group", "aria-label": "Lọc theo trạng thái" },
+      GROUP_DRAFT_TABS.filter(([k]) => k !== "expired" || counts.expired || groupDraftTab === "expired").map(([k, t]) =>
+        h("button", { class: "btn small", "aria-pressed": String(groupDraftTab === k), onclick: () => { groupDraftTab = k; viewGroups(); }, text: `${t} (${fmtNum(counts[k] || 0)})` })));
+    const groupSelect = h("select", { "aria-label": "Lọc theo nhóm", class: "group-filter" },
+      h("option", { value: "", text: "Tất cả nhóm" }),
+      groups.map((g) => h("option", { value: String(g.id), selected: String(g.id) === groupDraftGroup ? true : null, text: groupLabel(g) + (g.pending_drafts ? ` (${g.pending_drafts} chờ)` : "") })));
+    groupSelect.addEventListener("change", () => { groupDraftGroup = groupSelect.value; viewGroups(); });
+    const filtered = groupDraftGroup && byId[groupDraftGroup];
+    const emptyText = {
+      pending: filtered ? `Nhóm “${groupLabel(filtered)}” không có tin nào chờ duyệt.` : "Không có tin nào chờ duyệt. Khi thành viên @ trợ lý hoặc trả lời tin của trợ lý, bản nháp sẽ hiện ở đây (nhóm bật Tự động gửi thì tin được gửi luôn và nằm ở tab Đã gửi).",
+      sent: "Chưa có tin nào được gửi" + (filtered ? " vào nhóm này." : "."),
+      rejected: "Chưa có tin nào bị từ chối.",
+      expired: "Không có tin nào hết hạn.",
+    }[groupDraftTab];
+    const list = drafts.results.length ? h("div", { class: "list" }, drafts.results.map(groupDraftCard)) : empty(emptyText);
+    return h("section", { class: "stack", id: "group-drafts" },
+      h("h2", { text: "Tin trả lời trong nhóm" }),
+      h("div", { class: "row group-filters" }, h("div", { class: "grow" }, tabs), groupSelect),
+      filtered ? h("div", { class: "row small" }, chip("Đang xem nhóm: " + groupLabel(filtered), "info"),
+        h("button", { class: "btn small ghost", onclick: () => { groupDraftGroup = ""; viewGroups(); }, text: "Bỏ lọc" })) : null,
+      list,
+      drafts.results.length ? moreButton(list, drafts.next, groupDraftCard) : null);
+  }
+
+  async function groupListSection() {
+    const syncBtn = can("admin") ? h("button", { class: "btn small", onclick: syncGroups, text: "Đồng bộ nhóm" }) : null;
+    const groupList = await searchableList({
+      placeholder: "Tìm nhóm theo tên…", query: () => groupQuery, setQuery: (q) => { groupQuery = q; },
+      url: (q) => "/api/groups/" + (q ? "?search=" + encodeURIComponent(q) : ""),
+      row: groupCard, emptyText: (q) => (q ? "Không tìm thấy nhóm nào." : "Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới."),
+    });
+    return h("section", { class: "stack" },
+      h("div", { class: "row" }, h("h2", { class: "grow", text: "Danh sách nhóm" }), syncBtn),
+      groupList);
+  }
+
+  // Jump to the reply list, filtered to one group.
+  function showGroupDrafts(g, tab) {
+    groupDraftGroup = String(g.id);
+    if (tab) groupDraftTab = tab;
+    viewGroups().then(() => { const el = document.getElementById("group-drafts"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  }
+
+  async function syncGroups(ev) {
+    const btn = ev && ev.currentTarget;
+    if (btn) { btn.disabled = true; btn.textContent = "Đang đồng bộ…"; }
     try {
       const groups = await api("/api/groups/sync/", { method: "POST" });
       toast(`Đã đồng bộ, tìm thấy ${groups.length} nhóm.`);
       viewGroups();
-    } catch (e) { toast(e.message, "error"); }
+    } catch (e) {
+      toast(e.message, "error");
+      if (btn) { btn.disabled = false; btn.textContent = "Đồng bộ nhóm"; }
+    }
+  }
+
+  // What the assistant does in this group right now, in plain words.
+  function groupModeText(g) {
+    if (g.status === "removed") return "Trợ lý đã bị mời ra khỏi nhóm này, không đọc và không gửi gì.";
+    if (g.status === "paused") return "Đang tạm dừng: trợ lý không đọc và không trả lời nhóm này.";
+    if (g.status !== "active") return "Chưa bật: trợ lý không đọc tin của nhóm này.";
+    return g.auto_send
+      ? "Tự động gửi: khi được @ hoặc trích dẫn, trợ lý trả lời ngay, không chờ duyệt."
+      : "Chờ duyệt: trợ lý soạn bản nháp, anh bấm Gửi thì tin mới vào nhóm.";
   }
 
   function groupCard(g) {
     const statusKind = { active: "ok", paused: "warn", removed: "danger", off: "" }[g.status] || "";
-    const toggle = async () => {
+    const busy = (btn, on, text) => { btn.disabled = on; if (text) btn.textContent = text; };
+    const toggle = async (ev) => {
+      const btn = ev.currentTarget;
       const turningOn = g.status !== "active";
-      if (turningOn && !confirm(`Bật trợ lý cho nhóm “${g.name || g.zalo_group_id}”?\n\nTrợ lý sẽ đọc tin trong nhóm và có thể tự trả lời khi được nhắc tên hoặc trả lời tin của mình, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày.`)) return;
+      if (turningOn && !confirm(`Bật trợ lý cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ đọc tin trong nhóm và soạn trả lời khi được nhắc tên hoặc khi có người trả lời tin của trợ lý, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày.`)) return;
+      if (!turningOn && !confirm(`Tạm dừng nhóm “${groupLabel(g)}”?\n\nTrợ lý ngừng đọc và trả lời nhóm này. Tự động gửi cũng sẽ tắt, khi bật lại cần bật lại tự động gửi.`)) return;
+      busy(btn, true, turningOn ? "Đang bật…" : "Đang dừng…");
       try {
         await api(`/api/groups/${g.id}/${turningOn ? "enable" : "disable"}/`, { method: "POST" });
-        toast(turningOn ? "Đã bật trợ lý cho nhóm." : "Đã tạm dừng nhóm.");
+        toast(turningOn ? `Đã bật trợ lý cho nhóm “${groupLabel(g)}”.` : `Đã tạm dừng nhóm “${groupLabel(g)}”.`);
         viewGroups();
-      } catch (e) { toast(e.message, "error"); }
+      } catch (e) { toast(e.message, "error"); busy(btn, false, turningOn ? "Bật trợ lý" : "Tạm dừng"); }
     };
-    const toggleAutoSend = async () => {
-      if (!g.auto_send && !confirm(`Bật tự động gửi cho nhóm “${g.name || g.zalo_group_id}”?\n\nTrợ lý sẽ gửi thẳng bản nháp vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày.`)) return;
+    const toggleAutoSend = async (ev) => {
+      const btn = ev.currentTarget;
+      if (!g.auto_send && !confirm(`Bật tự động gửi cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ gửi thẳng câu trả lời vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày. Tin nào không gửi được sẽ nằm lại ở “Chờ duyệt” kèm lý do.`)) return;
+      busy(btn, true, "Đang lưu…");
       try {
         await api(`/api/groups/${g.id}/auto-send/`, { method: "POST" });
-        toast(g.auto_send ? "Đã tắt tự động gửi." : "Đã bật tự động gửi.");
+        toast(g.auto_send ? `Đã tắt tự động gửi cho nhóm “${groupLabel(g)}”.` : `Đã bật tự động gửi cho nhóm “${groupLabel(g)}”.`);
         viewGroups();
-      } catch (e) { toast(e.message, "error"); }
+      } catch (e) { toast(e.message, "error"); busy(btn, false, g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi"); }
     };
+    const pendingBtn = g.pending_drafts
+      ? h("button", { class: "btn small pending-pill", onclick: () => showGroupDrafts(g, "pending"), text: `${g.pending_drafts} tin chờ duyệt →`, "aria-label": `Xem ${g.pending_drafts} tin chờ duyệt của nhóm ${groupLabel(g)}` })
+      : null;
     return h("article", { class: "card stack" },
-      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: g.name || g.zalo_group_id }), chip(label("group_status", g.status), statusKind), g.auto_send ? chip("Tự động gửi", "ok") : null, originChip(g.data_origin)),
-      h("div", { class: "row small muted" }, h("span", { text: `${fmtNum(g.member_count)} thành viên` }), h("span", { text: `Tối đa ${g.max_replies_per_hour}/giờ, ${g.max_replies_per_day}/ngày` })),
-      g.status === "removed" ? h("div", { class: "banner warn small", text: "Trợ lý đã bị mời ra khỏi nhóm này." })
-        : can("owner") ? h("div", { class: "row" },
-          h("button", { class: "btn small" + (g.status === "active" ? " danger" : " primary"), onclick: toggle, text: g.status === "active" ? "Tạm dừng" : "Bật trợ lý" }),
-          g.status === "active" ? h("button", { class: "btn small ghost", onclick: toggleAutoSend, text: g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi" }) : null) : null);
+      h("div", { class: "row" },
+        h("strong", { class: "grow ellipsis", text: groupLabel(g), title: groupLabel(g) }),
+        chip(label("group_status", g.status), statusKind),
+        g.status === "active" ? chip(g.auto_send ? "Tự động gửi" : "Chờ duyệt từng tin", g.auto_send ? "ok" : "") : null,
+        originChip(g.data_origin)),
+      h("div", { class: "small", text: groupModeText(g) }),
+      h("div", { class: "row small muted" },
+        h("span", { text: `${fmtNum(g.member_count)} thành viên` }),
+        h("span", { text: `· Tối đa ${g.max_replies_per_hour}/giờ, ${g.max_replies_per_day}/ngày` }),
+        h("span", { text: "· Lần gửi gần nhất: " + (g.last_sent_at ? fmtTime(g.last_sent_at) : "chưa có") })),
+      g.status === "removed" ? h("div", { class: "banner warn small", text: "Trợ lý đã bị mời ra khỏi nhóm này." }) : null,
+      h("div", { class: "row" },
+        pendingBtn,
+        h("button", { class: "btn small ghost", onclick: () => showGroupDrafts(g, g.pending_drafts ? "pending" : "sent"), text: "Xem tin của nhóm" }),
+        g.status !== "removed" && can("owner") ? h("button", { class: "btn small" + (g.status === "active" ? " ghost danger-text" : " primary"), onclick: toggle, text: g.status === "active" ? "Tạm dừng" : "Bật trợ lý" }) : null,
+        g.status === "active" && can("owner") ? h("button", { class: "btn small ghost", onclick: toggleAutoSend, text: g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi" }) : null));
+  }
+
+  // Why a pending reply did not go out on its own, in words the owner can act on.
+  function groupDraftHoldNote(d) {
+    if (d.status !== "pending") return null;
+    if (d.group_status !== "active") {
+      return h("div", { class: "banner warn small", text: `Nhóm đang ${label("group_status", d.group_status).toLowerCase()}, chưa gửi được. Bật lại nhóm trong “Danh sách nhóm” để gửi.` });
+    }
+    if (d.group_auto_send) {
+      return h("div", { class: "banner warn small" },
+        h("strong", { text: "Nhóm bật Tự động gửi nhưng tin này bị giữ lại." }),
+        h("span", { text: d.hold_reason ? "Lý do: " + d.hold_reason : "Lý do: chưa ghi nhận (thường là hết hạn mức trả lời của nhóm hoặc mất kết nối Zalo lúc gửi)." }),
+        h("span", { text: "Kiểm tra nội dung rồi bấm Gửi để gửi tay." }));
+    }
+    return d.hold_reason ? h("div", { class: "banner warn small", text: "Lần gửi trước lỗi: " + d.hold_reason }) : null;
   }
 
   function groupDraftCard(d) {
-    const text = h("textarea", { rows: "3" });
+    const pending = d.status === "pending";
+    const statusKind = { pending: "warn", sent: "ok", rejected: "danger", expired: "" }[d.status] || "";
+    const asker = d.trigger_from_name || "Thành viên";
+    const errorSlot = h("div", { role: "alert" });
+    const head = h("div", { class: "row" },
+      h("span", { class: "group-target grow" },
+        h("span", { class: "muted small", text: "Nhóm" }),
+        h("strong", { class: "ellipsis", text: d.group_name, title: d.group_name })),
+      chip(label("draft_status", d.status), statusKind));
+    const original = h("div", { class: "stack-tight" },
+      h("div", { class: "row small muted" }, h("span", { class: "grow", text: `${asker} hỏi` }), h("span", { text: fmtTime(d.trigger_at || d.created_at) })),
+      h("div", { class: "quote", text: d.trigger_text || "(không có nội dung chữ)" }));
+    if (!pending) {
+      const who = d.status === "sent"
+        ? (d.sent_by === "auto" ? "Tự động gửi" : "Gửi bởi " + (d.handled_by_name || "người duyệt"))
+        : d.status === "rejected" ? "Từ chối bởi " + (d.handled_by_name || "người duyệt") : "Không được xử lý kịp";
+      return h("article", { class: "card stack" + (d.status === "sent" ? "" : " muted-card") },
+        head, original,
+        h("div", { class: "stack-tight" },
+          h("div", { class: "small muted", text: d.status === "sent" ? "Trợ lý đã trả lời" : "Bản nháp (không gửi)" }),
+          h("div", { class: "quote reply", text: d.draft_text })),
+        h("div", { class: "row small muted" },
+          h("span", { class: "grow", text: who }),
+          h("span", { text: fmtTime(d.handled_at) })));
+    }
+    const text = h("textarea", { rows: "3", "aria-label": `Câu trả lời gửi vào nhóm ${d.group_name}` });
     text.value = d.draft_text;
-    const reject = async () => {
-      if (!confirm("Từ chối bản nháp này?")) return;
-      try { await api(`/api/group-drafts/${d.id}/reject/`, { method: "POST" }); toast("Đã từ chối."); viewGroups(); }
-      catch (e) { toast(e.message, "error"); }
+    const sendBtn = h("button", { class: "btn primary grow", text: "Gửi vào nhóm" });
+    const rejectBtn = h("button", { class: "btn ghost danger-text", text: "Từ chối" });
+    const setBusy = (on, which) => {
+      sendBtn.disabled = on; rejectBtn.disabled = on; text.disabled = on;
+      sendBtn.textContent = on && which === "send" ? "Đang gửi…" : "Gửi vào nhóm";
+      rejectBtn.textContent = on && which === "reject" ? "Đang từ chối…" : "Từ chối";
     };
-    const send = async () => {
-      if (!text.value.trim()) { toast("Chưa có nội dung.", "error"); return; }
+    const fail = (e) => {
+      errorSlot.replaceChildren(h("div", { class: "banner danger small", text: "Chưa gửi được: " + e.message }));
+      toast(e.message, "error");
+      setBusy(false);
+    };
+    const done = (msg) => { state.dirty = false; toast(msg); loadStats(); viewGroups(); };
+    sendBtn.addEventListener("click", async () => {
+      const body = text.value.trim();
+      if (!body) { errorSlot.replaceChildren(h("div", { class: "banner danger small", text: "Câu trả lời đang trống." })); text.focus(); return; }
+      errorSlot.replaceChildren();
+      setBusy(true, "send");
       try {
-        await api(`/api/group-drafts/${d.id}/send/`, { method: "POST", body: { text: text.value.trim() } });
-        toast("Đã gửi vào nhóm.");
-        viewGroups();
-      } catch (e) { toast(e.message, "error"); }
-    };
-    return h("article", { class: "card stack" },
-      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: d.group_name }), chip(label("draft_status", d.status))),
-      h("div", { class: "muted small", text: `${d.trigger_from_name || "Thành viên"} hỏi: ${d.trigger_text}` }),
-      field("Trả lời", text),
-      h("div", { class: "row" },
-        h("button", { class: "btn small primary", onclick: send, text: "Gửi" }),
-        h("button", { class: "btn small ghost danger-text", onclick: reject, text: "Từ chối" })));
+        await api(`/api/group-drafts/${d.id}/send/`, { method: "POST", body: { text: body } });
+        done(`Đã gửi vào nhóm “${d.group_name}”.`);
+      } catch (e) { fail(e); }
+    });
+    rejectBtn.addEventListener("click", async () => {
+      if (!confirm(`Từ chối, không gửi câu trả lời này vào nhóm “${d.group_name}”?`)) return;
+      setBusy(true, "reject");
+      try {
+        await api(`/api/group-drafts/${d.id}/reject/`, { method: "POST" });
+        done("Đã từ chối, tin không được gửi.");
+      } catch (e) { fail(e); }
+    });
+    return h("article", { class: "card stack" + (d.group_auto_send ? " held-card" : "") },
+      head,
+      groupDraftHoldNote(d),
+      original,
+      field(d.mention_name ? `Trả lời (sẽ nhắc @${d.mention_name})` : "Trả lời", text),
+      errorSlot,
+      h("div", { class: "row" }, sendBtn, rejectBtn));
   }
 
   // Connect a Zalo channel (owner): pick the type, then QR (personal), OA consent or Bot token.
@@ -1035,7 +1188,7 @@
   // More (mobile) --------------------------------------------------------------------
   function viewMore() {
     current = null;
-    const items = [["#/owner-sends", "Chờ chủ gửi", "pending_owner_sends"], ["#/channels", "Kênh Zalo"], ["#/groups", "Nhóm Zalo"], ["#/analytics", "Thống kê"], ["#/settings", "Cài đặt"]];
+    const items = [["#/owner-sends", "Chờ chủ gửi", "pending_owner_sends"], ["#/channels", "Kênh Zalo"], ["#/groups", "Nhóm Zalo", "pending_group_drafts"], ["#/analytics", "Thống kê"], ["#/settings", "Cài đặt"]];
     mount(shell("Thêm", h("div", { class: "list" }, items.map(([href, t, badge]) => h("a", { class: "card list-item row", href },
       h("span", { class: "grow", text: t }), badge && state.stats && state.stats[badge] ? h("span", { class: "badge", text: state.stats[badge] }) : null, h("span", { class: "muted", text: "›" }))))));
   }
