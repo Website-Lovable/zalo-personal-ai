@@ -774,11 +774,21 @@
         viewGroups();
       } catch (e) { toast(e.message, "error"); }
     };
+    const toggleAutoSend = async () => {
+      if (!g.auto_send && !confirm(`Bật tự động gửi cho nhóm “${g.name || g.zalo_group_id}”?\n\nTrợ lý sẽ gửi thẳng bản nháp vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, trong giới hạn ${g.max_replies_per_hour} lần/giờ và ${g.max_replies_per_day} lần/ngày.`)) return;
+      try {
+        await api(`/api/groups/${g.id}/auto-send/`, { method: "POST" });
+        toast(g.auto_send ? "Đã tắt tự động gửi." : "Đã bật tự động gửi.");
+        viewGroups();
+      } catch (e) { toast(e.message, "error"); }
+    };
     return h("article", { class: "card stack" },
-      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: g.name || g.zalo_group_id }), chip(label("group_status", g.status), statusKind), originChip(g.data_origin)),
+      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: g.name || g.zalo_group_id }), chip(label("group_status", g.status), statusKind), g.auto_send ? chip("Tự động gửi", "ok") : null, originChip(g.data_origin)),
       h("div", { class: "row small muted" }, h("span", { text: `${fmtNum(g.member_count)} thành viên` }), h("span", { text: `Tối đa ${g.max_replies_per_hour}/giờ, ${g.max_replies_per_day}/ngày` })),
       g.status === "removed" ? h("div", { class: "banner warn small", text: "Trợ lý đã bị mời ra khỏi nhóm này." })
-        : can("owner") ? h("div", { class: "row" }, h("button", { class: "btn small" + (g.status === "active" ? " danger" : " primary"), onclick: toggle, text: g.status === "active" ? "Tạm dừng" : "Bật trợ lý" })) : null);
+        : can("owner") ? h("div", { class: "row" },
+          h("button", { class: "btn small" + (g.status === "active" ? " danger" : " primary"), onclick: toggle, text: g.status === "active" ? "Tạm dừng" : "Bật trợ lý" }),
+          g.status === "active" ? h("button", { class: "btn small ghost", onclick: toggleAutoSend, text: g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi" }) : null) : null);
   }
 
   function groupDraftCard(d) {
