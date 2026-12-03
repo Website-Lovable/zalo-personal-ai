@@ -132,6 +132,8 @@ export function createServer({ manager, secret, toleranceSeconds = 300 }) {
               ? {
                   msg_id: String(payload.quote.msg_id ?? ""),
                   from_id: String(payload.quote.from_id ?? ""),
+                  text: String(payload.quote.text ?? "").slice(0, 500),
+                  ts: Number(payload.quote.ts) || 0,
                 }
               : undefined;
           const result = await manager.sendGroup(key, threadId, text, { mentionUid, mentionName, quote });

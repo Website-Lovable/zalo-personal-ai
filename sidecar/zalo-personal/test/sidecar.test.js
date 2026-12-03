@@ -247,6 +247,66 @@ test("groupSend puts the mention at the start and targets ThreadType.Group", asy
   assert.equal(text.startsWith("@Lan "), true);
 });
 
+test("groupSend quote carries what zca-js needs (string content, msgType, sender, ts)", async () => {
+  const bodies = [];
+  const api = fakeApi({
+    sendImpl: async (body) => {
+      bodies.push(body);
+      return { message: { msgId: 7 }, attachment: [] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.sendGroup(KEY, "g1", "dạ em chào", {
+    mentionUid: "u1",
+    mentionName: "Lan",
+    quote: { msg_id: "55", from_id: "u1", text: "anh sơn ơi", ts: 1700000000000 },
+  });
+  assert.equal(result.body.ok, true);
+  assert.deepEqual(bodies[0].quote, {
+    content: "anh sơn ơi",
+    msgType: "webchat",
+    propertyExt: undefined,
+    uidFrom: "u1",
+    msgId: "55",
+    cliMsgId: "55",
+    ts: 1700000000000,
+    ttl: 0,
+  });
+});
+
+test("groupSend retries without the quote when Zalo rejects it, so the reply still arrives", async () => {
+  const bodies = [];
+  const api = fakeApi({
+    sendImpl: async (body) => {
+      bodies.push(body);
+      if (body.quote) throw new TypeError("Cannot read properties of undefined (reading 'thumb')");
+      return { message: { msgId: 8 }, attachment: [] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.sendGroup(KEY, "g1", "dạ em chào", {
+    quote: { msg_id: "55", from_id: "u1", text: "hi", ts: 1 },
+  });
+  assert.equal(result.body.ok, true);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1].quote, undefined);
+});
+
+test("groupSend reports a failure that is not about the quote", async () => {
+  const api = fakeApi({
+    sendImpl: async () => {
+      throw new Error("boom");
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.sendGroup(KEY, "g1", "x");
+  assert.equal(result.body.ok, false);
+  assert.equal(result.body.error, "boom");
+});
+
 test("photos and videos carry their type and links, never other fields", async () => {
   const api = fakeApi();
   const events = [];

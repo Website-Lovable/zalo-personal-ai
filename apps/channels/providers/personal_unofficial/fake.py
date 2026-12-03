@@ -45,6 +45,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     group_allowlists: dict[int, list[str]] = {}
     #: (channel_id, group_id, text actually sent, with the @mention prefix if any)
     group_sent: list[tuple] = []
+    group_quotes: list[dict] = []
     #: scripted outcomes for the next group sends: "error" or a RestrictionDetected kind
     _group_script: list[str] = []
     #: channel_id -> groups ``list_groups`` returns next, e.g. [{"group_id":.., "name":..,
@@ -108,7 +109,17 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         FakePersonalAdapter.group_allowlists[channel.pk] = list(group_ids)
 
     def send_group_text(
-        self, channel, group_id, text, *, mention_uid="", mention_name="", quote_msg_id=""
+        self,
+        channel,
+        group_id,
+        text,
+        *,
+        mention_uid="",
+        mention_name="",
+        quote_msg_id="",
+        quote_from_id="",
+        quote_text="",
+        quote_ts_ms=0,
     ) -> AdapterSendResult:
         if FakePersonalAdapter._group_script:
             outcome = FakePersonalAdapter._group_script.pop(0)
@@ -117,6 +128,15 @@ class FakePersonalAdapter(PersonalSessionAdapter):
             raise RestrictionDetected(outcome, "fake restriction")
         sent_text = f"@{mention_name} {text}" if mention_uid and mention_name else text
         FakePersonalAdapter.group_sent.append((channel.pk, group_id, sent_text))
+        if quote_msg_id:
+            FakePersonalAdapter.group_quotes.append(
+                {
+                    "msg_id": quote_msg_id,
+                    "from_id": quote_from_id,
+                    "text": quote_text,
+                    "ts_ms": quote_ts_ms,
+                }
+            )
         return AdapterSendResult(ok=True, message_id=f"fake-group-{uuid.uuid4().hex[:12]}")
 
     def list_groups(self, channel) -> list[dict]:
@@ -170,6 +190,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._script.clear()
         cls.group_allowlists.clear()
         cls.group_sent.clear()
+        cls.group_quotes.clear()
         cls._group_script.clear()
         cls.group_sync_results.clear()
         cls._sync_script.clear()
