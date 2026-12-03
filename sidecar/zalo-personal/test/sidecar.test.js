@@ -160,6 +160,32 @@ test("a group on the allowlist is forwarded with mentions, quote and mentions_me
   assert.equal(events.length, 1);
 });
 
+test("an @all mention counts as mentioning the assistant too (uid \"-1\" sentinel)", async () => {
+  const api = fakeApi({ ownId: "me-1" });
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push(event),
+  });
+  manager.attach(KEY, api, "me-1");
+  manager.setGroupAllowlist(KEY, ["g1"]);
+  api.listener.emit("message", {
+    type: 1,
+    threadId: "g1",
+    isSelf: false,
+    data: {
+      msgId: "12",
+      uidFrom: "u1",
+      dName: "Lan",
+      content: "@All ai giúp em với",
+      ts: "1700000000000",
+      mentions: [{ uid: "-1", pos: 0, len: 4 }],
+    },
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].message.mentions_me, true);
+});
+
 test("the assistant being removed from a group becomes a group_event; another member leaving does not", async () => {
   const api = fakeApi({ ownId: "me-1" });
   const events = [];

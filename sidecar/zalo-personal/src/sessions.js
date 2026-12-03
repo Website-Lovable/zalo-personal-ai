@@ -214,8 +214,13 @@ export class SessionManager {
       } else if (message.type !== THREAD_USER) {
         return;
       }
+      // uid "-1" is Zalo's sentinel for an "@all" mention (see zca-js handleMentions), which
+      // addresses every member including this account, not a literal uid to match.
       const mentionsMe = Array.isArray(data.mentions)
-        ? data.mentions.some((m) => String(m?.uid) === String(accountId))
+        ? data.mentions.some((m) => {
+            const uid = String(m?.uid ?? "");
+            return uid === String(accountId) || uid === "-1";
+          })
         : false;
       const quote = data.quote
         ? {
