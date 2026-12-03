@@ -7,17 +7,9 @@ from celery import shared_task
 from apps.ai_engine.llm import LLMError, LLMMessage, get_llm_provider, record_usage
 
 from .models import GroupMessage, GroupReplyDraft
+from .persona import build_group_reply_prompt
 
 logger = logging.getLogger(__name__)
-
-#: Day-1 prompt: no course knowledge, no persona yet (Day 2+). Deliberately conservative —
-#: this text waits for owner approval unless the owner turned on auto_send for that group
-#: (CLAUDE.md rule 3).
-_PROMPT = (
-    "Bạn là trợ lý của chủ nhóm Zalo, soạn một câu trả lời NGẮN GỌN (1-3 câu, tiếng Việt) cho "
-    "câu hỏi dưới đây trong nhóm. Không bịa số liệu, giá cả hay cam kết nào. Nếu không chắc "
-    "chắn, hãy nói sẽ hỏi lại chủ nhóm thay vì đoán.\n\nCâu hỏi trong nhóm: {text}"
-)
 
 
 @shared_task(ignore_result=True)
@@ -31,7 +23,12 @@ def generate_group_reply_draft(group_message_id: int) -> None:
         return  # a retry of an already-handled task
     try:
         result = get_llm_provider("main").generate(
-            [LLMMessage(role="user", content=_PROMPT.format(text=message.text[:2000]))],
+            [
+                LLMMessage(
+                    role="user",
+                    content=build_group_reply_prompt(message.tenant, message.text[:2000]),
+                )
+            ],
             max_tokens=300,
             effort="low",
         )

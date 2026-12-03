@@ -56,6 +56,7 @@ Test: `test_shared_brain.py`.
 | 27/11/2026 | Mặc định AI viết như chính chủ đang nhắn (Quy chế v3) | `as if the owner typed them` | `test_family_context.py` |
 | 01/12/2026 | Tuỳ chọn "AI trả lời với vai trò: Là trợ lý của tôi" + "Tên trợ lý" (ví dụ "Trợ lý AI của Cô Ưng Quyên"): AI xưng "trợ lý", không giả làm chủ, cũng không phủ nhận lạnh lùng | `You speak as` | `test_family_context.py` |
 | **V4.5** 01/12/2026 | Bị hỏi "có phải bot": **trả lời thật ngay lần đầu**, không đợi hỏi lần 2 như V1/PR#28 nữa (lần 2 mới nói thật dễ mất niềm tin hơn). Vẫn nói chủ bận nhờ trợ lý trả lời trước, rồi nói rõ đây là trợ lý AI của chủ, không giải thích cơ chế kỹ thuật. Tên trợ lý lấy từ cài đặt, không lấy tên công ty | `If asked whether they are talking to a bot`, `do not wait for a second ask like before` | `test_family_context.py`, `test_pipeline.py` |
+| 03/12/2026 | Trong nhóm Zalo trợ lý tự xưng chung chung "trợ lý của chủ nhóm". Nay xưng đúng tên: Tên trợ lý đã lưu (Cài đặt › Trợ lý AI), nếu chưa có thì "Trợ lý của <tên chủ>", tên chủ lấy từ hồ sơ, nếu chưa có thì tên Zalo của tài khoản đang kết nối. Vẫn công khai là trợ lý, không đóng vai chủ; không chắc thì "hỏi lại <tên chủ>" | (prompt nhóm nằm riêng ở `apps/groups/persona.py`, không thuộc prompt 1-1) | `apps/groups/tests/test_persona.py` |
 
 ## 3. Nội dung trả lời
 
