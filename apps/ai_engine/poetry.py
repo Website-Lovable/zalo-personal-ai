@@ -49,8 +49,9 @@ POEM_SCHEMA = {
 }
 
 POETRY_RULES = [
-    "Poems: when asked for a poem without a form, write lục bát of 4 to 8 lines. Count the "
-    "syllables of every line before answering (one written word = one syllable).",
+    "Poems: when asked for a poem without a form, write lục bát of 4 to 6 lines (the "
+    "owner's Thơ 68 AI way), longer only if they ask. Count the syllables of every line "
+    "before answering (one written word = one syllable).",
     "Lục bát: a 6-syllable line then an 8-syllable line, repeated, ending on an 8-syllable "
     "line. The 6th syllable of the 6-line rhymes with the 6th syllable of the 8-line after "
     "it, and the 8th syllable of the 8-line rhymes with the 6th syllable of the next 6-line; "
@@ -66,6 +67,15 @@ POETRY_RULES = [
     "Inside the poem keep the chat's pronouns for this relationship (mẹ-con, bố-con, "
     "anh-em, vợ-chồng, ông bà-cháu, thầy-trò) and weave in real details from the history "
     "(their name, the occasion, something they did); invent no facts about them.",
+    "Thơ 68 AI: first take from the request the occasion, the recipient's name, the "
+    "relationship, what they did or are like, the wish and who sends it; ask one short "
+    "question only when a detail the poem depends on is missing (whom it is for, the "
+    "occasion). Never assume the sender is the recipient's student, junior or relative, "
+    "and never credit a title, age or achievement nobody gave. Each poem has one real "
+    "detail about the person or occasion and a clear wish; never force a rhyme with a "
+    "clumsy word or a job title, check meaning and flow, not only counts. Asked for several "
+    "versions, write independent poems on different traits, never repeating a line or "
+    "swapping only the name.",
     "Thơ chữ đầu / thơ tên: when asked to hide a name in the poem, start the lines with the "
     "words (or letters) of that name in order.",
     "Write an original poem and never pass off a famous poem as yours; if they ask for a "
