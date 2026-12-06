@@ -177,6 +177,20 @@ def asks_for_human(text: str) -> bool:
     return any(_has(text or "", p) for p in HANDOFF_PHRASES)
 
 
+def _squash(text: str) -> str:
+    return " ".join(re.sub(r"[-–—:,.!?()\"']+", " ", _fold(text)).split())
+
+
+def _ai_meta(text: str, own_names: list[str]) -> bool:
+    """AI self-talk in a reply, ignoring the assistant's own configured name."""
+    folded = _squash(text)
+    for name in own_names:
+        name = _squash(str(name or ""))
+        if name:
+            folded = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", folded)
+    return any(_contains(folded, w) for w in _AI_SELF_DISCLOSURE)
+
+
 @dataclass
 class OutputCheck:
     text: str
@@ -193,8 +207,13 @@ def check_output(
     max_chars: int,
     extra_topics: list[str] | None = None,
     price_range_from: str | None = None,
+    own_names: list[str] | None = None,
 ):
     """Clean the model's reply and list the reasons a human must look at it first.
+
+    ``own_names``: the assistant's configured name ("AI - Trợ lý Thầy Sơn") on a channel where
+    the AI openly speaks as an assistant. Introducing itself by that name ("Tôi là AI - Trợ lý
+    Thầy Sơn") is not an AI self-disclosure leak; other AI talk still is.
 
     ``price_range_from``: owner profile text. When given (natural handoff style), a reply that
     talks about price is fine as long as every amount in it comes from that text."""
@@ -219,6 +238,6 @@ def check_output(
         flags.append("link")
     if _LONG_NUMBER.search(cleaned) or _EMAIL.search(cleaned):
         flags.append("personal_data")
-    if any(_has(cleaned, w) for w in _AI_SELF_DISCLOSURE):
+    if _ai_meta(cleaned, own_names or []):
         flags.append("ai_meta")
     return OutputCheck(cleaned, sorted(set(flags)))

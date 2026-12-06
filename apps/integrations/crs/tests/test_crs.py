@@ -499,3 +499,82 @@ def test_notice_echo_does_not_pause_the_ai(tenant_a, monkeypatch, settings):
     services._record_notice(channel, "owner-seen", "x", SendResult(ok=True, message_id="zmsg-1"))
     assert conversation.messages.filter(zalo_message_id="zmsg-1").count() == 1
     services._record_notice(channel, "nobody", "x", SendResult(ok=True, message_id="z2"))
+
+
+# --- 07/12/2026: "AI - Trợ lý Thầy Sơn" stayed silent on a lead ---------------------------
+
+CONSULTANT = "AI - Trợ lý Thầy Sơn"
+
+
+@pytest.fixture
+def consultant(channel):
+    channel.config = {
+        **(channel.config or {}),
+        "speak_as": "consultant",
+        "assistant_name": CONSULTANT,
+    }
+    channel.save()
+    return channel
+
+
+def test_consultant_self_intro_is_sent_not_held(process, llm, config, consultant, conversation):
+    """Before: 'Tôi là AI - Trợ lý Thầy Sơn' tripped the ai_meta filter -> waited for approval."""
+    message = _say(conversation, "Số điện thoại của Cô ấy là 0999888999.")
+    llm(
+        reply=f"Dạ, Tôi là {CONSULTANT}, tôi đã nhận số của cô ấy và chuyển Thầy Sơn ạ.",
+        confidence=0.9,
+        needs_human=False,
+        lead={**LEAD, "call_now": False},
+    )
+    result = process(message)
+    assert "output:ai_meta" not in result.reasons
+    assert result.outcome == "sent"
+    assert CRSLead.objects.filter(phone="0999888999").exists()
+
+
+def test_consultant_call_back_request_is_answered_when_lead_reaches_owner(
+    process, llm, config, consultant, conversation
+):
+    _say(conversation, "Số điện thoại của Cô ấy là 0999888999.")
+    message = _say(conversation, "Gọi sớm cho khách nhé")
+    llm(
+        reply="Dạ tôi đã chuyển thông tin cho Thầy Sơn, Thầy sẽ gọi lại sớm ạ.",
+        confidence=0.9,
+        needs_human=True,
+        handoff_reason="urgent",
+        lead={**LEAD, "call_now": True},
+    )
+    result = process(message)
+    assert "lead_handoff:urgent" in result.reasons
+    assert result.outcome == "sent"
+
+
+@pytest.mark.parametrize("case", ["owner_channel", "no_phone", "crs_off", "upset", "no_lead"])
+def test_call_back_still_handed_over_otherwise(
+    process, llm, config, channel, conversation, settings, case
+):
+    if case != "owner_channel":
+        channel.config = {"speak_as": "consultant", "assistant_name": CONSULTANT}
+        channel.save()
+    if case == "crs_off":
+        settings.CRS_INTEGRATION_ENABLED = False
+    if case != "no_phone":
+        _say(conversation, "Số của cô ấy 0999888999")
+    message = _say(conversation, "Gọi sớm cho khách nhé")
+    llm(
+        reply="Dạ tôi đã chuyển Thầy Sơn ạ.",
+        confidence=0.9,
+        needs_human=True,
+        handoff_reason="upset" if case == "upset" else "urgent",
+        lead=None if case == "no_lead" else {**LEAD, "call_now": True},
+    )
+    result = process(message)
+    assert result.outcome == "escalated"
+    assert not any(r.startswith("lead_handoff") for r in result.reasons)
+
+
+def test_consultant_prompt_explains_call_back_only_with_crs(tenant_a, config, consultant, settings):
+    rule = "this is answered, not handed over"
+    assert rule in build_stable_prompt(tenant_a, consultant)
+    settings.CRS_INTEGRATION_ENABLED = False
+    assert rule not in build_stable_prompt(tenant_a, consultant)

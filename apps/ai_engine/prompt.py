@@ -448,6 +448,11 @@ def _assistant_name(control: AIControl, tenant=None, channel=None) -> str:
     return f"Trợ lý của {_owner_name(tenant)}"
 
 
+def assistant_name(control: AIControl, tenant=None, channel=None) -> str:
+    """Public alias: the name the AI goes by on this channel."""
+    return _assistant_name(control, tenant, channel)
+
+
 def _assistant_rules(name: str, owner: str) -> list[str]:
     return [
         f"You speak as '{name}', the owner's assistant, not as the owner. Never pretend to "
@@ -474,9 +479,9 @@ def _owner_title(name: str, owner: str) -> str:
     return owner
 
 
-def _consultant_rules(name: str, owner: str) -> list[str]:
+def _consultant_rules(name: str, owner: str, *, leads: bool = False) -> list[str]:
     title = _owner_title(name, owner)
-    return [
+    rules = [
         f"This Zalo account was added to consult customers. Your name is '{name}': you are "
         f"{title}'s AI assistant and you say so openly; you never speak as {title} "
         "himself or herself. Saying 'AI' is fine here because it is part of your name.",
@@ -498,6 +503,25 @@ def _consultant_rules(name: str, owner: str) -> list[str]:
         "fully whenever a customer writes. Never say it is outside working hours, too late, "
         "a weekend or a holiday, and never ask them to wait for office hours.",
     ]
+    if leads:
+        rules.append(
+            "When a customer has left a phone number and asks to be called back ('gọi sớm "
+            "cho khách nhé', 'gọi giúp mình'), their details are passed on to "
+            f"{title} automatically: confirm warmly that you have passed them on and {title} "
+            "or the team will call soon, with no exact time; this is answered, not handed "
+            "over (needs_human false)."
+        )
+    return rules
+
+
+def _crs_on(tenant) -> bool:
+    """Leads from this tenant reach the owner through the CRS connector."""
+    if tenant is None:
+        return False
+    from apps.integrations.crs import services as crs
+    from apps.integrations.crs.models import CRSSettings
+
+    return crs.enabled() and CRSSettings.objects.for_tenant(tenant).filter(enabled=True).exists()
 
 
 def speaks_as(channel) -> str:
@@ -532,7 +556,7 @@ def _rules_block(
     if speak_as == AIControl.SpeakAs.ASSISTANT:
         rules += _assistant_rules(name, owner)
     elif speak_as == AIControl.SpeakAs.CONSULTANT:
-        rules += _consultant_rules(name, owner)
+        rules += _consultant_rules(name, owner, leads=_crs_on(tenant))
     rules.append(
         "handoff_reason: 'none' when needs_human is false, otherwise the closest of "
         + ", ".join(r for r in HANDOFF_REASONS if r != "none")

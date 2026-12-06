@@ -73,6 +73,22 @@ def _settings_for(tenant) -> CRSSettings | None:
     return CRSSettings.objects.for_tenant(tenant).filter(enabled=True).first()
 
 
+def lead_reaches_owner(conversation: Conversation) -> bool:
+    """Would a lead from this chat reach the owner (CRS on, contact typed a phone number)?
+
+    The lead push + owner notice is itself the handover to a person, so a consultant channel
+    can answer "Thầy Sơn sẽ gọi lại" instead of going silent (anh Sơn, 07/12/2026).
+    """
+    if not enabled() or _settings_for(conversation.tenant) is None:
+        return False
+    inbound = (
+        Message.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation, direction=Message.Direction.INBOUND)
+        .values_list("content", flat=True)
+    )
+    return bool(find_phone(list(inbound)))
+
+
 def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CRSLead | None:
     """Record the lead the model spotted and queue its push. None when nothing to do."""
     if not enabled() or not lead:

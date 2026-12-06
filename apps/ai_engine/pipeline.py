@@ -32,7 +32,15 @@ from common.exceptions import FeatureDisabledError
 from . import safety
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
-from .prompt import LEAD_FIELDS, REACTIONS, REPLY_SCHEMA, build_prompt, pending_inbound
+from .prompt import (
+    LEAD_FIELDS,
+    REACTIONS,
+    REPLY_SCHEMA,
+    assistant_name,
+    build_prompt,
+    pending_inbound,
+    speaks_as,
+)
 
 logger = logging.getLogger(__name__)
 Outcome = AIReplyLog.Outcome
@@ -67,6 +75,25 @@ def _lead(text: str) -> dict:
     return cleaned
 
 
+def _own_names(conversation: Conversation) -> list[str]:
+    """The assistant's own name, when this channel speaks openly as an assistant."""
+    channel = conversation.channel
+    control = AIControl.for_tenant(conversation.tenant)
+    if speaks_as(channel) == AIControl.SpeakAs.OWNER:
+        return []
+    return [assistant_name(control, conversation.tenant, channel)]
+
+
+def _lead_reaches_owner(conversation: Conversation) -> bool:
+    from apps.integrations.crs import services as crs
+
+    try:
+        return crs.lead_reaches_owner(conversation)
+    except Exception:  # noqa: BLE001 - when unsure, keep the handoff
+        logger.exception("CRS check failed for conversation %s", conversation.pk)
+        return False
+
+
 def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
     try:
         data = json.loads(text)
@@ -93,6 +120,10 @@ BUSINESS_HANDOFF_REASONS = frozenset({"final_price", "business_commitment", "acc
 # Contacts the owner does business with. With everyone else (family, friends, people not yet
 # classified) a "business" handoff from the model is a misread personal plan.
 BUSINESS_RELATIONSHIPS = frozenset({"customer", "partner"})
+# Handoffs a consultant channel covers by passing the lead (CRS + owner's Zalo) on: the
+# customer wants a call / a person / the job taken on. Upset, price, payment, legal and
+# personal-data handoffs still wait for the owner.
+LEAD_HANDLED_REASONS = frozenset({"urgent", "asks_for_person", "accept_work"})
 
 
 def _handoff_reason(text: str) -> str:
@@ -228,6 +259,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         sticker = ""
     if not text.strip() and reaction and not personal:
         text = REACTIONS[reaction][1]  # no reactions on this channel: send the emoji instead
+    consultant = speaks_as(conversation.channel) == AIControl.SpeakAs.CONSULTANT
     if not text.strip() and reaction:
         out = safety.OutputCheck("", [])  # a reaction alone ("thả tim") is a full answer
     else:
@@ -236,8 +268,21 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             max_chars=settings.AI_MAX_REPLY_CHARS,
             extra_topics=list(profile.topics_to_avoid or []) if profile else [],
             price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
+            own_names=_own_names(conversation),
         )
     reason = _handoff_reason(result.text)
+    lead = _lead(result.text)
+    if (
+        consultant
+        and needs_human
+        and reason in LEAD_HANDLED_REASONS
+        and lead
+        and _lead_reaches_owner(conversation)
+    ):
+        # The lead push + Zalo notice to the owner is the handover; the customer gets
+        # "đã chuyển Thầy Sơn, Thầy sẽ gọi lại" instead of silence (anh Sơn, 07/12/2026).
+        decision.reasons.append(f"lead_handoff:{reason}")
+        needs_human = False
     if (
         natural
         and needs_human
@@ -256,7 +301,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
-    return Draft(out.text, confidence, result.model, intents, reaction, sticker, _lead(result.text))
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead)
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
