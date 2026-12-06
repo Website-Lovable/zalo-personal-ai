@@ -39,6 +39,7 @@ from .prompt import (
     REPLY_SCHEMA,
     assistant_name,
     build_prompt,
+    calculations,
     pending_inbound,
     photo_burst,
     speaks_as,
@@ -254,6 +255,20 @@ def _remember_photos(prompt, recent: list[Message], result_text: str) -> None:
     Message.objects.filter(pk=photo.pk).update(attachment=attachment)
 
 
+def _known_amounts(conversation: Conversation, profile, pending: list[Message]) -> str:
+    """Money amounts a natural-style reply may state without the owner's approval.
+
+    Always the owner profile (price ranges, Quy chế v3). Outside customers and partners also
+    the contact's own amounts and the exact results computed from them (bill splits, interest,
+    discounts: anh Sơn 07/12/2026). With customers a computed amount can look like a quote,
+    so it still waits for the owner (CLAUDE.md rule 3)."""
+    known = profile.custom_knowledge if profile else ""
+    if conversation.contact.relationship_type in BUSINESS_RELATIONSHIPS:
+        return known
+    texts = [m.content or "" for m in pending]
+    return "\n".join([known, *texts, *calculations(texts)])
+
+
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
     """Steps [5]-[8] plus the post-LLM authority check. Tightens ``decision`` in place.
 
@@ -313,7 +328,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             text,
             max_chars=settings.AI_MAX_REPLY_CHARS,
             extra_topics=list(profile.topics_to_avoid or []) if profile else [],
-            price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
+            price_range_from=_known_amounts(conversation, profile, pending) if natural else None,
             own_names=_own_names(conversation),
         )
     reason = _handoff_reason(result.text)
