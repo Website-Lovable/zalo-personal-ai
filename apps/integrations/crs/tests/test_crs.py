@@ -1,3 +1,4 @@
+import datetime
 import json
 
 import httpx
@@ -170,6 +171,8 @@ def test_existing_phone_updates_note_instead_of_creating(
     message = _say(conversation, "Em cần tư vấn AI, số 0912345678")
     llm(lead=LEAD)
     process(message)
+    # A day later (outside CRS_LEAD_REPEAT_HOURS) the same phone comes back.
+    CRSLead.objects.update(created_at=timezone.now() - datetime.timedelta(hours=25))
 
     other = ConversationFactory(contact=ContactFactory(channel=channel, display_name="Lan 2"))
     second = _say(other, "Em nhắn lại nè, 0912.345.678, giờ bên em có 5 chi nhánh")
@@ -578,3 +581,49 @@ def test_consultant_prompt_explains_call_back_only_with_crs(tenant_a, config, co
     assert rule in build_stable_prompt(tenant_a, consultant)
     settings.CRS_INTEGRATION_ENABLED = False
     assert rule not in build_stable_prompt(tenant_a, consultant)
+
+
+def test_same_lead_reworded_is_pushed_and_announced_once(
+    process, llm, config, conversation, channel
+):
+    """07/12/2026: 3 messages -> 3 CRS pushes (3 CRS e-mails) + 3 "Khách CŨ" notices."""
+    from apps.integrations.crs import adapters
+
+    pushes = []
+    real = adapters.MockAdapter.create_lead
+
+    def spy(self, lead):
+        pushes.append(lead.pk)
+        return real(self, lead)
+
+    adapters.MockAdapter.create_lead = spy
+    try:
+        _say(conversation, "Số điện thoại của Cô ấy là 0999888999.")
+        first = _say(conversation, "Giáo viên trường Nguyễn Tất Thành")
+        llm(lead={**LEAD, "summary": "Trường cần đào tạo AI", "scale": ""})
+        process(first)
+        sent_before = len(MockChannelProvider.sent)
+        for text, summary in [
+            ("Gọi sớm cho khách nhé", "Trường cần đào tạo AI, gọi sớm"),
+            ("Họ đang rất cần đấy", "Cô Hoa cần đào tạo AI gấp cho 100 giáo viên"),
+        ]:
+            llm(lead={**LEAD, "summary": summary, "scale": "100 giáo viên", "call_now": True})
+            process(_say(conversation, text))
+    finally:
+        adapters.MockAdapter.create_lead = real
+    lead = CRSLead.objects.get()  # one record, one push
+    assert len(pushes) == 1
+    # Only the AI replies went out afterwards, no second owner notice.
+    notices = [m for m in MockChannelProvider.sent[sent_before:] if m[1] == "owner-zalo"]
+    assert notices == []
+    assert lead.call_now and lead.scale == "100 giáo viên"
+    assert lead.summary == "Cô Hoa cần đào tạo AI gấp cho 100 giáo viên"
+    assert AuditLog.objects.filter(action="crs.lead_merged").exists()
+
+
+def test_source_label_follows_channel_type(tenant_a, config, channel):
+    assert services.source_label(config, channel) == channel.get_channel_type_display()
+    personal = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    assert services.source_label(config, personal) == "Zalo cá nhân"
+    config.source_label = "Zalo Thầy Sơn"
+    assert services.source_label(config, personal) == "Zalo Thầy Sơn"

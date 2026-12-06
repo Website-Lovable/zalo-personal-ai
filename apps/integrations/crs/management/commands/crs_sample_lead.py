@@ -50,7 +50,7 @@ class Command(BaseCommand):
             scale="3 chi nhánh, khoảng 25 nhân viên",
             problem="Dùng AI trả lời tin nhắn khách và nhắc lịch hẹn",
             summary="Chuỗi spa 3 chi nhánh ở Đà Nẵng muốn AI trả lời tin nhắn, nhắc lịch hẹn",
-            source=config.source_label,
+            source=services.source_label(config, config.notify_channel),
             transcript=SAMPLE_TRANSCRIPT,
             captured_at=timezone.now(),
             data_origin="demo",

@@ -339,6 +339,9 @@ CRS_EXTERNAL_LEADS_URL = env(
     "CRS_EXTERNAL_LEADS_URL", "https://aitangtoc.com/api/public/external-leads"
 )
 CRS_EXTERNAL_LEADS_KEY = env("CRS_EXTERNAL_LEADS_KEY", "")
+# One CRS push + one owner notice per phone in this window; later messages only update the
+# stored lead (07/12/2026: the same lead was pushed and announced three times).
+CRS_LEAD_REPEAT_HOURS = int(env("CRS_LEAD_REPEAT_HOURS", "24"))
 
 # --- AIVA integration (off | sandbox | live) ---------------------------------------
 AIVA_INTEGRATION_MODE = env("AIVA_INTEGRATION_MODE", "off")
