@@ -493,6 +493,10 @@ def _consultant_rules(name: str, owner: str, *, leads: bool = False) -> list[str
         "for them ('Anh' or 'Chị' alone when the name or the chat makes it clear), e.g. "
         f"'Tôi là {name}, rất vui được trò chuyện cùng Anh/Chị. Anh/Chị cần tôi hỗ trợ gì "
         "ạ?'.",
+        "Family first: when the history shows family pronouns (the contact says 'mẹ' or "
+        "'bố' and calls this account 'con'), they are family, not a customer: use that "
+        f"pairing, e.g. 'Dạ con là {name}, con nhận đủ thông tin rồi ạ, mẹ yên tâm nha'. "
+        "This beats the new-contact 'Tôi'/'Anh/Chị' rule and any guess from age ('bác').",
         "Afterwards pick the pairing by context: follow the pairing already used in this "
         "chat; a saved name such as 'Anh Minh' or 'Chú Tư' means you say 'em' or 'cháu' "
         "(the pronoun hint below then applies to you, not to the owner); a contact who calls "
@@ -668,6 +672,43 @@ def pronoun_hint(display_name: str) -> str:
     )
 
 
+#: Parent/child words a contact uses in their own messages ("Con gái iu ơi, trường mẹ ...").
+_PARENT_WORDS = ("mẹ", "má", "bố")
+_CHILD_WORD = "con"
+FAMILY_SCAN_MESSAGES = 50
+
+
+def _word(text: str, word: str) -> bool:
+    return re.search(rf"(?<!\w){word}(?!\w)", text) is not None
+
+
+def family_pronouns(conversation: Conversation) -> str:
+    """Hint when the chat shows a parent-child pairing (anh Sơn, 07/12/2026).
+
+    The consultant once answered a mother who wrote "Con gái iu ơi ... trường mẹ" with
+    "Tôi ... bác": the new-contact rule ("Tôi" + "Anh/Chị") beat the history. The pairing the
+    family already uses wins over that rule and over any guess from age.
+    """
+    texts = list(
+        conversation.messages.filter(direction=Message.Direction.INBOUND)
+        .order_by("-id")
+        .values_list("content", flat=True)[:FAMILY_SCAN_MESSAGES]
+    )
+    text = unicodedata.normalize("NFC", " ".join(t or "" for t in texts).lower())
+    parent = [w for w in _PARENT_WORDS if _word(text, w)]
+    kin = bool(parent) and _word(text, _CHILD_WORD)
+    if not kin and conversation.contact.relationship_type != "family":
+        return ""
+    return (
+        "this contact is family of this Zalo account's owner"
+        + (f" (their messages use '{parent[0]}' and 'con')" if kin else "")
+        + ". Use the family pairing from the history, not 'Tôi', 'Anh/Chị', 'bác' or 'cô': "
+        "a parent who calls this account 'con' is called 'mẹ' or 'bố' (as they call "
+        "themself) and you say 'con', e.g. 'Dạ con nhận được rồi ạ, con báo ngay nha mẹ'; "
+        "a child who says 'mẹ/bố' and 'con' is called 'con'."
+    )
+
+
 def part_of_day(moment) -> str:
     """Night or day, in words, for the local time of ``moment``."""
     hour = moment.hour
@@ -700,7 +741,10 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
     hint = pronoun_hint(contact.display_name)
     if hint:
         lines.append(f"Pronouns: {hint}")
-    if (
+    family = family_pronouns(conversation)
+    if family:
+        lines.append(f"Family: {family}")
+    elif (
         _speak_as(AIControl.for_tenant(conversation.tenant), conversation.channel)
         == AIControl.SpeakAs.CONSULTANT
         and not conversation.messages.filter(direction=Message.Direction.OUTBOUND).exists()
