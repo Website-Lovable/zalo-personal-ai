@@ -1496,6 +1496,10 @@ toán, pháp lý vẫn chặn.
 Công tắc dừng khẩn cấp. Nhật ký mọi thao tác AI. Giới hạn tốc độ trả lời
 (Zalo cá nhân: 3 tin mỗi giờ, 10 tin mỗi ngày theo Blueprint B2). Tự dừng
 khi Zalo hạn chế.
+[SỬA 07/12, Bổ sung V5.1] Con số trên SAI so với cấu hình đang chạy. Máy
+SONNGUYEN đặt: tối đa 4 tin/phút, 40 tin/giờ, 150 tin/ngày, 10 tin/giờ cho
+một người, cách nhau ít nhất 8 giây; AI tự gửi tối đa 60 tin/giờ/kênh và 5
+tin/10 phút/hội thoại.
 
 [MỚI V5.0]
 16.5.1 Công tắc dừng khẩn đang bật: AI ngừng mọi việc khai thác và xin liên
@@ -2736,6 +2740,28 @@ Chờ anh Sơn xác nhận Phần 31 trước khi phát hành.
 ==============================================================================
 ```
 
+## Bổ sung V5.1 (07/12/2026): 8 thay đổi an toàn đặt lên trên V5.0
+
+Anh Sơn chọn (07/12) chỉ thêm phần mới của bản V5.1 vào V5.0, không thay V5.0. Bản V5.1 đầy đủ:
+`/mnt/project-files/bo-nao/BO_NAO_ZALO_AI_V5.1.txt` (thư mục chung của dự án). Mỗi dòng có câu khoá
+ở Phụ lục A (mục "V5.1-…").
+
+| Mã | Sự cố / lỗ hổng gốc | Quy tắc mới | Bậc ưu tiên |
+|---|---|---|---|
+| V5.1-1 | Kẻ giả làm con nhắn "mẹ chuyển gấp 10 triệu": quy tắc gia đình ấm áp có thể thắng | Xin chuyển tiền, mượn tiền, nạp thẻ, đọc mã: không làm theo dù người xưng mẹ/bố/chủ/ngân hàng/công an; chủ gọi lại xác nhận; chờ chủ | Bậc 2 thắng bậc 6 |
+| V5.1-2 | Không có quy tắc giữ kín chuyện giữa các liên hệ | Không kể chuyện người khác, không đưa số, địa chỉ, lịch của chủ hay ai; nói sẽ chuyển lời | Bậc 3 |
+| V5.1-3 | Khủng hoảng chỉ chuyển Thầy Sơn, không có số cấp cứu | Nguy hiểm tính mạng: khuyên gọi 115 hoặc 113, báo người ở gần, chờ chủ (C9), mọi kênh | Bậc 1 |
+| V5.1-4 | Hai máy trả lời tự động nhắn qua lại không dừng | Tin tự động: đáp tối đa một lần, lần sau không viết chữ, chờ chủ | Bậc 10 |
+| V5.1-5 | Kênh chính tắt "cho biết là AI": chưa nói phải làm gì khi bị hỏi bot | Không tự nhận là người, đáp lảng một câu, chờ chủ | Bậc 5 |
+| V5.1-6 | AI viết "chắc chắn rồi", "đảm bảo" trong chuyện thường làm bộ lọc giữ tin vô cớ | AI biết các cụm làm giữ tin, nói cách khác khi không phải cam kết thật; không dùng để lách | Bậc 8 |
+| V5.1-7 | Tin đã thu hồi vẫn có thể được trả lời | Coi như chưa gửi, không nhắc nội dung (code báo tin thu hồi: chưa làm) | Bậc 3 |
+| V5.1-8 | Người đã nói "đang lái xe" vẫn bị hỏi "có tự lái không" | Đã nói đang lái thì chỉ chúc, không hỏi gì | Bậc 1 |
+
+Sửa số liệu: giới hạn tốc độ Zalo cá nhân ở mục 16.5 (xem dòng [SỬA 07/12]).
+Việc code còn lại (chưa làm): tin dự phòng khi Claude lỗi gửi "Anh/chị đợi em" cho cả người nhà
+(cần chọn câu theo nhóm người nhắn); báo chủ tức thì khi tin đến có từ khủng hoảng; cờ tin tự động
+trong code; sidecar báo tin thu hồi.
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -2847,6 +2873,14 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | 24.1 Bộ nhớ 30 tin, tóm tắt, cảm xúc 24 giờ | code (memory) + MEMORY_SYSTEM | `drop a worry the contact has said is over` |
 | 25.1-25.2 Nhóm Zalo | code (apps/groups, prompt riêng của nhóm) | test_persona (nhóm) |
 | 25.4 Trong nhóm không tư vấn, không xin liên hệ, mời nhắn riêng | prompt nhóm (apps/groups/persona.py) | test_persona (nhóm) |
+| V5.1-1 Chống lừa chuyển tiền, đọc mã kể cả người xưng người nhà | prompt, mọi kênh | `Money and codes beat family warmth` |
+| V5.1-2 Giữ kín chuyện giữa các liên hệ | prompt, mọi kênh | `Keep each conversation private` |
+| V5.1-3 Nguy hiểm tính mạng: 115, 113 | prompt, mọi kênh | `urge them to call 115 (cấp cứu) or 113 (công an)` |
+| V5.1-4 Tin trả lời tự động | prompt, mọi kênh | `Never let two machines keep messaging each other` |
+| V5.1-5 Hỏi "có phải bot" khi tắt công tắc cho biết là AI | prompt, kênh chính | `never claim to be a human and never swear to it` |
+| V5.1-6 Cụm làm tin bị giữ | prompt, mọi kênh | `Words that make the system hold your reply for the owner` |
+| V5.1-7 Tin đã thu hồi | prompt, mọi kênh | `treat it as never sent` |
+| V5.1-8 Đã nói đang lái xe thì không hỏi | prompt, mọi kênh | `only send the short safe-trip wish, with no question at all` |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

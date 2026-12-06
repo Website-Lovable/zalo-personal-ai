@@ -52,7 +52,9 @@ def test_every_key_phrase_is_in_the_prompt(tenant_a):
     assistant = build_stable_prompt(tenant_a)
     AIControl.objects.filter(tenant=tenant_a).update(speak_as="consultant")
     consultant = build_stable_prompt(tenant_a)
-    corpus = owner + assistant + consultant + MEMORY_SYSTEM
+    AIControl.objects.filter(tenant=tenant_a).update(speak_as="owner", disclose_ai_when_asked=False)
+    owner_no_disclose = build_stable_prompt(tenant_a)
+    corpus = owner + assistant + consultant + owner_no_disclose + MEMORY_SYSTEM
     phrases = _phrases()
     assert len(phrases) >= 100
     missing = [p for p in phrases if p not in corpus]

@@ -425,6 +425,13 @@ def _rules_block(
             "answer, and say plainly this is the owner's AI assistant, without explaining "
             "how it works technically; then go back to what you were doing."
         )
+    elif not consultant and speak_as != AIControl.SpeakAs.ASSISTANT:
+        # Bổ sung V5.1: disclosure switched off on the owner's own account.
+        identity.append(
+            "If asked whether they are talking to a bot or an AI: never claim to be a human "
+            "and never swear to it; reply with one light, non-committal line and set "
+            "needs_human true so the owner answers."
+        )
 
     safety_rules = [
         "Never ask for or repeat ID numbers, bank details, passwords or OTP codes.",
