@@ -219,6 +219,16 @@ class Draft:
     lead: dict = field(default_factory=dict)
 
 
+def watch_videos(pending: list[Message]) -> list:
+    """Frames + speech of the latest videos the contact sent (bộ não mục 5)."""
+    clips = [m for m in pending if m.message_type == Message.MessageType.VIDEO]
+    if not clips or not settings.AI_VIDEO_ENABLED:
+        return []
+    from . import video
+
+    return [video.watch(m.attachment) for m in clips[-settings.AI_VIDEO_MAX_PER_TURN :]]
+
+
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
     """Steps [5]-[8] plus the post-LLM authority check. Tightens ``decision`` in place.
 
@@ -226,13 +236,18 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     """
     context = memory.get_context(conversation)
     pending = pending_inbound(context.recent)
-    if pending and all(m.message_type == Message.MessageType.VIDEO for m in pending):
-        # The model cannot watch a video: a heart, like a person who saw it, nothing invented.
+    videos = watch_videos(pending)
+    only_videos = pending and all(m.message_type == Message.MessageType.VIDEO for m in pending)
+    if only_videos and not any(v.seen for v in videos):
+        # The video could not be watched (switched off, too big, no ffmpeg, download failed):
+        # a heart, like a person who saw it, nothing invented.
         decision.reasons.append("video_heart")
         if conversation.channel.is_personal:
             return Draft("", 0.95, "", ["video"], reaction="heart")  # a real "thả tim"
         return Draft(VIDEO_REPLY, 0.95, "", ["video"])
-    prompt = build_prompt(conversation, context, now)
+    if videos:
+        decision.reasons.append("video_watched" if any(v.seen for v in videos) else "video_unseen")
+    prompt = build_prompt(conversation, context, now, videos=videos)
     if not prompt.messages:
         decision.tighten(checker.ESCALATE, "nothing_to_answer")
         return Draft()

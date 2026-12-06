@@ -543,6 +543,15 @@ AI_VISION_HOST_SUFFIXES = [
     for h in env("AI_VISION_HOST_SUFFIXES", "zdn.vn,zadn.vn,zalo.me,zaloapp.com,zalo.vn").split(",")
     if h.strip()
 ]
+# --- Video: watch videos contacts send (frames via ffmpeg + speech via apps.ai_engine.speech).
+# Off, or when anything fails, the old "thả tim" (❤️) is sent instead.
+AI_VIDEO_ENABLED = env("AI_VIDEO_ENABLED", "true").lower() == "true"
+AI_VIDEO_MAX_BYTES = int(env("AI_VIDEO_MAX_BYTES", str(50 * 1024 * 1024)))
+AI_VIDEO_FRAMES = int(env("AI_VIDEO_FRAMES", "6"))
+AI_VIDEO_FRAME_WIDTH = int(env("AI_VIDEO_FRAME_WIDTH", "768"))
+AI_VIDEO_AUDIO_MAX_SECONDS = int(env("AI_VIDEO_AUDIO_MAX_SECONDS", "180"))
+AI_VIDEO_TRANSCRIPT_MAX_CHARS = int(env("AI_VIDEO_TRANSCRIPT_MAX_CHARS", "3000"))
+AI_VIDEO_MAX_PER_TURN = int(env("AI_VIDEO_MAX_PER_TURN", "2"))
 # Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
 # instead of a fixed second; "typing..." is shown before it for as long as the reply would
 # take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay

@@ -246,6 +246,11 @@ _CONTEXT_RULES = [
     "notes, chats) and reply to what it says or shows. When you cannot see it, or cannot "
     "tell what it is, say so naturally and ask ('Ơ, con gửi gì vậy?'); never guess. Never "
     "write system labels such as [Khác], [Ảnh], [Video] or [Note] in a reply.",
+    "Videos: when frames of a video (and what is said in it) are attached, you have watched "
+    "it: react like a person who just saw it, to what it shows or says, in a sentence or "
+    "two. Describe only what the frames and the words show; never invent what happens "
+    "between frames. If you only saw its cover picture or could not open it, do not "
+    "pretend you watched it.",
     "If the contact sent several requests that were not answered yet (look back in the "
     "history), answer them now in one reply, e.g. say good night and still give the "
     "promised poem, instead of answering only the last message.",
@@ -860,9 +865,53 @@ def attach_images(turns: list[LLMMessage], recent: list[Message]) -> list[LLMMes
     return turns[:-1] + [LLMMessage("user", f"{last.content}\n{note}", tuple(images))]
 
 
-def build_prompt(conversation: Conversation, memory: MemoryContext, now=None) -> BuiltPrompt:
+def _video_note(number: int, view) -> str:
+    label = f"video {number}"
+    if view.from_thumbnail:
+        return (
+            f"[Note: only the cover picture of {label} could be loaded and is attached; you "
+            "did not watch the video. React to the picture only.]"
+        )
+    if not view.seen:
+        return (
+            f"[Note: {label} could not be opened, so you do not know what it shows. Do not "
+            "guess; a short warm reaction or a simple question is fine.]"
+        )
+    parts = [f"[Note: you watched {label}"]
+    if view.duration:
+        parts[0] += f" ({round(view.duration)} s)"
+    parts[0] += "."
+    if view.frames:
+        parts.append(f"{len(view.frames)} frames taken evenly through it are attached in order.")
+    if view.transcript:
+        spoken = safety.mask_sensitive(view.transcript)
+        parts.append(f'What is said in it (automatic transcript, may have errors): "{spoken}".')
+    elif view.has_audio:
+        parts.append("You could not make out its sound.")
+    else:
+        parts.append("It has no sound.")
+    return " ".join(parts) + "]"
+
+
+def attach_videos(turns: list[LLMMessage], views: list) -> list[LLMMessage]:
+    """Show the model what was seen and heard in the videos of the latest turn."""
+    if not turns or turns[-1].role != "user" or not views:
+        return turns
+    notes, frames = [], []
+    for number, view in enumerate(views, start=1):
+        notes.append(_video_note(number, view))
+        frames += view.frames
+    last = turns[-1]
+    content = "\n".join([last.content, *notes])
+    return turns[:-1] + [LLMMessage("user", content, tuple(last.images) + tuple(frames))]
+
+
+def build_prompt(
+    conversation: Conversation, memory: MemoryContext, now=None, videos: list | None = None
+) -> BuiltPrompt:
+    messages = attach_images(build_messages(memory.recent), memory.recent)
     return BuiltPrompt(
         stable=build_stable_prompt(conversation.tenant, conversation.channel),
         volatile=build_volatile_prompt(conversation, memory, now),
-        messages=attach_images(build_messages(memory.recent), memory.recent),
+        messages=attach_videos(messages, videos or []),
     )
