@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "apps.permissions",
     "apps.dashboard",
     "apps.integrations.aiva",
+    "apps.integrations.crs",
     "apps.billing",
     "apps.kpi",
 ]
@@ -330,6 +331,14 @@ ZALO_PERSONAL_SESSION_CHECK_SECONDS = int(env("ZALO_PERSONAL_SESSION_CHECK_SECON
 # the channel stops; false = stop at once (old behaviour). Kicked/duplicate logins always stop.
 ZALO_PERSONAL_AUTO_RECONNECT = env_bool("ZALO_PERSONAL_AUTO_RECONNECT", True)
 ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR = int(env("ZALO_PERSONAL_MAX_RECONNECTS_PER_HOUR", "6"))
+
+# --- CRS lead connector (owner's CRM). Off by default; per-tenant settings in admin. -------
+CRS_INTEGRATION_ENABLED = env_bool("CRS_INTEGRATION_ENABLED", False)
+# Owner's CRS (adapter "external_leads"). The key lives only in the machine's .env.
+CRS_EXTERNAL_LEADS_URL = env(
+    "CRS_EXTERNAL_LEADS_URL", "https://aitangtoc.com/api/public/external-leads"
+)
+CRS_EXTERNAL_LEADS_KEY = env("CRS_EXTERNAL_LEADS_KEY", "")
 
 # --- AIVA integration (off | sandbox | live) ---------------------------------------
 AIVA_INTEGRATION_MODE = env("AIVA_INTEGRATION_MODE", "off")

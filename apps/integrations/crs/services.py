@@ -1,0 +1,308 @@
+"""Lead capture, de-duplication by phone, push to CRS and owner notification.
+
+Plain code only: the need summary comes from the normal reply call (``prompt.LEAD_SCHEMA``),
+the phone number is read here from the contact's own messages (the model never sees it).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+
+from django.conf import settings
+from django.core.mail import send_mail
+from django.db import transaction
+from django.utils import timezone
+
+from apps.conversations.models import Conversation, Message
+from common.audit import log_action
+from common.models import DataOrigin
+
+from .adapters import CRSError, get_adapter
+from .models import CRSLead, CRSSettings
+
+logger = logging.getLogger(__name__)
+
+TRANSCRIPT_MESSAGES = 30
+LEAD_TEXT_FIELDS = ("full_name", "company", "role", "need_group", "field", "scale", "problem")
+MAX_ATTEMPTS = 3
+# A Vietnamese phone number as people type it: 0912 345 678, 0912.345.678, +84 912345678.
+_PHONE = re.compile(r"(?<![\d])(?:\+?84|0)[\s.\-]?(?:\d[\s.\-]?){8,9}\d?(?![\d])")
+
+
+def enabled() -> bool:
+    return bool(getattr(settings, "CRS_INTEGRATION_ENABLED", False))
+
+
+def normalize_phone(raw: str) -> str:
+    """'+84 912.345.678' -> '0912345678'; '' when it is not a Vietnamese phone number."""
+    digits = re.sub(r"\D", "", raw or "")
+    if digits.startswith("84"):
+        digits = "0" + digits[2:]
+    return digits if re.fullmatch(r"0[1-9]\d{8,9}", digits) else ""
+
+
+def find_phone(texts: list[str]) -> str:
+    """The latest valid phone number in these texts (oldest first), or ''."""
+    for text in reversed(texts):
+        for match in reversed(_PHONE.findall(text or "")):
+            phone = normalize_phone(match)
+            if phone:
+                return phone
+    return ""
+
+
+def transcript(conversation: Conversation, limit: int = TRANSCRIPT_MESSAGES) -> str:
+    """The latest messages as plain text, oldest first: '[06/12 19:30] Khách: ...'."""
+    messages = list(
+        Message.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation)
+        .order_by("-id")[:limit]
+    )
+    name = conversation.contact.display_name or "Khách"
+    lines = []
+    for m in reversed(messages):
+        when = timezone.localtime(m.zalo_timestamp or m.created_at).strftime("%d/%m %H:%M")
+        who = name if m.direction == Message.Direction.INBOUND else "Mình"
+        body = (m.content or "").strip() or f"[{m.get_message_type_display()}]"
+        lines.append(f"[{when}] {who}: {body}")
+    return "\n".join(lines)
+
+
+def _settings_for(tenant) -> CRSSettings | None:
+    return CRSSettings.objects.for_tenant(tenant).filter(enabled=True).first()
+
+
+def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CRSLead | None:
+    """Record the lead the model spotted and queue its push. None when nothing to do."""
+    if not enabled() or not lead:
+        return None
+    config = _settings_for(conversation.tenant)
+    if config is None:
+        return None
+    inbound = (
+        Message.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation, direction=Message.Direction.INBOUND)
+        .order_by("id")
+        .values_list("content", flat=True)
+    )
+    phone = find_phone(list(inbound))
+    if not phone:
+        return None  # no number the contact typed themselves: nothing a person can call back
+    fields = {k: str(lead.get(k) or "")[:255] for k in LEAD_TEXT_FIELDS}
+    fields["full_name"] = (fields["full_name"] or conversation.contact.display_name)[:255]
+    fields["call_now"] = lead.get("call_now") is True
+    previous = (
+        CRSLead.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation, phone=phone)
+        .exclude(status=CRSLead.Status.FAILED)
+        .order_by("-id")
+        .first()
+    )
+    if previous and all(getattr(previous, k) == v for k, v in fields.items()):
+        return None  # nothing new since the last push for this conversation
+    with transaction.atomic():
+        record, created = CRSLead.objects.get_or_create(
+            source_message=message,
+            defaults={
+                "tenant": conversation.tenant,
+                "channel": conversation.channel,
+                "conversation": conversation,
+                "contact": conversation.contact,
+                "phone": phone,
+                **fields,
+                "summary": lead.get("summary", "")[:500],
+                "source": config.source_label,
+                "transcript": transcript(conversation),
+                "captured_at": message.zalo_timestamp or message.created_at,
+                "data_origin": conversation.data_origin,
+            },
+        )
+        if not created:
+            return None
+        log_action(
+            "crs.lead_captured",
+            obj=record,
+            changes={"lead_id": record.pk, "conversation_id": conversation.pk},
+        )
+        # Two channels at the same time (anh Sơn, 06/12): CRS and the owner's Zalo.
+        transaction.on_commit(lambda: _enqueue(record.pk))
+        transaction.on_commit(lambda: _enqueue_notify(record.pk))
+    return record
+
+
+def _enqueue(lead_id: int, countdown: int = 0) -> None:
+    from .tasks import push_lead_task
+
+    push_lead_task.apply_async(args=[lead_id], countdown=countdown)
+
+
+def _enqueue_notify(lead_id: int) -> None:
+    from .tasks import notify_lead_task
+
+    notify_lead_task.delay(lead_id)
+
+
+def notify_new_lead(lead_id: int) -> str:
+    lead = CRSLead.objects.select_related("tenant").filter(pk=lead_id).first()
+    config = CRSSettings.objects.for_tenant(lead.tenant).first() if lead else None
+    if lead is None or config is None:
+        return ""
+    return notify_owner(lead, config)
+
+
+def push_lead(lead_id: int) -> CRSLead | None:
+    """Create the lead in CRS, or add a note if the phone is already there. Then notify."""
+    lead = CRSLead.objects.select_related("tenant", "channel").filter(pk=lead_id).first()
+    if lead is None or lead.status == CRSLead.Status.SENT:
+        return lead
+    config = CRSSettings.objects.for_tenant(lead.tenant).first()
+    if not enabled() or config is None or not config.enabled:
+        return _hold(lead, "crs_disabled")
+    demo = lead.data_origin == DataOrigin.DEMO
+    if config.test_mode and not demo:
+        return _hold(lead, "test_mode: chỉ gửi lead mẫu cho tới khi anh duyệt chạy thật")
+    if demo and not config.test_mode and config.adapter != "mock":
+        return _hold(lead, "demo_lead_in_live_crs")  # rule 6: demo never mixes with real
+    adapter = get_adapter(config)
+    lead.attempts += 1
+    try:
+        existing = adapter.find_by_phone(lead.phone)
+        if existing is None:
+            lead.crs_lead_id = adapter.create_lead(lead)
+            lead.action = CRSLead.Action.CREATED
+        else:
+            adapter.add_note(existing, lead)
+            lead.crs_lead_id = existing
+            lead.action = CRSLead.Action.UPDATED
+    except CRSError as exc:
+        lead.last_error = str(exc)[:500]
+        retry = exc.retry and lead.attempts < MAX_ATTEMPTS
+        lead.status = CRSLead.Status.PENDING if retry else CRSLead.Status.FAILED
+        lead.adapter = adapter.name
+        lead.save()
+        log_action(
+            "crs.lead_push_failed",
+            obj=lead,
+            changes={"lead_id": lead.pk, "error": lead.last_error, "attempt": lead.attempts},
+        )
+        if retry:
+            _enqueue(lead.pk, countdown=exc.retry_after or 60 * lead.attempts)
+        else:
+            notify_owner(lead, config)  # second message: "not in CRS yet, add it by hand"
+        return lead
+    lead.status = CRSLead.Status.SENT
+    lead.adapter = adapter.name
+    lead.last_error = ""
+    lead.sent_at = timezone.now()
+    lead.save()
+    log_action(
+        f"crs.lead_{lead.action}",
+        obj=lead,
+        changes={"lead_id": lead.pk, "adapter": adapter.name, "crs_id": lead.crs_lead_id},
+    )
+    return lead  # the owner was already told when the lead came in
+
+
+def _hold(lead: CRSLead, reason: str) -> CRSLead:
+    lead.status = CRSLead.Status.HELD
+    lead.last_error = reason[:500]
+    lead.save(update_fields=["status", "last_error", "updated_at"])
+    log_action("crs.lead_held", obj=lead, changes={"lead_id": lead.pk, "reason": reason})
+    return lead
+
+
+def _returning(lead: CRSLead) -> bool:
+    return (
+        CRSLead.objects.for_tenant(lead.tenant)
+        .filter(phone=lead.phone, status=CRSLead.Status.SENT)
+        .exclude(pk=lead.pk)
+        .exists()
+    )
+
+
+def summary_text(lead: CRSLead, config: CRSSettings | None = None) -> str:
+    held = lead.status == CRSLead.Status.HELD or (
+        config is not None and config.test_mode and lead.data_origin != DataOrigin.DEMO
+    )
+    if lead.status == CRSLead.Status.FAILED:
+        head = "⚠️ Lead này CHƯA vào được CRS, anh nhập tay giúp em"
+    elif held:
+        head = "🔔 Lead từ Zalo (chưa gửi CRS: đang chế độ thử)"
+    elif _returning(lead):
+        head = "🔔 Khách CŨ để lại SĐT, đang cập nhật ghi chú trong CRS"
+    else:
+        head = "🔔 Lead MỚI từ Zalo, đang gửi vào CRS"
+    if lead.call_now:
+        head += " · KHÁCH MUỐN ĐƯỢC GỌI NGAY"
+    lines = [
+        head + (" (lead mẫu)" if lead.data_origin == DataOrigin.DEMO else ""),
+        f"Tên: {lead.full_name or '(chưa rõ)'}",
+        f"SĐT: {lead.phone}",
+    ]
+    for label, value in (
+        ("Công ty", lead.company),
+        ("Chức vụ", lead.role),
+        ("Nhu cầu", lead.need_group),
+        ("Lĩnh vực", lead.field),
+        ("Quy mô", lead.scale),
+        ("Muốn giải quyết", lead.problem),
+        ("Tóm tắt", lead.summary),
+    ):
+        if value:
+            lines.append(f"{label}: {value}")
+    lines.append(f"Nguồn: {lead.source} · {timezone.localtime(lead.captured_at):%H:%M %d/%m/%Y}")
+    if lead.status in (CRSLead.Status.FAILED, CRSLead.Status.HELD) and lead.last_error:
+        lines.append(f"Lý do: {lead.last_error[:150]}")
+    return "\n".join(lines)
+
+
+def notify_owner(lead: CRSLead, config: CRSSettings) -> str:
+    """Tell the owner on Zalo (configured channel + their Zalo id); email as a fallback."""
+    from apps.dashboard.notifications import notify
+
+    text = summary_text(lead, config)
+    status = _notify_zalo(config, text)
+    if not status.startswith("zalo:ok") and config.notify_email:
+        status += " | " + _notify_email(lead, text)
+    notify(lead.tenant_id, "crs.lead", lead_id=lead.pk, status=lead.status)
+    lead.notify_status = status[:200]
+    CRSLead.objects.filter(pk=lead.pk).update(notify_status=lead.notify_status)
+    log_action("crs.owner_notified", obj=lead, changes={"lead_id": lead.pk, "via": status})
+    return status
+
+
+def _notify_zalo(config: CRSSettings, text: str) -> str:
+    from apps.channels.providers import get_provider
+
+    channel = config.notify_channel
+    if channel is None or not config.notify_zalo_user_id:
+        return "zalo:not_configured"
+    if channel.tenant_id != config.tenant_id:
+        return "zalo:foreign_channel"
+    try:
+        result = get_provider(channel).send_text(config.notify_zalo_user_id, text)
+    except Exception as exc:  # noqa: BLE001 - notification is best effort
+        logger.warning("CRS lead notification failed on channel %s", channel.pk, exc_info=True)
+        return f"zalo:error:{exc}"[:120]
+    return "zalo:ok" if result.ok else f"zalo:failed:{result.error}"[:120]
+
+
+def _notify_email(lead: CRSLead, text: str) -> str:
+    from apps.accounts.models import User
+
+    emails = list(
+        User.objects.filter(tenant=lead.tenant, role="owner", is_active=True)
+        .exclude(email="")
+        .values_list("email", flat=True)
+    )
+    if not emails:
+        return "email:no_owner_email"
+    sent = send_mail(
+        subject=f"[Zalo AI] Lead: {lead.full_name or lead.phone}",
+        message=text,
+        from_email=None,
+        recipient_list=emails,
+        fail_silently=True,
+    )
+    return "email:ok" if sent else "email:failed"

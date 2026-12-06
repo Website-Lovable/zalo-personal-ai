@@ -180,6 +180,16 @@ dụng hay phân biệt giá theo đặc điểm nhạy cảm.
 `apps/ai_engine/safety.py:hot_lead_keyword`) và tích hợp CRM ở `apps/integrations/aiva/`, nhưng
 chưa có chấm BANT, chưa có luồng nurture, chưa có test ranh giới khai thác. Xem "Việc còn mở".
 
+## 9b. Gửi lead sang CRS (06/12/2026, đã build, mặc định TẮT)
+
+| Ngày | Yêu cầu gốc | Quy tắc | Câu khoá / nơi xử lý | Test |
+|---|---|---|---|---|
+| 06/12/2026 | Anh Sơn: khách để lại SĐT và cần tư vấn AI thì gửi lead vào CRS, không gọi AI thêm | Ngay trong lần trả lời đang có, AI điền thêm trường `lead`: khách có muốn tư vấn không, tên, lĩnh vực, quy mô, vấn đề muốn giải quyết, một câu tóm tắt. Chỉ ghi điều khách đã nói, không đoán; không nhắc gì về việc này trong tin trả lời | `internal, never mentioned in the reply`, `Never guess or invent a lead field` | `apps/integrations/crs/tests/test_crs.py` |
+| 06/12/2026 | như trên | AI **không thấy số điện thoại** (bị che "[số đã ẩn]"); code tự đọc SĐT khách gõ trong tin của khách (không lấy số do mình gửi), chuẩn hoá 0xxxxxxxxx. Không có số thì không có lead | `apps/integrations/crs/services.py:find_phone` | `test_crs.py` |
+| 06/12/2026 | như trên | Trùng SĐT: khách đã có trong CRS thì chỉ **cập nhật ghi chú**, không tạo mới. Cùng hội thoại, nhu cầu không đổi thì không gửi lại | `services.push_lead`, `capture_lead` | `test_crs.py` |
+| 06/12/2026 | như trên | Báo anh qua Zalo (kênh + Zalo ID cấu hình ở admin › Cấu hình CRS), không gửi được thì email chủ. Lỗi CRS: thử lại 3 lần rồi báo anh nhập tay | `services.notify_owner` | `test_crs.py` |
+| 06/12/2026 | Quy tắc 6 (demo/thật) | Chế độ thử (mặc định bật): chỉ lead mẫu được gửi đi, lead thật giữ lại tới khi anh duyệt; lead mẫu không bao giờ vào CRS thật | `CRSSettings.test_mode` | `test_crs.py` |
+
 ## 10. An toàn, kiểm soát, sự cố (tham khảo bộ não V4.4 mục 10 — phần lớn đã có, đối chiếu dưới đây)
 
 | Quy tắc (V4.4) | Trạng thái trong repo |
