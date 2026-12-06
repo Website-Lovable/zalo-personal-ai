@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "apps.conversations",
     "apps.groups",
     "apps.design",
+    "apps.music",
     "apps.ai_engine",
     "apps.memory",
     "apps.permissions",
@@ -603,6 +604,18 @@ AI_IMAGE_FONT_BOLD = env(
     "AI_IMAGE_FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 )
 AI_IMAGE_FONT_TEXT = env("AI_IMAGE_FONT_TEXT", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf")
+# --- Songwriting (apps/music): lyrics + chords always; a recorded mp3 on personal Zalo ---
+# Recording uses the official Eleven Music API when ELEVENLABS_API_KEY is set (about 0.15 USD
+# per minute of music; commercial use needs a paid ElevenLabs plan). No key = text only.
+AI_MUSIC_ENABLED = env_bool("AI_MUSIC_ENABLED", True)
+AI_MUSIC_BACKEND = env("AI_MUSIC_BACKEND", "elevenlabs")  # elevenlabs | mock | off
+ELEVENLABS_API_KEY = env("ELEVENLABS_API_KEY", "")
+AI_MUSIC_MODEL = env("AI_MUSIC_MODEL", "music_v1")
+AI_MUSIC_SECONDS = int(env("AI_MUSIC_SECONDS", "75"))  # length of one recorded song
+AI_MUSIC_TIMEOUT_SECONDS = float(env("AI_MUSIC_TIMEOUT_SECONDS", "240"))
+# Daily caps (local day). 0 = no recording at all for that scope.
+AI_MUSIC_DAILY_LIMIT_PER_TENANT = int(env("AI_MUSIC_DAILY_LIMIT_PER_TENANT", "10"))
+AI_MUSIC_DAILY_LIMIT_PER_CONTACT = int(env("AI_MUSIC_DAILY_LIMIT_PER_CONTACT", "2"))
 
 # --- Two machines, one active (cold standby; common/cluster.py, docs/VAN_HANH_2_MAY.md) ---
 # Off by default: one machine, everything runs as before. Each machine keeps its OWN database

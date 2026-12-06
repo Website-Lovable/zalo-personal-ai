@@ -171,6 +171,13 @@ dài/vị trí emoji/cách chào/cách kết theo phân phối giống người 
 liệu pilot tuần 1 để chốt khoảng biến thiên; lịch sống giả (living rhythm) — đã chốt chỉ dùng lịch
 chủ khai, không bịa lý do, nhưng chưa có nơi để chủ khai lịch nên tính năng chưa có gì để chạy.
 
+## 6b. Sáng tác nhạc: lời + hợp âm, bài hát thu sẵn (06/12/2026)
+
+| Ngày | Sự cố gốc | Quy tắc | Câu khoá / nơi xử lý | Test |
+|---|---|---|---|---|
+| 06/12/2026 | Anh Sơn: trợ lý cần "giỏi sáng tác nhạc" | Khi được nhờ viết bài hát (sinh nhật, cưới, Tết, 8/3, 20/10, 20/11, tặng bố mẹ/con/người yêu/lớp, ru con, động viên), AI viết **bài MỚI** bằng tiếng Việt ngay trong tin chữ (`Songwriting (field 'song')`): tên bài, dòng "Điệu" (thể loại, nhịp, tempo, giọng), [Verse 1] 4 câu, [Chorus] 4 câu có câu "móc" nhắc dịp/tên người, [Verse 2] tuỳ chọn, "(Lặp lại điệp khúc)"; **hợp âm guitar dễ** (C, G hoặc Am, 3-4 hợp âm) đặt trong ngoặc vuông ngay trước chữ đổi hợp âm. **Hát được nhờ đúng thanh điệu**: câu song song cùng số chữ, cuối câu vần theo cặp, chữ thanh bằng (không dấu, huyền) ở nốt ngân và cuối câu, không đặt sắc/hỏi/ngã/nặng ở nốt ngân dài (`never sắc/hỏi/ngã/nặng on a long held note`); điệp khúc cao hơn phiên khúc. Cả tin dưới 1300 ký tự. **Không chép lời bài hát có sẵn, không bắt chước/nêu tên ca sĩ, nhạc sĩ thật, không đặt lời mới cho giai điệu có bản quyền** (`Never copy the lyrics of an existing song`); không chính trị, thù ghét, tình dục, xúc phạm người thật, giá cả, hứa hẹn | `apps/music/rules.MUSIC_RULE` | `apps/music/tests/test_music.py` |
+| 06/12/2026 | Như trên: "nếu khả thi thì tạo file nhạc thật và gửi qua Zalo" | Khi khách muốn **nghe** bài hát ("hát cho mẹ nghe", "gửi file nhạc") và ghi chú hội thoại báo còn lượt (`Recorded song: available today`), AI đặt `song.make_audio` → app gọi **Eleven Music API** (chính thức, bài hát được dùng thương mại với gói trả phí, ~0,15 USD/phút) hát đúng lời AI viết, rồi gửi **file mp3** ngay sau tin chữ (Celery, không làm chậm tin chữ). Chưa có khoá `ELEVENLABS_API_KEY` thì chỉ gửi lời + hợp âm. Hạn mức ngày: 10 bài/tenant, 2 bài/người nhắn (`AI_MUSIC_DAILY_LIMIT_*`); hết lượt thì gửi lời + hợp âm, không hứa suông. Bộ lọc cứng chặn phong cách nêu ca sĩ/"cover"/"remix"/"karaoke" và nội dung cấm. Chỉ Zalo cá nhân, chỉ tin AI tự gửi; công tắc dừng khẩn cấp/tiếp quản chặn cả bài hát; bị Zalo hạn chế thì dừng kênh như tin chữ | `apps/music` (`services`, `generator`), `pipeline.send_auto_reply`, sidecar (đường gửi file) | `apps/music/tests/test_music.py`, `sidecar.test.js` |
+
 ## 7. Bộ nhớ
 
 | Ngày | Quy tắc | Nơi xử lý |

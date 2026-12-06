@@ -502,6 +502,32 @@ test("reactions and stickers: cosmetic reactions, keyword stickers", async () =>
   assert.equal(manager.sessions.size, 0);
 });
 
+test("sendFile: mp3 bytes go as one attachment; blocked account is a restriction", async () => {
+  const api = fakeApi();
+  const sent = [];
+  api.sendMessage = async (message, threadId, type) => {
+    if (threadId === "blocked") throw new Error("spam");
+    sent.push([message, threadId, type]);
+    return { message: null, attachment: [{ msgId: 77 }] };
+  };
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  const data = Buffer.from("ID3-song");
+  assert.equal((await manager.sendFile(KEY, "u1", data, "bai-hat.mp3")).status, 409);
+  manager.attach(KEY, api, "acc-1");
+  assert.deepEqual(await manager.sendFile(KEY, "u1", data, "bai-hat.mp3"), {
+    status: 200,
+    body: { ok: true, message_id: "77" },
+  });
+  const [message, threadId, type] = sent[0];
+  assert.equal(threadId, "u1");
+  assert.equal(type, 0);
+  assert.equal(message.attachments[0].filename, "bai-hat.mp3");
+  assert.equal(message.attachments[0].metadata.totalSize, data.length);
+  const blocked = await manager.sendFile(KEY, "blocked", data, "bai-hat.mp3");
+  assert.equal(blocked.body.restriction, "blocked");
+  assert.equal(manager.sessions.size, 0);
+});
+
 test("HTTP server rejects unsigned requests and serves signed ones", async () => {
   const api = fakeApi();
   const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
@@ -547,11 +573,15 @@ test("HTTP server rejects unsigned requests and serves signed ones", async () =>
     api.addReaction = async () => ({ msgIds: [1] });
     api.searchSticker = async () => [{ sticker_id: 1, cate_id: 1, type: 7 }];
     api.sendSticker = async () => ({ msgId: 5 });
+    api.sendMessage = async () => ({ attachment: [{ msgId: 6 }] });
     for (const [path, payload, status] of [
       ["react", { thread_id: "u1", msg_id: "1", cli_msg_id: "2", icon: "/-heart" }, 200],
       ["react", { thread_id: "u1", msg_id: "1", icon: "/-heart" }, 400],
       ["sticker", { thread_id: "u1", keyword: "haha" }, 200],
       ["sticker", { thread_id: "u1", keyword: " " }, 400],
+      ["file", { thread_id: "u1", filename: "mung-sinh-nhat.mp3", data: "SUQz" }, 200],
+      ["file", { thread_id: "u1", filename: "../x.sh", data: "SUQz" }, 400],
+      ["file", { thread_id: "u1", filename: "a.mp3", data: "" }, 400],
     ]) {
       const raw = Buffer.from(JSON.stringify(payload));
       const response = await fetch(`${base}/v1/sessions/${KEY}/${path}`, {

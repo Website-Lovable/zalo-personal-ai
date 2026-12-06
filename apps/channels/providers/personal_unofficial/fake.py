@@ -41,6 +41,8 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     stickers: list[tuple] = []
     #: (channel_id, thread_id, jpeg bytes, width, height)
     images: list[tuple] = []
+    #: (channel_id, thread_id, file bytes, filename)
+    files: list[tuple] = []
     #: scripted outcomes for the next sends: "error" or a RestrictionDetected kind
     _script: list[str] = []
     #: channel_id -> last allowlist pushed by apps.groups.services.sync_allowlist
@@ -101,6 +103,9 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     def send_image(self, channel, thread_id, jpeg, width, height) -> str:
         FakePersonalAdapter.images.append((channel.pk, thread_id, jpeg, width, height))
         return f"fake-image-{uuid.uuid4().hex[:8]}"
+    def send_file(self, channel, thread_id, data, filename) -> str:
+        FakePersonalAdapter.files.append((channel.pk, thread_id, data, filename))
+        return f"fake-file-{uuid.uuid4().hex[:8]}"
 
     def send_text(self, channel, thread_id: str, text: str) -> AdapterSendResult:
         if FakePersonalAdapter._script:
@@ -194,6 +199,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls.reactions.clear()
         cls.stickers.clear()
         cls.images.clear()
+        cls.files.clear()
         cls._script.clear()
         cls.group_allowlists.clear()
         cls.group_sent.clear()

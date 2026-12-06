@@ -25,6 +25,7 @@ from apps.conversations.models import Conversation, Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
 from apps.design import services as design
 from apps.memory import services as memory
+from apps.music import services as music
 from apps.permissions import checker
 from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
@@ -222,6 +223,8 @@ class Draft:
     lead: dict = field(default_factory=dict)
     # Picture the model wants to send after the text (apps/design.services.parse_request).
     image: dict = field(default_factory=dict)
+    # Song to record and send after the lyrics (apps/music.services.parse_request).
+    song: dict = field(default_factory=dict)
 
 
 def watch_videos(pending: list[Message]) -> list:
@@ -363,7 +366,10 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
     image = design.parse_request(result.text) if design.enabled_for(conversation) else {}
-    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, image)
+    song = music.parse_request(result.text) if music.enabled_for(conversation) else {}
+    return Draft(
+        out.text, confidence, result.model, intents, reaction, sticker, lead, image, song
+    )
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -556,6 +562,7 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
 
     _finish(run, Outcome.SKIPPED, decision, **common)  # persist draft before sending
     design.record_request(run, conversation, drafted.image)
+    music.record_request(run, conversation, drafted.song)
     return send_auto_reply(run)
 
 
@@ -851,6 +858,8 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
                 decision.reasons.append("sticker")
         if conversation.channel.is_personal and design.after_text_sent(run):
             decision.reasons.append("image")
+        if conversation.channel.is_personal and music.after_text_sent(run):
+            decision.reasons.append("song")
     else:
         outcome = Outcome.QUEUED_FOR_OWNER
     _schedule_memory_update(conversation)
