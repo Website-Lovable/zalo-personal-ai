@@ -210,7 +210,11 @@ class ExternalLeadsAdapter(CRSAdapter):
         if not url or not key:
             raise CRSError("CRS_EXTERNAL_LEADS_URL/KEY chưa có trong .env", retry=False)
         body = json.dumps(self.body(lead), ensure_ascii=False).encode()
-        headers = {"Content-Type": "application/json; charset=utf-8", "x-api-key": key}
+        headers = {
+            "Content-Type": "application/json; charset=utf-8",
+            "x-api-key": key,
+            "Authorization": f"Bearer {key}",  # the CRS accepts either header
+        }
         data = _json(self._post(url, body, headers))
         if data.get("ok") is False:
             raise CRSError(

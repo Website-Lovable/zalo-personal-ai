@@ -366,6 +366,7 @@ def test_external_leads_body_matches_crs_contract(tenant_a, crs_api):
     assert adapter.create_lead(lead) == "L1"
     request = crs_api.seen[0]
     assert request.headers["x-api-key"] == "test-key"
+    assert request.headers["authorization"] == "Bearer test-key"
     body = json.loads(request.content)
     assert body["source"] == "zalo" and body["level"] == "lead_nong"
     assert body["utm_campaign"] == "Zalo OA" and body["segment"] == "unknown"
