@@ -24,6 +24,7 @@ from django.utils import timezone
 from apps.conversations.models import Conversation, Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
 from apps.memory import services as memory
+from apps.music import services as music
 from apps.permissions import checker
 from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
@@ -217,6 +218,8 @@ class Draft:
     sticker: str = ""
     # Need summary for the owner's CRM (prompt.LEAD_SCHEMA); {} when the model gave none.
     lead: dict = field(default_factory=dict)
+    # Song to record and send after the lyrics (apps/music.services.parse_request).
+    song: dict = field(default_factory=dict)
 
 
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
@@ -301,7 +304,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
-    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead)
+    song = music.parse_request(result.text) if music.enabled_for(conversation) else {}
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, song)
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -488,6 +492,7 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         return _finish(run, outcome, decision, approval=approval, **common)
 
     _finish(run, Outcome.SKIPPED, decision, **common)  # persist draft before sending
+    music.record_request(run, conversation, drafted.song)
     return send_auto_reply(run)
 
 
@@ -781,6 +786,8 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
         if run.sticker and conversation.channel.is_personal and settings.AI_STICKERS_ENABLED:
             if _send_sticker(conversation, run.sticker):
                 decision.reasons.append("sticker")
+        if conversation.channel.is_personal and music.after_text_sent(run):
+            decision.reasons.append("song")
     else:
         outcome = Outcome.QUEUED_FOR_OWNER
     _schedule_memory_update(conversation)

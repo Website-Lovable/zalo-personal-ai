@@ -1,0 +1,7 @@
+from django.apps import AppConfig
+
+
+class MusicConfig(AppConfig):
+    name = "apps.music"
+    label = "music"
+    verbose_name = "Sáng tác nhạc"

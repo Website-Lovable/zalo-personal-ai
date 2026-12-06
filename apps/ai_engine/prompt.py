@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from apps.conversations.models import Conversation, Message
 from apps.memory.services import MemoryContext
+from apps.music.rules import MUSIC_RULE
 
 from . import safety
 from .llm import LLMMessage
@@ -79,6 +80,30 @@ LEAD_SCHEMA = {
     "additionalProperties": False,
 }
 
+# A song the model wrote; a recording is sent after the lyrics when asked (apps/music).
+SONG_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "make_audio": {"type": "boolean"},
+        "title": {"type": "string"},
+        "style": {"type": "string"},
+        "sections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "lines": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["name", "lines"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["make_audio", "title", "style", "sections"],
+    "additionalProperties": False,
+}
+
 REPLY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -90,6 +115,7 @@ REPLY_SCHEMA = {
         "handoff_reason": {"type": "string", "enum": list(HANDOFF_REASONS)},
         "detected_intents": {"type": "array", "items": {"type": "string"}},
         "lead": LEAD_SCHEMA,
+        "song": SONG_SCHEMA,
     },
     "required": [
         "reply",
@@ -100,6 +126,7 @@ REPLY_SCHEMA = {
         "handoff_reason",
         "detected_intents",
         "lead",
+        "song",
     ],
     "additionalProperties": False,
 }
@@ -635,7 +662,7 @@ def build_stable_prompt(tenant, channel=None) -> str:
         "for one Zalo sticker sent after the text, e.g. 'haha', 'chúc ngủ ngon', 'cố lên', or "
         "'' for none), confidence, needs_human, handoff_reason, "
         "detected_intents (short English tags such as greeting, question, price, complaint, "
-        "booking, handoff), lead.\n" + LEAD_RULE
+        "booking, handoff), lead, song.\n" + LEAD_RULE + MUSIC_RULE
     )
 
 
@@ -727,6 +754,13 @@ def part_of_day(moment) -> str:
     return "night (đêm)"
 
 
+def song_availability(conversation: Conversation, now=None) -> str:
+    """'Recorded song: available today' or '... not available today (lyrics and chords only)'."""
+    from apps.music.services import availability_note
+
+    return availability_note(conversation, now)
+
+
 def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now=None) -> str:
     contact = conversation.contact
     style = CommunicationStyle.objects.filter(tenant=conversation.tenant).first()
@@ -786,6 +820,7 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
         lines.append(
             f"Contact's latest message sent at: {sent:%Y-%m-%d %H:%M}, {part_of_day(sent)}"
         )
+    lines.append(song_availability(conversation, now))
     return "\n".join(lines)
 
 

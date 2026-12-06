@@ -15,6 +15,7 @@ export const STANDBY_BLOCKED = new Set([
   "typing",
   "react",
   "sticker",
+  "file",
 ]);
 
 export function makeFence({

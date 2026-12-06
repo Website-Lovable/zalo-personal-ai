@@ -459,6 +459,34 @@ export class SessionManager {
     }
   }
 
+  // Send one file 1-1 (an mp3 song the assistant recorded, apps/music). The bytes come from
+  // Django, so zca-js needs no file on disk: the size is passed as metadata.
+  async sendFile(key, threadId, data, filename) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      const response = await entry.api.sendMessage(
+        { msg: "", attachments: [{ data, filename, metadata: { totalSize: data.length } }] },
+        threadId,
+        THREAD_USER,
+      );
+      const sent = response?.attachment?.[0] ?? response?.message;
+      const messageId = String(sent?.msgId ?? "");
+      return { status: 200, body: { ok: Boolean(messageId), message_id: messageId } };
+    } catch (error) {
+      const restriction = classifyError(error);
+      if (restriction) this.stop(key);
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          error: String(error?.message ?? "file failed").slice(0, 200),
+          restriction,
+        },
+      };
+    }
+  }
+
   // Close every session (two-machine mode: this machine went on standby). Listener only:
   // the Zalo login stays valid so the active machine can restore it without a QR.
   stopAll() {

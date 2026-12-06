@@ -6,6 +6,8 @@ import { SessionManager } from "./sessions.js";
 import { signedHeaders, verify } from "./signing.js";
 
 const MAX_BODY = 64 * 1024;
+// A recorded song (apps/music) travels as base64 mp3: ~1.5 MB for 75 s, capped above that.
+const MAX_FILE_BODY = 12 * 1024 * 1024;
 const KEY = "[0-9a-fA-F-]{36}";
 const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/login$`), "login"],
@@ -19,16 +21,17 @@ const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/typing$`), "typing"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/react$`), "react"],
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/sticker$`), "sticker"],
+  ["POST", new RegExp(`^/v1/sessions/(${KEY})/file$`), "file"],
   ["DELETE", new RegExp(`^/v1/sessions/(${KEY})$`), "stop"],
 ];
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         reject(new Error("too large"));
         req.destroy();
       } else chunks.push(chunk);
@@ -92,7 +95,7 @@ export function createServer({ manager, secret, toleranceSeconds = 300, fence = 
     if (!route) return reply(res, 404, { error: "not_found" });
     let body;
     try {
-      body = await readBody(req);
+      body = await readBody(req, route[2] === "file" ? MAX_FILE_BODY : MAX_BODY);
     } catch {
       return reply(res, 413, { error: "too_large" });
     }
@@ -178,6 +181,16 @@ export function createServer({ manager, secret, toleranceSeconds = 300, fence = 
           const keyword = String(payload.keyword ?? "").trim().slice(0, 50);
           if (!threadId || !keyword) return reply(res, 400, { error: "missing_fields" });
           const result = await manager.sticker(key, threadId, keyword);
+          return reply(res, result.status, result.body);
+        }
+        case "file": {
+          const threadId = String(payload.thread_id ?? "");
+          const filename = String(payload.filename ?? "").trim();
+          const data = typeof payload.data === "string" ? Buffer.from(payload.data, "base64") : null;
+          if (!threadId || !data || !data.length || !/^[\w.-]{1,80}\.mp3$/.test(filename)) {
+            return reply(res, 400, { error: "missing_fields" });
+          }
+          const result = await manager.sendFile(key, threadId, data, filename);
           return reply(res, result.status, result.body);
         }
         case "stop":
