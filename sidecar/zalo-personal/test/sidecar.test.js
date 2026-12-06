@@ -690,3 +690,66 @@ test("HTTP server refuses session work with 409 standby while fenced", async () 
     server.close();
   }
 });
+
+test("designed image: sent as a Buffer attachment with size metadata, large body allowed", async () => {
+  const sentImages = [];
+  const api = fakeApi({
+    sendImpl: async (content, threadId, type) => {
+      if (threadId === "blocked") throw new Error("Tài khoản bị chặn");
+      sentImages.push([content, threadId, type]);
+      return { message: null, attachment: [{ msgId: 77 }] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  const jpeg = Buffer.alloc(200 * 1024, 7); // bigger than the 64 KB text limit
+  assert.equal((await manager.sendImage(KEY, "u1", jpeg, 1080, 1350)).status, 409);
+  manager.attach(KEY, api, "acc-1");
+  const server = createServer({ manager, secret: SECRET });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const body = Buffer.from(
+      JSON.stringify({ thread_id: "u1", image: jpeg.toString("base64"), width: 1080, height: 1350 }),
+    );
+    const response = await fetch(`${base}/v1/sessions/${KEY}/image`, {
+      method: "POST",
+      body,
+      headers: signedHeaders(SECRET, body),
+    });
+    assert.deepEqual(await response.json(), { ok: true, message_id: "77" });
+    const [content, threadId, type] = sentImages[0];
+    assert.equal(threadId, "u1");
+    assert.equal(type, 0);
+    const [attachment] = content.attachments;
+    assert.ok(attachment.filename.endsWith(".jpg"));
+    assert.equal(attachment.data.length, jpeg.length);
+    assert.deepEqual(
+      { ...attachment.metadata },
+      { totalSize: jpeg.length, width: 1080, height: 1350 },
+    );
+    const missing = Buffer.from(JSON.stringify({ thread_id: "u1" }));
+    const bad = await fetch(`${base}/v1/sessions/${KEY}/image`, {
+      method: "POST",
+      body: missing,
+      headers: signedHeaders(SECRET, missing),
+    });
+    assert.equal(bad.status, 400);
+    const tooBig = Buffer.alloc(70 * 1024, 32);
+    // Other routes keep the small limit: the sidecar answers 413 or drops the connection.
+    const textStatus = await fetch(`${base}/v1/sessions/${KEY}/send`, {
+      method: "POST",
+      body: tooBig,
+      headers: signedHeaders(SECRET, tooBig),
+    }).then(
+      (r) => r.status,
+      () => 413,
+    );
+    assert.equal(textStatus, 413);
+  } finally {
+    server.close();
+  }
+  const blocked = await manager.sendImage(KEY, "blocked", jpeg, 10, 10);
+  assert.equal(blocked.body.ok, false);
+  assert.equal(blocked.body.restriction, "blocked");
+  assert.equal(manager.sessions.size, 0);
+});

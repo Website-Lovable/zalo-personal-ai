@@ -23,6 +23,7 @@ from django.utils import timezone
 
 from apps.conversations.models import Conversation, Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
+from apps.design import services as design
 from apps.memory import services as memory
 from apps.permissions import checker
 from apps.permissions.models import ApprovalQueue
@@ -217,6 +218,8 @@ class Draft:
     sticker: str = ""
     # Need summary for the owner's CRM (prompt.LEAD_SCHEMA); {} when the model gave none.
     lead: dict = field(default_factory=dict)
+    # Picture the model wants to send after the text (apps/design.services.parse_request).
+    image: dict = field(default_factory=dict)
 
 
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
@@ -301,7 +304,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
-    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead)
+    image = design.parse_request(result.text) if design.enabled_for(conversation) else {}
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, image)
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -488,6 +492,7 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         return _finish(run, outcome, decision, approval=approval, **common)
 
     _finish(run, Outcome.SKIPPED, decision, **common)  # persist draft before sending
+    design.record_request(run, conversation, drafted.image)
     return send_auto_reply(run)
 
 
@@ -781,6 +786,8 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
         if run.sticker and conversation.channel.is_personal and settings.AI_STICKERS_ENABLED:
             if _send_sticker(conversation, run.sticker):
                 decision.reasons.append("sticker")
+        if conversation.channel.is_personal and design.after_text_sent(run):
+            decision.reasons.append("image")
     else:
         outcome = Outcome.QUEUED_FOR_OWNER
     _schedule_memory_update(conversation)

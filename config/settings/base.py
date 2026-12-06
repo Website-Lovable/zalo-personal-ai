@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.contacts",
     "apps.conversations",
     "apps.groups",
+    "apps.design",
     "apps.ai_engine",
     "apps.memory",
     "apps.permissions",
@@ -560,6 +561,24 @@ AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD = int(
 ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
 # Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
 AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"
+
+# --- Image design (apps/design): cards, poem pictures, illustrations sent on personal Zalo ---
+# The model asks for an image in its reply JSON; the picture is drawn by Cloudflare Workers AI
+# (FLUX) when CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_AI_API_TOKEN are set, otherwise by a free
+# built-in template (gradient). Vietnamese text is always drawn by the app, never by the model.
+AI_IMAGE_ENABLED = env_bool("AI_IMAGE_ENABLED", True)
+CLOUDFLARE_ACCOUNT_ID = env("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_AI_API_TOKEN = env("CLOUDFLARE_AI_API_TOKEN", "")
+AI_IMAGE_MODEL = env("AI_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
+AI_IMAGE_TIMEOUT_SECONDS = float(env("AI_IMAGE_TIMEOUT_SECONDS", "60"))
+# Daily caps (local day). 0 = no image at all for that scope.
+AI_IMAGE_DAILY_LIMIT_PER_TENANT = int(env("AI_IMAGE_DAILY_LIMIT_PER_TENANT", "30"))
+AI_IMAGE_DAILY_LIMIT_PER_CONTACT = int(env("AI_IMAGE_DAILY_LIMIT_PER_CONTACT", "3"))
+# Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
+AI_IMAGE_FONT_BOLD = env(
+    "AI_IMAGE_FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+)
+AI_IMAGE_FONT_TEXT = env("AI_IMAGE_FONT_TEXT", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf")
 
 # --- Two machines, one active (cold standby; common/cluster.py, docs/VAN_HANH_2_MAY.md) ---
 # Off by default: one machine, everything runs as before. Each machine keeps its OWN database

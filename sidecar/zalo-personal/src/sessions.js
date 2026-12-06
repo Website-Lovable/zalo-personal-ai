@@ -459,6 +459,39 @@ export class SessionManager {
     }
   }
 
+  // Send one JPEG picture 1-1 (a card the assistant designed). The bytes come from Django, so
+  // zca-js needs no file on disk and no imageMetadataGetter: size is passed as metadata.
+  async sendImage(key, threadId, data, width, height) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      const response = await entry.api.sendMessage(
+        {
+          msg: "",
+          attachments: [
+            { data, filename: `thiet-ke-${Date.now()}.jpg`, metadata: { totalSize: data.length, width, height } },
+          ],
+        },
+        threadId,
+        THREAD_USER,
+      );
+      const sent = response?.attachment?.[0] ?? response?.message;
+      const messageId = sent?.msgId ?? "";
+      return { status: 200, body: { ok: true, message_id: String(messageId || `img-${Date.now()}`) } };
+    } catch (error) {
+      const restriction = classifyError(error);
+      if (restriction) this.stop(key);
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          error: String(error?.message ?? "image failed").slice(0, 200),
+          ...(restriction ? { restriction } : {}),
+        },
+      };
+    }
+  }
+
   // Close every session (two-machine mode: this machine went on standby). Listener only:
   // the Zalo login stays valid so the active machine can restore it without a QR.
   stopAll() {
