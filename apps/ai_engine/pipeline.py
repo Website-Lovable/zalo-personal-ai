@@ -29,7 +29,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import safety
+from . import safety, speech
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -443,6 +443,11 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     if newer:
         # A burst of messages: answer once, to the latest one (it sees the whole burst).
         return _finish(run, Outcome.SKIPPED, reasons=["superseded"])
+
+    # Voice -> text first, so the hot-lead, safety and handoff checks read what was said.
+    heard = speech.transcribe_pending(conversation)
+    if heard and message.message_type == Message.MessageType.AUDIO:
+        message.refresh_from_db(fields=["content", "attachment"])
 
     _flag_hot_lead(conversation, message, now)
 

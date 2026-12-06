@@ -543,6 +543,18 @@ AI_VISION_HOST_SUFFIXES = [
     for h in env("AI_VISION_HOST_SUFFIXES", "zdn.vn,zadn.vn,zalo.me,zaloapp.com,zalo.vn").split(",")
     if h.strip()
 ]
+# --- Speech to text: the AI "listens" to voice messages (apps/ai_engine/speech.py) ---
+# Groq-hosted Whisper large-v3, ~$0.111 per hour of audio. No key = voice is not transcribed
+# and the AI asks the contact to type instead (old behaviour). "mock" for tests/demo.
+STT_ENABLED = env("STT_ENABLED", "true").lower() == "true"
+STT_BACKEND = env("STT_BACKEND", "groq").lower()
+GROQ_API_KEY = env("GROQ_API_KEY", "")
+STT_MODEL = env("STT_MODEL", "whisper-large-v3")
+STT_LANGUAGE = env("STT_LANGUAGE", "vi")
+STT_MAX_BYTES = int(env("STT_MAX_BYTES", str(20 * 1024 * 1024)))
+STT_MAX_CHARS = int(env("STT_MAX_CHARS", "4000"))
+STT_MAX_PER_REPLY = int(env("STT_MAX_PER_REPLY", "5"))
+STT_TIMEOUT_SECONDS = float(env("STT_TIMEOUT_SECONDS", "30"))
 # Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
 # instead of a fixed second; "typing..." is shown before it for as long as the reply would
 # take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay

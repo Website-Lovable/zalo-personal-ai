@@ -25,3 +25,6 @@ CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
 SELF_SIGNUP_ENABLED = True  # existing auth/e2e tests create tenants through /register/
 # Legacy register tests log in right after signup; the verification flow has its own tests.
 SIGNUP_EMAIL_VERIFICATION = False
+# Speech to text never calls the network in tests; tests switch to "mock" when needed.
+STT_BACKEND = "off"
+GROQ_API_KEY = ""

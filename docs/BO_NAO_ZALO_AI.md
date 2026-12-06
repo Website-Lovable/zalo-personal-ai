@@ -98,12 +98,17 @@ sticker Zalo đã đủ thay thế. Tắt sticker bằng `AI_STICKERS_ENABLED=fa
 | 01/12/2026 | như trên | Không tải được ảnh thì nói thật và hỏi "Ơ, con gửi gì vậy?", không đoán | `'Ơ, con gửi gì vậy?'` | `test_media_and_timing.py` |
 | 01/12/2026 | AI viết "[Khác]" vào tin trả lời | Không bao giờ viết nhãn hệ thống [Khác], [Ảnh], [Video] | `Never write system labels such as [Khác]` | `test_media_and_timing.py` |
 | 01/12/2026 | | Tin chỉ có video: thả tim lên video (Zalo cá nhân), kênh khác gửi ❤️; không gọi AI, không bịa nội dung | (pipeline) | `test_media_and_timing.py`, `test_human_touch.py` |
-| **V4.5** 01/12/2026 | Tin thoại chưa nghe được, dễ bị tưởng AI im lặng | Tin thoại (voice): AI chưa nghe được, xác nhận đã nhận và hỏi lại bằng chữ, không giả vờ đã nghe | `you cannot listen to them yet` | `test_brain_doc.py` |
+| **V4.5** 01/12/2026 | Tin thoại chưa nghe được, dễ bị tưởng AI im lặng | (Thay bằng 2 dòng 07/12 bên dưới) Khi không nghe được tin thoại: xác nhận đã nhận và hỏi lại bằng chữ, không giả vờ đã nghe | `you could not listen to it` | `test_speech.py` |
+| 07/12/2026 | Anh Sơn: trợ lý phải "giỏi nghe file âm thanh" như người thật | **AI nghe tin thoại**: file thoại (chỉ từ máy chủ Zalo, ≤ 20 MB) được chuyển giọng nói thành chữ tiếng Việt (Groq Whisper large-v3) **trước** mọi bước kiểm tra, nên lọc giá/OTP/chuyển người vẫn áp dụng cho lời nói. Chữ chép lại thay cho nội dung tin, chủ cũng đọc được trong hộp thư. AI trả lời đúng nội dung như đã nghe, không nói "em đã chép lại" | `automatic transcript of what they said` | `test_speech.py` |
+| 07/12/2026 | như trên | Chép lại vô nghĩa thì nói chưa nghe rõ, nhờ nói lại; không đoán. Câu "ma" Whisper hay bịa khi im lặng ("Hãy subscribe cho kênh Ghiền Mì Gõ"...) bị coi là không nghe được | `say you did not catch it clearly` | `test_speech.py` |
+| 07/12/2026 | như trên | Không có khoá, tắt (`STT_ENABLED=false`), lỗi mạng, file quá lớn: quay về cách cũ, hỏi lại bằng chữ. Mỗi tin thoại chỉ gửi đi chép **một lần** (đánh dấu `attachment.stt`) | `ask them to say it in text` | `test_speech.py` |
 | **V4.5** 01/12/2026 | | File, danh thiếp, vị trí: xác nhận đã nhận, chưa mở nội dung khi chưa có công cụ an toàn | `confirm you received it; do not open or read its content` | `test_brain_doc.py` |
 | **V4.5** 01/12/2026 | | Link lạ: không mở, không khuyên bấm, báo chủ | `never open it or tell the contact to click it` | `test_brain_doc.py` |
 
-Dịch vụ chuyển giọng nói thành chữ cho tin thoại: **chờ anh quyết chi phí** (bộ não V4.4 mục 6,
-hàng 9 mục 13) — xem "Việc còn mở".
+Dịch vụ chuyển giọng nói thành chữ: **Groq Whisper large-v3**, khoảng 0,111 USD/giờ âm thanh
+(~2.800 đ/giờ; 1.000 tin thoại 30 giây ≈ 0,93 USD; Groq tính tối thiểu 10 giây mỗi tin). Khoá
+`GROQ_API_KEY` trong `.env`. Hàm dùng chung `apps/ai_engine/speech.py: transcribe()` (video cũng dùng
+để nghe tiếng trong video).
 
 ## 5b. Trộn ngôn ngữ, tự sửa, lỗi nhỏ có kiểm soát (mới ở V4.5)
 
@@ -239,7 +244,7 @@ thiện" riêng gửi anh, không trộn vào PR nâng bộ não này.
 | 6 | Ngẫu nhiên hoá lớp (Anti-Pattern) | Cần khoảng biến thiên cụ thể | Chờ số liệu pilot tuần 1 — còn mở |
 | 7 | Takeover: im 30 phút chỉ khi chủ bật | Đã duyệt, không gì còn thiếu | Đã có qua `HUMAN_TAKEOVER_AUTO_MINUTES` (0 = tắt) |
 | 8 | Thời gian trả lời | Đơn 5-10s, cần suy nghĩ 2-5 phút, người lạ tối thiểu 20s | **Đã build** V4.5, mục 6 |
-| 9 | Tin thoại (voice) | Chờ quyết chi phí dịch vụ chuyển giọng nói | Quy tắc "chưa nghe được, hỏi lại" đã build; dịch vụ chuyển giọng nói — còn mở |
+| 9 | Tin thoại (voice) | Chờ quyết chi phí dịch vụ chuyển giọng nói | **Đã build** 07/12/2026: Groq Whisper (~0,111 USD/giờ), mục 5 |
 | 10 | Hai AI tự nói chuyện | Cần chống, ngưỡng phát hiện chưa có | Còn mở |
 | 11 | Follow-up tự động | Chờ, sau pilot | Còn mở |
 | 12 | Ngưỡng KPI tạm | Chốt tuần 2 từ số thật | Còn mở (KPI chưa build) |
