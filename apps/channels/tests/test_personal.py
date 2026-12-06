@@ -104,15 +104,18 @@ def inbound(conversation, minutes_ago=1.0):
 
 
 def app_sent(conversation, minutes_ago=0.5, n=1):
+    """AI sends ``minutes_ago`` back, but never before local midnight: the day cap restarts at
+    00:00 Vietnam time, so a send "5 minutes ago" at 00:02 would fall into yesterday."""
+    now = timezone.now()
+    midnight = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    sent_at = max(now - timedelta(minutes=minutes_ago), midnight)
     for _ in range(n):
         message = MessageFactory(
             conversation=conversation,
             direction="outbound",
             idempotency_key=f"out-test-{time.monotonic_ns()}",
         )
-        Message.objects.filter(pk=message.pk).update(
-            created_at=timezone.now() - timedelta(minutes=minutes_ago)
-        )
+        Message.objects.filter(pk=message.pk).update(created_at=sent_at)
 
 
 @pytest.fixture
