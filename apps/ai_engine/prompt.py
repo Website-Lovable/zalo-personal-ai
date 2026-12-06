@@ -917,6 +917,10 @@ def part_of_day(moment) -> str:
 def design_availability(conversation: Conversation, now=None) -> str:
     """'Image design: available today' / 'not available today' / "" (apps/design)."""
     from apps.design.services import availability_note
+
+    return availability_note(conversation, now)
+
+
 def song_availability(conversation: Conversation, now=None) -> str:
     """'Recorded song: available today' or '... not available today (lyrics and chords only)'."""
     from apps.music.services import availability_note
