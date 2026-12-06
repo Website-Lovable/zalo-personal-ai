@@ -411,8 +411,25 @@ def test_external_leads_ok_false_is_refused(tenant_a, crs_api):
 
 def test_external_leads_update_posts_again(tenant_a, crs_api):
     adapter = ExternalLeadsAdapter(CRSSettings(tenant=tenant_a), transport=crs_api())
-    adapter.add_note("L1", _lead(tenant_a))
+    assert adapter.add_note("L1", _lead(tenant_a)) == "L1"
     assert len(crs_api.seen) == 1
+
+
+def test_mock_pushes_do_not_count_as_known_in_the_real_crs(tenant_a, crs_api, monkeypatch):
+    """A sample lead sent to the mock first must still be created in the real CRS."""
+    config = CRSSettings.objects.create(tenant=tenant_a, enabled=True)
+    monkeypatch.setattr(services, "notify_owner", lambda lead, config: "")
+    services.push_lead(_lead(tenant_a).pk)  # mock
+    config.adapter = "external_leads"
+    config.save()
+    transport = crs_api(201, {"ok": True, "lead_id": "REAL-1"})
+    monkeypatch.setattr(
+        services, "get_adapter", lambda c: ExternalLeadsAdapter(c, transport=transport)
+    )
+    real = services.push_lead(_lead(tenant_a).pk)
+    assert (real.action, real.crs_lead_id) == ("created", "REAL-1")
+    again = services.push_lead(_lead(tenant_a).pk)
+    assert (again.action, again.crs_lead_id) == ("updated", "REAL-1")
 
 
 def test_notify_owner_main_account_on_personal_channel(tenant_a, monkeypatch):

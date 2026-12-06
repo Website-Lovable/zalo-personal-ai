@@ -88,7 +88,7 @@ class CRSAdapter:
         """CRS id of an earlier push for this phone ('' if no id came back), else None."""
         earlier = (
             CRSLead.objects.for_tenant(self.config.tenant)
-            .filter(phone=phone, status=CRSLead.Status.SENT)
+            .filter(phone=phone, status=CRSLead.Status.SENT, adapter=self.name)
             .order_by("id")
             .first()
         )
@@ -97,7 +97,8 @@ class CRSAdapter:
     def create_lead(self, lead: CRSLead) -> str:
         raise NotImplementedError
 
-    def add_note(self, crs_id: str, lead: CRSLead) -> None:
+    def add_note(self, crs_id: str, lead: CRSLead) -> str | None:
+        """Add the new need to an existing customer; may return the CRS id of the new note."""
         raise NotImplementedError
 
     def _post(self, url: str, body: bytes, headers: dict) -> httpx.Response:
@@ -133,7 +134,7 @@ class MockAdapter(CRSAdapter):
     def create_lead(self, lead: CRSLead) -> str:
         return f"MOCK-{lead.phone}"
 
-    def add_note(self, crs_id: str, lead: CRSLead) -> None:
+    def add_note(self, crs_id: str, lead: CRSLead) -> str | None:
         return None
 
 
@@ -162,8 +163,9 @@ class WebhookAdapter(CRSAdapter):
         data = self._send("lead.create", payload(lead))
         return str(data.get("id") or data.get("lead_id") or "")[:100]
 
-    def add_note(self, crs_id: str, lead: CRSLead) -> None:
+    def add_note(self, crs_id: str, lead: CRSLead) -> str | None:
         self._send("lead.update", {**payload(lead), "crs_id": crs_id})
+        return None
 
 
 class ExternalLeadsAdapter(CRSAdapter):
@@ -227,8 +229,8 @@ class ExternalLeadsAdapter(CRSAdapter):
             )
         return str(data.get("lead_id") or data.get("contact_id") or "")[:100]
 
-    def add_note(self, crs_id: str, lead: CRSLead) -> None:
-        self.create_lead(lead)  # the CRS attaches it to the existing customer by phone
+    def add_note(self, crs_id: str, lead: CRSLead) -> str | None:
+        return self.create_lead(lead)  # the CRS attaches it to the existing customer by phone
 
 
 ADAPTERS = {a.name: a for a in (MockAdapter, WebhookAdapter, ExternalLeadsAdapter)}

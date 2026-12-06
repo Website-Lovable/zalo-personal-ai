@@ -172,8 +172,7 @@ def push_lead(lead_id: int) -> CRSLead | None:
             lead.crs_lead_id = adapter.create_lead(lead)
             lead.action = CRSLead.Action.CREATED
         else:
-            adapter.add_note(existing, lead)
-            lead.crs_lead_id = existing
+            lead.crs_lead_id = adapter.add_note(existing, lead) or existing
             lead.action = CRSLead.Action.UPDATED
     except CRSError as exc:
         lead.last_error = str(exc)[:500]
@@ -212,13 +211,16 @@ def _hold(lead: CRSLead, reason: str) -> CRSLead:
     return lead
 
 
-def _returning(lead: CRSLead) -> bool:
-    return (
+def _returning(lead: CRSLead, config: CRSSettings | None) -> bool:
+    """Phone already pushed to the CRS in use (mock test pushes do not count for a real CRS)."""
+    earlier = (
         CRSLead.objects.for_tenant(lead.tenant)
         .filter(phone=lead.phone, status=CRSLead.Status.SENT)
         .exclude(pk=lead.pk)
-        .exists()
     )
+    if config is not None:
+        earlier = earlier.filter(adapter=config.adapter)
+    return earlier.exists()
 
 
 def summary_text(lead: CRSLead, config: CRSSettings | None = None) -> str:
@@ -229,7 +231,7 @@ def summary_text(lead: CRSLead, config: CRSSettings | None = None) -> str:
         head = "⚠️ Lead này CHƯA vào được CRS, anh nhập tay giúp em"
     elif held:
         head = "🔔 Lead từ Zalo (chưa gửi CRS: đang chế độ thử)"
-    elif _returning(lead):
+    elif _returning(lead, config):
         head = "🔔 Khách CŨ để lại SĐT, đang cập nhật ghi chú trong CRS"
     else:
         head = "🔔 Lead MỚI từ Zalo, đang gửi vào CRS"
