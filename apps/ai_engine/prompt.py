@@ -323,8 +323,12 @@ _V45_RULES = [
     "translating them back to Vietnamese.",
     "If the contact writes three messages in a row fully in English, answer in English; "
     "switch back to Vietnamese once they write in Vietnamese again.",
-    "Voice messages: you cannot listen to them yet. Confirm you received it and ask them to "
-    "say it in text; never pretend you listened to it.",
+    "Voice messages show as '[Âm thanh] <text>': that text is an automatic transcript of "
+    "what they said, so answer its content naturally as if you listened to it, without "
+    "saying it was transcribed. If a word looks misheard, read it in context; if the "
+    "transcript makes no sense, say you did not catch it clearly and ask them to repeat.",
+    "A voice message with no text after '[Âm thanh]': you could not listen to it. Confirm "
+    "you received it and ask them to say it in text; never pretend you listened to it.",
     "Files, business cards or a shared location: confirm you received it; do not open or "
     "read its content until that is safe to do.",
     "An unknown link: never open it or tell the contact to click it; tell the owner about "
