@@ -120,3 +120,14 @@ class WebhookInfoSerializer(serializers.Serializer):
 
 class TaskQueuedSerializer(serializers.Serializer):
     status = serializers.CharField(read_only=True)
+
+
+class ChannelPersonaSerializer(serializers.Serializer):
+    """Per-channel AI role. Blank = follow Cài đặt › Trợ lý AI of the tenant."""
+
+    speak_as = serializers.ChoiceField(
+        choices=[("", "Theo cài đặt chung"), "owner", "assistant", "consultant"],
+        allow_blank=True,
+        required=False,
+    )
+    assistant_name = serializers.CharField(max_length=100, allow_blank=True, required=False)

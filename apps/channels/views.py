@@ -14,6 +14,7 @@ from .models import RISK_STATEMENT_TEXT, RISK_STATEMENT_VERSION, Channel, Channe
 from .providers.http import ZaloAPIError
 from .serializers import (
     BotConnectSerializer,
+    ChannelPersonaSerializer,
     ChannelSerializer,
     OAuthStartSerializer,
     RiskAcknowledgementSerializer,
@@ -46,6 +47,7 @@ class ChannelViewSet(TenantScopedViewSet):
         "destroy": "owner",
         "sync_contacts": "admin",
         "refresh_token": "admin",
+        "persona": "admin",
     }
 
     def get_queryset(self):
@@ -125,6 +127,43 @@ class ChannelViewSet(TenantScopedViewSet):
         return Response(
             ChannelSerializer(channel, context=self.get_serializer_context()).data,
             status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(request=ChannelPersonaSerializer, responses=ChannelPersonaSerializer)
+    @action(detail=True, methods=["get", "patch"])
+    def persona(self, request, pk=None):
+        """How the AI presents itself on this one Zalo account (blank = tenant setting).
+
+        Merged into ``Channel.config`` so the sidecar/limits keys there are never lost.
+        """
+        channel = self.get_object()
+        if request.method == "PATCH":
+            serializer = ChannelPersonaSerializer(data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            with transaction.atomic():
+                locked = Channel.objects.select_for_update().get(pk=channel.pk)
+                config = dict(locked.config or {})
+                for key, value in serializer.validated_data.items():
+                    value = value.strip()
+                    if value:
+                        config[key] = value
+                    else:
+                        config.pop(key, None)
+                locked.config = config
+                locked.save(update_fields=["config", "updated_at"])
+                log_action(
+                    "channel.persona_changed",
+                    obj=locked,
+                    changes=dict(serializer.validated_data),
+                    request=request,
+                )
+            channel = locked
+        config = channel.config or {}
+        return Response(
+            {
+                "speak_as": str(config.get("speak_as") or ""),
+                "assistant_name": str(config.get("assistant_name") or ""),
+            }
         )
 
     # --- Phase 2: connecting Zalo OA / Zalo Bot ------------------------------------------

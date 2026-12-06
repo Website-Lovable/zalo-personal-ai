@@ -117,6 +117,10 @@ class AIControl(TimestampMixin):
         OWNER = "owner", "Như chính chủ tài khoản"
         # The AI speaks openly as the owner's assistant ("trợ lý của mẹ"), never as the owner.
         ASSISTANT = "assistant", "Là trợ lý của chủ tài khoản"
+        # A second Zalo account added to consult customers (07/12/2026): it introduces itself
+        # by the assistant name ("Tôi là AI - Trợ lý Thầy Sơn"), "Tôi"/"Anh/Chị" with new
+        # contacts, then Em/Anh/Cháu/Tôi by context and the saved contact name.
+        CONSULTANT = "consultant", "Trợ lý tư vấn khách (xưng tên trợ lý)"
 
     speak_as = models.CharField(max_length=10, choices=SpeakAs.choices, default=SpeakAs.OWNER)
     # How the assistant names itself, e.g. "Trợ lý AI của Cô Ưng Quyên". Blank = derived.
