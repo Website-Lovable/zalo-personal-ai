@@ -43,7 +43,16 @@ class Limits:
     @classmethod
     def for_channel(cls, channel) -> Limits:
         """Global limits from settings; a channel's ``config["limits"]`` may only tighten them."""
-        start, end = parse_window(settings.ZALO_PERSONAL_SEND_WINDOW)
+        from apps.ai_engine.prompt import always_on
+
+        # The consultant role answers customers 24/7, weekends, holidays and nights included
+        # (owner decision 07/12/2026); equal ends mean no hour restriction. Caps, gaps and
+        # "reply only to who wrote first" still apply.
+        start, end = (
+            (time(0, 0), time(0, 0))
+            if always_on(channel)
+            else parse_window(settings.ZALO_PERSONAL_SEND_WINDOW)
+        )
         base = cls(
             window_start=start,
             window_end=end,
