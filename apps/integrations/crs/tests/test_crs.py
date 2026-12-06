@@ -461,3 +461,41 @@ def test_notify_owner_main_account_on_personal_channel(tenant_a, monkeypatch):
     config.notify_email = False
     assert services.notify_owner(_lead(tenant_a), config) == "zalo:failed:guard:no_inbound"
     assert calls[-1][:2] == ("text", "contact-9")
+
+
+def test_notice_echo_does_not_pause_the_ai(tenant_a, monkeypatch, settings):
+    """06/12: the Zalo echo of a lead notice read as 'owner typed' and paused the AI."""
+    from apps.channels.providers.base import ChannelEvent, InboundMessage, SendResult
+    from apps.conversations.inbound import _store_message
+
+    settings.HUMAN_TAKEOVER_AUTO_MINUTES = 30
+
+    class Provider:
+        def send_owner_notice(self, recipient, text, configured=False):
+            return SendResult(ok=True, message_id="zmsg-1")
+
+    monkeypatch.setattr("apps.channels.providers.get_provider", lambda channel: Provider())
+    channel = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    owner = ContactFactory(channel=channel, zalo_user_id="owner-seen")
+    conversation = ConversationFactory(contact=owner)
+    config = CRSSettings.objects.create(
+        tenant=tenant_a, enabled=True, notify_channel=channel, notify_zalo_user_id="owner-seen"
+    )
+    assert services.notify_owner(_lead(tenant_a), config) == "zalo:ok"
+    stored = conversation.messages.get(zalo_message_id="zmsg-1")
+    assert stored.direction == "outbound" and stored.is_ai_generated
+    echo = ChannelEvent(
+        kind="message",
+        event_name="message",
+        dedupe_key="zmsg-1",
+        user_id="owner-seen",
+        message=InboundMessage(sender_id="owner-seen", text=stored.content, message_id="zmsg-1"),
+        outbound=True,
+    )
+    assert _store_message(channel, echo) is False
+    conversation.refresh_from_db()
+    assert not conversation.human_takeover
+    # A second notice with an id the echo already stored is not duplicated.
+    services._record_notice(channel, "owner-seen", "x", SendResult(ok=True, message_id="zmsg-1"))
+    assert conversation.messages.filter(zalo_message_id="zmsg-1").count() == 1
+    services._record_notice(channel, "nobody", "x", SendResult(ok=True, message_id="z2"))

@@ -288,12 +288,61 @@ def _notify_zalo(config: CRSSettings, text: str) -> str:
             # Personal Zalo: from this account to the owner's main account (anh Sơn, 06/12).
             result = provider.send_owner_notice(config.notify_zalo_user_id, text, configured=True)
             if result.ok or result.error != "not_owner_account":
+                if result.ok:
+                    _record_notice(channel, config.notify_zalo_user_id, text, result)
                 return "zalo:ok" if result.ok else f"zalo:failed:{result.error}"[:120]
         result = provider.send_text(config.notify_zalo_user_id, text)
+        if result.ok:
+            _record_notice(channel, config.notify_zalo_user_id, text, result)
     except Exception as exc:  # noqa: BLE001 - notification is best effort
         logger.warning("CRS lead notification failed on channel %s", channel.pk, exc_info=True)
         return f"zalo:error:{exc}"[:120]
     return "zalo:ok" if result.ok else f"zalo:failed:{result.error}"[:120]
+
+
+def _record_notice(channel, recipient_id: str, text: str, result) -> None:
+    """Store the notice as an app message in the owner's conversation on that channel.
+
+    Zalo echoes every message the account sends; an unknown outbound echo reads as "the owner
+    typed in Zalo" and pauses the AI in that chat (takeover, 06/12 incident). A stored copy
+    with the same Zalo message id makes the echo a known duplicate instead.
+    """
+    import uuid
+
+    from apps.contacts.models import Contact
+    from apps.conversations.models import Conversation
+
+    contact = Contact.objects.filter(
+        tenant=channel.tenant, channel=channel, zalo_user_id=recipient_id
+    ).first()
+    if contact is None:
+        return
+    conversation = (
+        Conversation.objects.for_tenant(channel.tenant)
+        .filter(channel=channel, contact=contact)
+        .order_by("-id")
+        .first()
+    )
+    if conversation is None:
+        return
+    message_id = (result.message_id or "")[:100]
+    if (
+        message_id
+        and Message.objects.filter(conversation=conversation, zalo_message_id=message_id).exists()
+    ):
+        return  # the echo was faster
+    now = timezone.now()
+    Message.objects.create(
+        tenant=channel.tenant,
+        conversation=conversation,
+        direction=Message.Direction.OUTBOUND,
+        content=text,
+        is_ai_generated=True,
+        zalo_message_id=message_id,
+        zalo_timestamp=now,
+        idempotency_key=f"out-crs-{uuid.uuid4()}",
+        data_origin=conversation.data_origin,
+    )
 
 
 def _notify_email(lead: CRSLead, text: str) -> str:
