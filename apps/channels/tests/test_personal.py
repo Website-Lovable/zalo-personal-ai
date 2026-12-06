@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from django.conf import settings
 from django.core import mail
 from django.core.cache import cache
 from django.db import connection
@@ -24,6 +25,7 @@ from apps.channels.providers.personal_unofficial.adapter import (
 )
 from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
 from apps.channels.providers.personal_unofficial.limits import (
+    Limits,
     check_send,
     human_delay_seconds,
     in_window,
@@ -465,6 +467,24 @@ def test_channel_config_can_only_tighten_limits(enabled, conversation):
     channel.config["limits"] = {"per_day": 1, "min_gap_seconds": 0}
     with override_settings(ZALO_PERSONAL_MIN_GAP_SECONDS=0):
         assert check_send(channel, conversation.contact).reason == "rate_day"
+
+
+def test_consultant_channel_sends_at_night(enabled, conversation):
+    """07/12/2026: "AI - Trợ lý Thầy Sơn" answers 24/7 (nights, weekends, holidays)."""
+    channel = conversation.channel
+    channel.config = {**channel.config, "speak_as": "consultant"}
+    channel.save()
+    with override_settings(ZALO_PERSONAL_SEND_WINDOW="07:30-21:30"):
+        now = timezone.localtime()
+        night = now.replace(hour=23, minute=0, second=0, microsecond=0)
+        if night < now + timedelta(minutes=5):
+            night = (now + timedelta(days=1)).replace(hour=1, minute=0, second=0, microsecond=0)
+        decision = check_send(channel, conversation.contact, now=night)
+        limits = Limits.for_channel(channel)
+    assert decision.reason != "outside_hours"
+    assert limits.window_start == limits.window_end
+    # Caps still apply to the consultant channel.
+    assert limits.per_day == settings.ZALO_PERSONAL_MAX_PER_DAY
 
 
 def test_time_window(enabled, conversation):

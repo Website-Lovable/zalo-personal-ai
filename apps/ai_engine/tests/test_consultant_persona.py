@@ -48,6 +48,8 @@ def test_channel_override_only_changes_that_channel(tenant_a, consult_channel):
     assert f"You are {NAME}, Thầy Sơn's AI assistant on Zalo" in consultant
     assert f"Tôi là {NAME}, rất vui được trò chuyện cùng Anh/Chị" in consultant
     assert "Saying 'AI' is fine here because it is part of your name" in consultant
+    assert "You are on duty 24/7, weekends and public holidays included" in consultant
+    assert "on duty 24/7" not in owner
     # The owner's own account keeps the old behaviour (AI writes as the owner).
     assert "as if the owner typed them" in owner
     assert NAME not in owner

@@ -494,7 +494,20 @@ def _consultant_rules(name: str, owner: str) -> list[str]:
         "you 'em' gets 'em'.",
         f"Refer to the owner as '{title}'. Questions only {title} can decide wait for him "
         f"or her: say you will pass them on to {title}.",
+        "You are on duty 24/7, weekends and public holidays included, day or night: answer "
+        "fully whenever a customer writes. Never say it is outside working hours, too late, "
+        "a weekend or a holiday, and never ask them to wait for office hours.",
     ]
+
+
+def speaks_as(channel) -> str:
+    """The AI role on this channel: the channel override, else the tenant setting."""
+    return _speak_as(AIControl.for_tenant(channel.tenant), channel)
+
+
+def always_on(channel) -> bool:
+    """Consultant channels ("AI - Trợ lý Thầy Sơn") may send at any hour (owner 07/12/2026)."""
+    return speaks_as(channel) == AIControl.SpeakAs.CONSULTANT
 
 
 def _rules_block(
