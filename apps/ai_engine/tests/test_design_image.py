@@ -161,3 +161,15 @@ def test_poster_uses_the_poem_of_the_reply():
     assert parse_request(json.dumps(data))["text"] == "Mừng ngày Nhà giáo cô ơi\nCon xin ..."
     data["image"]["kind"] = "card"
     assert parse_request(json.dumps(data))["text"] == "cũ"
+
+
+def test_polished_verse_goes_on_the_poster():
+    import json
+
+    from apps.ai_engine import pipeline
+
+    data = json.dumps({"poem": {"form": "luc_bat", "lines": ["a b", "c d"]}})
+    before = "Con tặng mẹ nè\na b\nc d\nThương mẹ"
+    after = "Con tặng mẹ nè\nx y\nz w\nk\nThương mẹ"
+    assert pipeline._polished_verse(before, after, data) == "x y\nz w\nk"
+    assert pipeline._polished_verse("khác", after, data) == ""

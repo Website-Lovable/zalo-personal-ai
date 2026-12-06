@@ -310,10 +310,12 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     text, confidence, needs_human, intents = _parse_reply(result.text)
     _remember_photos(prompt, context.recent, result.text)
     asked = [m.content for m in context.recent if m.direction == Message.Direction.INBOUND]
+    raw_text = text
     text, poem_reasons = poetry.polish(
         text, result.text, "\n".join(asked[-6:]), get_llm_provider("main"), conversation.tenant
     )
     decision.reasons += poem_reasons
+    poem_text = text
     text, format_reasons = style.polish(
         text, result.text, "\n".join(asked[-3:]), get_llm_provider("main"), conversation.tenant
     )
@@ -371,8 +373,23 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
     image = design.parse_request(result.text) if design.enabled_for(conversation) else {}
+    if image.get("kind") == "poem" and "poem_fixed" in poem_reasons:
+        # The poster carries the corrected verses, same as the message text.
+        image["text"] = _polished_verse(raw_text, poem_text, result.text) or image["text"]
     song = music.parse_request(result.text) if music.enabled_for(conversation) else {}
     return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, image, song)
+
+
+def _polished_verse(before: str, after: str, result_text: str) -> str:
+    """The verse lines of ``after`` that replaced the poem of ``before`` (poetry.polish)."""
+    _, verse = poetry.poem_of(result_text)
+    old_lines, new_lines = before.split("\n"), after.split("\n")
+    span = poetry._span(old_lines, verse) if verse else None
+    if span is None:
+        return ""
+    first, last = span
+    tail = len(old_lines) - last - 1
+    return "\n".join(new_lines[first : len(new_lines) - tail])
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
