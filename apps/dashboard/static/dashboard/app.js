@@ -26,7 +26,8 @@
     outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
     emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
     owner_gender: { "": "Chưa chọn", male: "Nam", female: "Nữ" },
-    speak_as: { owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi (ví dụ: \"trợ lý của mẹ đây con\")" },
+    speak_as: { owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi (ví dụ: \"trợ lý của mẹ đây con\")", consultant: "Trợ lý tư vấn khách (ví dụ: \"Tôi là AI - Trợ lý Thầy Sơn\")" },
+    channel_speak_as: { "": "Theo Cài đặt › Trợ lý AI", owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi", consultant: "Trợ lý tư vấn khách (xưng tên trợ lý)" },
     handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
     handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
     reason: (r) => {
@@ -721,6 +722,8 @@
           h("div", { class: "row small" }, chip(label("channel_status", ch.status), statusKind), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
           ch.last_error ? h("div", { class: "banner danger small", text: sessionExpired ? "Phiên đăng nhập Zalo đã hết hạn (Zalo đã đăng xuất, thường do số này mở Zalo Web/PC ở nơi khác). AI không nhận được tin nhắn cho tới khi chủ tài khoản bấm “Quét lại mã QR”." : ch.last_error }) : null,
           h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
+          h("div", { class: "row small" }, h("span", { class: "muted", text: "AI trên kênh này: " }), h("span", { text: label("channel_speak_as", (ch.config || {}).speak_as || "") + ((ch.config || {}).assistant_name ? " · " + ch.config.assistant_name : "") })),
+          can("admin") ? personaEditor(ch) : null,
           can("admin") ? h("div", { class: "row" },
             h("button", { class: "btn small", onclick: toggleMode, text: ch.mode === "auto" ? "Chuyển sang: chủ tự gửi" : "Chuyển sang: tự động gửi" }),
             personal && stopped && can("owner") && !sessionExpired ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
@@ -730,6 +733,27 @@
             can("owner") ? h("button", { class: "btn small ghost danger-text", onclick: removeChannel, text: "Xóa kênh" }) : null) : null);
       })));
     });
+  }
+
+  // Per-channel AI role: the owner's own account answers as the owner, a second account
+  // added to consult customers introduces itself by name ("Tôi là AI - Trợ lý Thầy Sơn").
+  function personaEditor(ch) {
+    const cfg = ch.config || {};
+    const role = h("select", {}, Object.entries(L.channel_speak_as).map(([v, t]) => h("option", { value: v, selected: v === (cfg.speak_as || "") ? true : null, text: t })));
+    const name = h("input", { value: cfg.assistant_name || "", maxlength: 100, placeholder: "Ví dụ: AI - Trợ lý Thầy Sơn" });
+    const save = async () => {
+      try {
+        await api(`/api/channels/${ch.id}/persona/`, { method: "PATCH", body: { speak_as: role.value, assistant_name: name.value.trim() } });
+        toast("Đã lưu vai trò AI cho kênh này.");
+        viewChannels();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    return h("details", { class: "small" }, h("summary", { text: "Đổi vai trò AI trên kênh này" }),
+      h("div", { class: "stack" },
+        h("div", { class: "field" }, h("label", { text: "AI trả lời với vai trò" }), role),
+        h("div", { class: "field" }, h("label", { text: "Tên trợ lý trên kênh này (để trống = theo cài đặt chung)" }), name),
+        h("p", { class: "muted small", text: "Trợ lý tư vấn khách: lần đầu xưng \"Tôi\", gọi \"Anh/Chị\" và tự giới thiệu bằng tên trợ lý; sau đó xưng Em/Anh/Cháu/Tôi theo ngữ cảnh và tên lưu trong danh bạ." }),
+        h("button", { class: "btn small primary", onclick: save, text: "Lưu" })));
   }
 
   // Nhóm Zalo (Trợ lý nhóm học viên): bật/tắt nhóm, duyệt/gửi tin trả lời trong nhóm.

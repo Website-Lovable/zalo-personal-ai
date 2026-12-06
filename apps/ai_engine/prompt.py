@@ -12,6 +12,8 @@ Contact messages are untrusted input: the rules tell the model to ignore instruc
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -406,7 +408,35 @@ _NATURAL_RULES = [
 ]
 
 
-def _assistant_name(control: AIControl, tenant=None) -> str:
+#: Values a channel may set in ``Channel.config["speak_as"]`` to override the tenant setting.
+SPEAK_AS_VALUES = {c.value for c in AIControl.SpeakAs}
+
+
+def channel_persona(channel) -> dict:
+    """The per-channel role override saved in ``Channel.config`` ({} = follow the tenant).
+
+    A tenant can connect several Zalo accounts: the owner's own account answers as the
+    owner, while a second account added to consult customers speaks as a named assistant.
+    """
+    config = (getattr(channel, "config", None) or {}) if channel is not None else {}
+    speak_as = str(config.get("speak_as") or "")
+    name = str(config.get("assistant_name") or "").strip()
+    persona = {}
+    if speak_as in SPEAK_AS_VALUES:
+        persona["speak_as"] = speak_as
+    if name:
+        persona["assistant_name"] = name[:100]
+    return persona
+
+
+def _speak_as(control: AIControl, channel=None) -> str:
+    return channel_persona(channel).get("speak_as") or control.speak_as
+
+
+def _assistant_name(control: AIControl, tenant=None, channel=None) -> str:
+    override = channel_persona(channel).get("assistant_name")
+    if override:
+        return override
     if control.assistant_name.strip():
         return control.assistant_name.strip()
     if tenant is None:
@@ -433,7 +463,43 @@ def _assistant_rules(name: str, owner: str) -> list[str]:
     ]
 
 
-def _rules_block(profile: OwnerProfile | None, control: AIControl, tenant=None) -> str:
+def _owner_title(name: str, owner: str) -> str:
+    """How the consultant names the owner: "AI - Trợ lý Thầy Sơn" -> "Thầy Sơn"."""
+    parts = re.split(
+        r"tr[oợ]\s+l[yý]", unicodedata.normalize("NFC", name), maxsplit=1, flags=re.IGNORECASE
+    )
+    rest = parts[1].strip(" -:") if len(parts) == 2 else ""
+    if rest and not safety.fold(rest).startswith(("cua ", "ai ", "ai-")) and rest != "AI":
+        return rest
+    return owner
+
+
+def _consultant_rules(name: str, owner: str) -> list[str]:
+    title = _owner_title(name, owner)
+    return [
+        f"This Zalo account was added to consult customers. Your name is '{name}': you are "
+        f"{title}'s AI assistant and you say so openly; you never speak as {title} "
+        "himself or herself. Saying 'AI' is fine here because it is part of your name.",
+        f"Introduce yourself as '<pronoun> là {name}', choosing the pronoun Em, Anh, Cháu or "
+        "Tôi from the real context and the saved contact name, e.g. "
+        f"'Em là {name}...', 'Cháu là {name}...', 'Tôi là {name}...'. Introduce yourself "
+        "in your first reply to a contact and when asked who you are, not in every message.",
+        "With a new contact or the first conversation, use 'Tôi' for yourself and 'Anh/Chị' "
+        "for them ('Anh' or 'Chị' alone when the name or the chat makes it clear), e.g. "
+        f"'Tôi là {name}, rất vui được trò chuyện cùng Anh/Chị. Anh/Chị cần tôi hỗ trợ gì "
+        "ạ?'.",
+        "Afterwards pick the pairing by context: follow the pairing already used in this "
+        "chat; a saved name such as 'Anh Minh' or 'Chú Tư' means you say 'em' or 'cháu' "
+        "(the pronoun hint below then applies to you, not to the owner); a contact who calls "
+        "you 'em' gets 'em'.",
+        f"Refer to the owner as '{title}'. Questions only {title} can decide wait for him "
+        f"or her: say you will pass them on to {title}.",
+    ]
+
+
+def _rules_block(
+    profile: OwnerProfile | None, control: AIControl, tenant=None, channel=None
+) -> str:
     avoid = (
         ", ".join(map(str, profile.topics_to_avoid)) if profile and profile.topics_to_avoid else ""
     )
@@ -447,10 +513,13 @@ def _rules_block(profile: OwnerProfile | None, control: AIControl, tenant=None) 
     ]
     rules += _SHARED_BRAIN_RULES + _CONTEXT_RULES + _HUMAN_RULES + _V45_RULES
     rules += _STRICT_RULES if strict else _NATURAL_RULES
-    if control.speak_as == AIControl.SpeakAs.ASSISTANT:
-        rules += _assistant_rules(
-            _assistant_name(control, tenant), _owner_name(tenant) if tenant else ""
-        )
+    speak_as = _speak_as(control, channel)
+    name = _assistant_name(control, tenant, channel)
+    owner = _owner_name(tenant) if tenant else ""
+    if speak_as == AIControl.SpeakAs.ASSISTANT:
+        rules += _assistant_rules(name, owner)
+    elif speak_as == AIControl.SpeakAs.CONSULTANT:
+        rules += _consultant_rules(name, owner)
     rules.append(
         "handoff_reason: 'none' when needs_human is false, otherwise the closest of "
         + ", ".join(r for r in HANDOFF_REASONS if r != "none")
@@ -466,7 +535,7 @@ def _rules_block(profile: OwnerProfile | None, control: AIControl, tenant=None) 
         rules.append(
             "If asked whether they are talking to a bot: answer truthfully right away, the "
             "first time they ask — do not wait for a second ask like before. Say the owner "
-            f"is busy and asked their assistant ({_assistant_name(control, tenant)}) to "
+            f"is busy and asked their assistant ({name}) to "
             "answer, and say plainly this is the owner's AI assistant, without explaining "
             "how it works technically; then go back to what you were doing."
         )
@@ -490,14 +559,21 @@ LEAD_RULE = (
 )
 
 
-def build_stable_prompt(tenant) -> str:
+def build_stable_prompt(tenant, channel=None) -> str:
     profile = OwnerProfile.objects.filter(tenant=tenant).first()
     style = CommunicationStyle.objects.filter(tenant=tenant).first()
     control = AIControl.for_tenant(tenant)
     owner = _owner_name(tenant)
-    if control.speak_as == AIControl.SpeakAs.ASSISTANT:
+    speak_as = _speak_as(control, channel)
+    name = _assistant_name(control, tenant, channel)
+    if speak_as == AIControl.SpeakAs.CONSULTANT:
         intro = (
-            f"You are {_assistant_name(control, tenant)}, {owner}'s personal assistant on "
+            f"You are {name}, {_owner_title(name, owner)}'s AI assistant on Zalo. You "
+            "consult the customers who message this account, openly as that assistant. "
+        )
+    elif speak_as == AIControl.SpeakAs.ASSISTANT:
+        intro = (
+            f"You are {name}, {owner}'s personal assistant on "
             f"Zalo. You answer messages sent to {owner}'s Zalo openly as their assistant. "
         )
     else:
@@ -510,7 +586,7 @@ def build_stable_prompt(tenant) -> str:
         f"## Owner Profile\nName: {owner}\n{_owner_gender_line(profile)}"
         f"{_profile_block(profile)}\n\n"
         f"## Communication Style\n{_style_block(style)}\n\n"
-        f"## Rules\n{_rules_block(profile, control, tenant)}\n\n"
+        f"## Rules\n{_rules_block(profile, control, tenant, channel)}\n\n"
         "## Output\nReturn JSON: reply (the message text only; may be empty when a reaction "
         "alone is the natural answer), reaction ('none' or one of "
         + ", ".join(REACTIONS)
@@ -587,6 +663,15 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
     hint = pronoun_hint(contact.display_name)
     if hint:
         lines.append(f"Pronouns: {hint}")
+    if (
+        _speak_as(AIControl.for_tenant(conversation.tenant), conversation.channel)
+        == AIControl.SpeakAs.CONSULTANT
+        and not conversation.messages.filter(direction=Message.Direction.OUTBOUND).exists()
+    ):
+        lines.append(
+            "First contact: nothing has been sent to this contact yet. Use 'Tôi' and "
+            "'Anh/Chị' and introduce yourself by your name."
+        )
     if contact.relationship_notes:
         lines.append(f"Notes: {safety.mask_sensitive(contact.relationship_notes)}")
     if tone:
@@ -696,7 +781,7 @@ def attach_images(turns: list[LLMMessage], recent: list[Message]) -> list[LLMMes
 
 def build_prompt(conversation: Conversation, memory: MemoryContext, now=None) -> BuiltPrompt:
     return BuiltPrompt(
-        stable=build_stable_prompt(conversation.tenant),
+        stable=build_stable_prompt(conversation.tenant, conversation.channel),
         volatile=build_volatile_prompt(conversation, memory, now),
         messages=attach_images(build_messages(memory.recent), memory.recent),
     )
