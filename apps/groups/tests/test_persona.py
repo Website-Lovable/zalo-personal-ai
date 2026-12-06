@@ -18,6 +18,7 @@ def test_uses_saved_assistant_name_and_owner_name():
     prompt = build_group_reply_prompt(tenant, "Học phí bao nhiêu?")
     assert "Bạn là Trợ lý AI của Thầy Sơn, trợ lý công khai của Thầy Sơn" in prompt
     assert "hỏi lại Thầy Sơn" in prompt
+    assert "không xin số điện thoại hay thông tin liên hệ" in prompt
     assert "Câu hỏi trong nhóm: Học phí bao nhiêu?" in prompt
     assert "Bạn là trợ lý của chủ nhóm" not in prompt
 

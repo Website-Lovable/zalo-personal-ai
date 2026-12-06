@@ -68,7 +68,7 @@ def test_rule_and_schema_are_in_the_prompt(tenant_a):
         assert "Songwriting (field 'song')" in prompt
         assert "Never copy the lyrics of an existing song" in prompt
         assert "never sắc/hỏi/ngã/nặng on a long held note" in prompt
-        assert "lead, song." in prompt
+        assert "lead, image, song." in prompt
     assert "song" in REPLY_SCHEMA["required"]
     assert REPLY_SCHEMA["properties"]["song"]["additionalProperties"] is False
 

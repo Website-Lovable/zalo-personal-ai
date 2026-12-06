@@ -31,7 +31,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import poetry, safety, speech
+from . import poetry, safety, speech, style
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -41,6 +41,7 @@ from .prompt import (
     assistant_name,
     build_prompt,
     calculations,
+    contact_group,
     pending_inbound,
     photo_burst,
     speaks_as,
@@ -313,6 +314,10 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         text, result.text, "\n".join(asked[-6:]), get_llm_provider("main"), conversation.tenant
     )
     decision.reasons += poem_reasons
+    text, format_reasons = style.polish(
+        text, result.text, "\n".join(asked[-3:]), get_llm_provider("main"), conversation.tenant
+    )
+    decision.reasons += format_reasons
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
     natural = (
         AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
@@ -367,9 +372,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
     image = design.parse_request(result.text) if design.enabled_for(conversation) else {}
     song = music.parse_request(result.text) if music.enabled_for(conversation) else {}
-    return Draft(
-        out.text, confidence, result.model, intents, reaction, sticker, lead, image, song
-    )
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, image, song)
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -667,6 +670,16 @@ def _personal_human_delay(
     return max(0, int(human_delay_seconds(text)))
 
 
+def _consulting_in_progress(conversation: Conversation) -> bool:
+    """A customer past the first exchange on a consultant channel (V5.0 Phần 5.2.4)."""
+    if speaks_as(conversation.channel) != AIControl.SpeakAs.CONSULTANT:
+        return False
+    if contact_group(conversation)[:1] in ("N", "B"):
+        return False
+    inbound = conversation.messages.filter(direction=Message.Direction.INBOUND).count()
+    return inbound >= 2
+
+
 def typing_plan(text: str, send_in: int) -> list[int]:
     """Countdowns (seconds) at which to show "typing...": it starts as long before the send as
     the reply takes to type, and is refreshed every pulse until the send."""
@@ -796,6 +809,11 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
             received_at=message.created_at,
             is_stranger=conversation.contact.relationship_type == "unknown",
         )
+        cap = settings.AI_CONSULTANT_MAX_DELAY_SECONDS
+        if cap and wait > cap and _consulting_in_progress(conversation):
+            # V5.0 Phần 5.2.4: a customer mid-consultation is not kept waiting minutes.
+            wait = max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, cap)
+            decision.reasons.append("consult_delay_cap")
         if wait:
             decision.reasons.append("human_delay")
             _finish(run, Outcome.RETRY_SCHEDULED, decision)

@@ -569,6 +569,12 @@ STT_TIMEOUT_SECONDS = float(env("STT_TIMEOUT_SECONDS", "30"))
 # A poem in a reply is checked in code (syllables, level tones, rhymes) and the model is asked
 # once to fix one that breaks lục bát / thất ngôn / ngũ ngôn (apps/ai_engine/poetry.py).
 AI_POEM_CHECK_ENABLED = env("AI_POEM_CHECK_ENABLED", "true").lower() == "true"
+# Bộ não V5.0 Phần 6.5: the code cleans markdown/long dashes/system labels from every reply
+# and asks the model once to rewrite a chat reply over 5 lines, 90 words or 1 question.
+AI_FORMAT_CHECK_ENABLED = env_bool("AI_FORMAT_CHECK_ENABLED", True)
+# Bộ não V5.0 Phần 5.2.4: on a consultant channel, once a customer is in conversation the
+# randomised "human" delay is capped so a lead is not lost waiting minutes. 0 = no cap.
+AI_CONSULTANT_MAX_DELAY_SECONDS = int(env("AI_CONSULTANT_MAX_DELAY_SECONDS", "45"))
 # Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
 # instead of a fixed second; "typing..." is shown before it for as long as the reply would
 # take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay

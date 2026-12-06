@@ -17,7 +17,9 @@ _PROMPT = (
     "bạn là ai), nói bạn là {assistant}; không dùng cụm chung chung như 'trợ lý của chủ nhóm'. "
     "Soạn một câu trả lời NGẮN GỌN (1-3 câu, tiếng Việt) cho câu hỏi dưới đây trong nhóm. Không "
     "bịa số liệu, giá cả hay cam kết nào. Nếu không chắc chắn, hãy nói sẽ hỏi lại {owner} thay "
-    "vì đoán.\n\nCâu hỏi trong nhóm: {text}"
+    "vì đoán. Trong nhóm không tư vấn sâu, không xin số điện thoại hay thông tin liên hệ; ai "
+    "nêu nhu cầu riêng thì ghi nhận và mời nhắn riêng (bộ não V5.0 mục 25.4).\n\n"
+    "Câu hỏi trong nhóm: {text}"
 )
 
 

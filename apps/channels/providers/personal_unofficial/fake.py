@@ -103,6 +103,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     def send_image(self, channel, thread_id, jpeg, width, height) -> str:
         FakePersonalAdapter.images.append((channel.pk, thread_id, jpeg, width, height))
         return f"fake-image-{uuid.uuid4().hex[:8]}"
+
     def send_file(self, channel, thread_id, data, filename) -> str:
         FakePersonalAdapter.files.append((channel.pk, thread_id, data, filename))
         return f"fake-file-{uuid.uuid4().hex[:8]}"
