@@ -407,3 +407,32 @@ def test_external_leads_update_posts_again(tenant_a, crs_api):
     adapter = ExternalLeadsAdapter(CRSSettings(tenant=tenant_a), transport=crs_api())
     adapter.add_note("L1", _lead(tenant_a))
     assert len(crs_api.seen) == 1
+
+
+def test_notify_owner_own_zalo_on_personal_channel(tenant_a, monkeypatch):
+    """'self' = the owner's own Zalo: the personal provider's send_to_self, not send_text."""
+    from apps.channels.providers.base import SendResult
+
+    calls = []
+
+    class Provider:
+        def send_to_self(self, text):
+            calls.append(("self", text))
+            return SendResult(ok=True)
+
+        def send_text(self, recipient, text):  # pragma: no cover - must not be used
+            calls.append((recipient, text))
+            return SendResult(ok=True)
+
+    monkeypatch.setattr("apps.channels.providers.get_provider", lambda channel: Provider())
+    channel = ChannelFactory(
+        tenant=tenant_a, channel_type="zalo_personal", config={"zalo_account_id": "me-1"}
+    )
+    config = CRSSettings.objects.create(
+        tenant=tenant_a, enabled=True, notify_channel=channel, notify_zalo_user_id="self"
+    )
+    assert services.notify_owner(_lead(tenant_a), config) == "zalo:ok"
+    assert calls[-1][0] == "self" and "0900000001" in calls[-1][1]
+    config.notify_zalo_user_id = "me-1"
+    services.notify_owner(_lead(tenant_a), config)
+    assert calls[-1][0] == "self"

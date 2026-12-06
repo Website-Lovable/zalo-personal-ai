@@ -1351,3 +1351,35 @@ def test_inbound_keeps_the_cli_message_id(
     with django_capture_on_commit_callbacks(execute=True):
         post_event(client, live, message_event("c1", cli_msg_id="555"))
     assert Message.objects.get(zalo_message_id="c1").zalo_cli_message_id == "555"
+
+
+# --- notices to the account's own Zalo (CRS lead alerts, 06/12/2026) ----------------------
+
+
+def test_send_to_self_skips_contact_rules_but_not_stop_switches(enabled, live):
+    provider = get_provider(live)
+    result = provider.send_to_self("🔔 Lead mới")
+    assert result.ok
+    assert FakePersonalAdapter.sent[-1] == (live.pk, "fake-zalo-account-1", "🔔 Lead mới")
+    with override_settings(ZALO_PERSONAL_EMERGENCY_STOP=True):
+        assert provider.send_to_self("x").error.startswith("guard:global_stop")
+    live.config = {}
+    live.save()
+    assert get_provider(live).send_to_self("x").error == "no_account_id"
+
+
+def test_send_to_self_restriction_and_errors(enabled, live):
+    FakePersonalAdapter._script = ["error"]
+    assert get_provider(live).send_to_self("x").error == "fake send error"
+    FakePersonalAdapter._script = ["blocked"]
+    assert get_provider(live).send_to_self("x").error == "restricted:blocked"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+
+
+def test_own_notes_thread_is_not_a_chat(enabled, live):
+    payload = {
+        "type": "message",
+        "message": {"msg_id": "m1", "thread_id": "fake-zalo-account-1", "text": "🔔 Lead mới"},
+    }
+    assert get_provider(live).parse_events(payload) == []
