@@ -29,7 +29,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import safety
+from . import poetry, safety
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -39,6 +39,7 @@ from .prompt import (
     assistant_name,
     build_prompt,
     pending_inbound,
+    photo_burst,
     speaks_as,
 )
 
@@ -219,6 +220,27 @@ class Draft:
     lead: dict = field(default_factory=dict)
 
 
+def _remember_photos(prompt, recent: list[Message], result_text: str) -> None:
+    """Keep the model's one-line note on the photos it saw (``image_note``) with the photo
+    message, so later turns know what the photo showed instead of a bare "[Ảnh]"."""
+    if not prompt.messages or not prompt.messages[-1].images:
+        return
+    try:
+        note = json.loads(result_text).get("image_note")
+    except (TypeError, ValueError, AttributeError):
+        return
+    note = safety.mask_sensitive(" ".join(str(note or "").split()))[:300]
+    burst = photo_burst(recent)
+    if not note or not burst:
+        return
+    photo = burst[-1]
+    attachment = dict(photo.attachment or {})
+    if attachment.get("ai_note"):
+        return
+    attachment["ai_note"] = note
+    Message.objects.filter(pk=photo.pk).update(attachment=attachment)
+
+
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
     """Steps [5]-[8] plus the post-LLM authority check. Tightens ``decision`` in place.
 
@@ -249,6 +271,12 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         decision.tighten(checker.ESCALATE, "model_refused")
         return Draft(model=result.model)
     text, confidence, needs_human, intents = _parse_reply(result.text)
+    _remember_photos(prompt, context.recent, result.text)
+    asked = [m.content for m in context.recent if m.direction == Message.Direction.INBOUND]
+    text, poem_reasons = poetry.polish(
+        text, result.text, "\n".join(asked[-6:]), get_llm_provider("main"), conversation.tenant
+    )
+    decision.reasons += poem_reasons
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
     natural = (
         AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL

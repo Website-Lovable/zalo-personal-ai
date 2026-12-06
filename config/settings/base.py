@@ -536,13 +536,16 @@ CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
 
 # --- Vision: let the model look at photos contacts send (and read text in them) ---
 AI_VISION_ENABLED = env("AI_VISION_ENABLED", "true").lower() == "true"
-AI_VISION_MAX_IMAGES = int(env("AI_VISION_MAX_IMAGES", "3"))
+AI_VISION_MAX_IMAGES = int(env("AI_VISION_MAX_IMAGES", "5"))
 AI_VISION_MAX_BYTES = int(env("AI_VISION_MAX_BYTES", str(5 * 1024 * 1024)))
 AI_VISION_HOST_SUFFIXES = [
     h.strip().lower()
     for h in env("AI_VISION_HOST_SUFFIXES", "zdn.vn,zadn.vn,zalo.me,zaloapp.com,zalo.vn").split(",")
     if h.strip()
 ]
+# A poem in a reply is checked in code (syllables, level tones, rhymes) and the model is asked
+# once to fix one that breaks lục bát / thất ngôn / ngũ ngôn (apps/ai_engine/poetry.py).
+AI_POEM_CHECK_ENABLED = env("AI_POEM_CHECK_ENABLED", "true").lower() == "true"
 # Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
 # instead of a fixed second; "typing..." is shown before it for as long as the reply would
 # take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay
