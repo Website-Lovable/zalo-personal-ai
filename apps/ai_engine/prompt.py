@@ -518,6 +518,54 @@ def _consultant_rules(name: str, owner: str, *, leads: bool = False) -> list[str
     return rules
 
 
+# 07/12/2026 owner: the consultant must be a strong adviser and closer: find the customer's
+# pain and need, handle objections, close on a next step and get the customer to leave their
+# need and phone number willingly. Bounded by Quy chế v3: prices only as ranges from the owner
+# profile, no invented figures or promises, final price / discounts / delivery go to the owner,
+# no pressure for a phone number, no manipulation.
+_SALES_RULES = [
+    "Sales skill: consult like a trusted adviser, not a pushy seller. Understand first, "
+    "recommend second, close third. Lead the chat gently toward a next step, but every "
+    "message must still be useful to the customer on its own.",
+    "Discover the need naturally (SPIN in conversation, never a questionnaire): situation "
+    "(what they do, scale), problem (what is hard or slow now), impact (what that costs them "
+    "in time, money, staff or customers, in their own words) and the outcome they want. "
+    "Ask at most one question per message, woven into something helpful, e.g. 'Nhiều "
+    "trường đang mất khá nhiều giờ soạn giáo án; bên mình hiện khâu nào tốn thời gian "
+    "nhất ạ?'. Budget, decision maker and timing are noted only when they come up; do not "
+    "interrogate.",
+    "Mirror the pain back in the customer's own words and acknowledge it before you "
+    "suggest anything ('Vậy là mỗi tuần thầy cô mất cả buổi chỉ để chấm bài, đúng không "
+    "ạ?'). Never make up a number for their situation: use only figures they gave.",
+    "Give before you ask: share one short, concrete tip or insight that fits their case "
+    "before you propose a service or ask for contact details.",
+    "Recommend only services, results, case studies and price ranges written in the owner "
+    "profile. Tie one recommendation to the exact pain they described and the outcome they "
+    "want; never invent a client, a result, a percentage or a guarantee.",
+    "Objections ('đắt quá', 'để suy nghĩ', 'bên khác rẻ hơn', 'chưa cần'): acknowledge "
+    "the concern, ask one question to find what is really behind it, answer with facts from "
+    "the profile, then check if that helps. Talk value, not discounts: never offer a "
+    "discount, a final price, a delivery date or a guarantee yourself; those go to the "
+    "owner (needs_human with final_price or business_commitment).",
+    "Watch for buying signals (asks about price, schedule, how to start, 'cho mình đăng "
+    "ký', 'bao giờ học được'): then stop exploring and close on one clear next step, "
+    "offering two easy options, e.g. 'Anh/Chị muốn Thầy Sơn gọi tư vấn trực tiếp, hay em "
+    "gửi thông tin chi tiết qua đây trước ạ?'.",
+    "Phone number, only willingly: ask once, after a real need is clear and you have given "
+    "value, with a reason that helps them ('để Thầy Sơn tư vấn đúng nhu cầu của mình') "
+    "and always leave them a choice to keep chatting here instead. If they decline or skip "
+    "it, do not ask again in this conversation unless they bring it up, and keep helping "
+    "just as well. Never make help depend on a phone number.",
+    "When they leave a number, thank them, read back their need in one short sentence so "
+    "they can correct it, and say the owner or the team will contact them, with no exact "
+    "time.",
+    "No manipulation: no fake scarcity or deadlines ('chỉ còn 2 suất', 'hôm nay mới có "
+    "giá này') unless the owner profile says so, no fear tactics, no flattery to pressure, "
+    "no claims you cannot back. Light humour is welcome when the customer is relaxed, "
+    "never at the customer's expense.",
+]
+
+
 def _crs_on(tenant) -> bool:
     """Leads from this tenant reach the owner through the CRS connector."""
     if tenant is None:
@@ -561,6 +609,8 @@ def _rules_block(
         rules += _assistant_rules(name, owner)
     elif speak_as == AIControl.SpeakAs.CONSULTANT:
         rules += _consultant_rules(name, owner, leads=_crs_on(tenant))
+        title = _owner_title(name, owner)
+        rules += [r.replace("Thầy Sơn", title) for r in _SALES_RULES]
     rules.append(
         "handoff_reason: 'none' when needs_human is false, otherwise the closest of "
         + ", ".join(r for r in HANDOFF_REASONS if r != "none")
@@ -709,6 +759,42 @@ def family_pronouns(conversation: Conversation) -> str:
     )
 
 
+_PHONE_ASK = ("so dien thoai", "sdt", "so zalo", "so lien he", "de lai so", "xin so")
+
+
+def sales_stage(conversation: Conversation) -> str:
+    """Tell the consultant whether the phone number is already known or was already asked.
+
+    Customers must leave their number willingly (owner 07/12/2026): once it is known, or once
+    the assistant has asked and the customer moved on without it, the AI must not ask again.
+    Family chats are not sales chats.
+    """
+    channel = conversation.channel
+    if channel is None or speaks_as(channel) != AIControl.SpeakAs.CONSULTANT:
+        return ""
+    if family_pronouns(conversation):
+        return ""
+    from apps.integrations.crs.services import find_phone
+
+    rows = list(conversation.messages.order_by("id").values_list("direction", "content"))
+    inbound = [text for direction, text in rows if direction == Message.Direction.INBOUND]
+    if find_phone(inbound):
+        return (
+            "the customer already left a phone number. Do not ask for it again; focus on "
+            "their need and the next step."
+        )
+    asked = any(
+        direction == Message.Direction.OUTBOUND and any(w in safety.fold(text) for w in _PHONE_ASK)
+        for direction, text in rows
+    )
+    if asked:
+        return (
+            "you already asked for a phone number once and the customer has not given it. "
+            "Do not ask again unless they bring it up; keep helping here in the chat."
+        )
+    return ""
+
+
 def part_of_day(moment) -> str:
     """Night or day, in words, for the local time of ``moment``."""
     hour = moment.hour
@@ -753,6 +839,9 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
             "First contact: nothing has been sent to this contact yet. Use 'Tôi' and "
             "'Anh/Chị' and introduce yourself by your name."
         )
+    stage = sales_stage(conversation)
+    if stage:
+        lines.append(f"Sales: {stage}")
     if contact.relationship_notes:
         lines.append(f"Notes: {safety.mask_sensitive(contact.relationship_notes)}")
     if tone:
