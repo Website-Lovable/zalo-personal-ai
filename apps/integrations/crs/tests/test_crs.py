@@ -1,3 +1,4 @@
+import datetime
 import json
 
 import httpx
@@ -170,6 +171,8 @@ def test_existing_phone_updates_note_instead_of_creating(
     message = _say(conversation, "Em cần tư vấn AI, số 0912345678")
     llm(lead=LEAD)
     process(message)
+    # A day later (outside CRS_LEAD_REPEAT_HOURS) the same phone comes back.
+    CRSLead.objects.update(created_at=timezone.now() - datetime.timedelta(hours=25))
 
     other = ConversationFactory(contact=ContactFactory(channel=channel, display_name="Lan 2"))
     second = _say(other, "Em nhắn lại nè, 0912.345.678, giờ bên em có 5 chi nhánh")
@@ -499,3 +502,128 @@ def test_notice_echo_does_not_pause_the_ai(tenant_a, monkeypatch, settings):
     services._record_notice(channel, "owner-seen", "x", SendResult(ok=True, message_id="zmsg-1"))
     assert conversation.messages.filter(zalo_message_id="zmsg-1").count() == 1
     services._record_notice(channel, "nobody", "x", SendResult(ok=True, message_id="z2"))
+
+
+# --- 07/12/2026: "AI - Trợ lý Thầy Sơn" stayed silent on a lead ---------------------------
+
+CONSULTANT = "AI - Trợ lý Thầy Sơn"
+
+
+@pytest.fixture
+def consultant(channel):
+    channel.config = {
+        **(channel.config or {}),
+        "speak_as": "consultant",
+        "assistant_name": CONSULTANT,
+    }
+    channel.save()
+    return channel
+
+
+def test_consultant_self_intro_is_sent_not_held(process, llm, config, consultant, conversation):
+    """Before: 'Tôi là AI - Trợ lý Thầy Sơn' tripped the ai_meta filter -> waited for approval."""
+    message = _say(conversation, "Số điện thoại của Cô ấy là 0999888999.")
+    llm(
+        reply=f"Dạ, Tôi là {CONSULTANT}, tôi đã nhận số của cô ấy và chuyển Thầy Sơn ạ.",
+        confidence=0.9,
+        needs_human=False,
+        lead={**LEAD, "call_now": False},
+    )
+    result = process(message)
+    assert "output:ai_meta" not in result.reasons
+    assert result.outcome == "sent"
+    assert CRSLead.objects.filter(phone="0999888999").exists()
+
+
+def test_consultant_call_back_request_is_answered_when_lead_reaches_owner(
+    process, llm, config, consultant, conversation
+):
+    _say(conversation, "Số điện thoại của Cô ấy là 0999888999.")
+    message = _say(conversation, "Gọi sớm cho khách nhé")
+    llm(
+        reply="Dạ tôi đã chuyển thông tin cho Thầy Sơn, Thầy sẽ gọi lại sớm ạ.",
+        confidence=0.9,
+        needs_human=True,
+        handoff_reason="urgent",
+        lead={**LEAD, "call_now": True},
+    )
+    result = process(message)
+    assert "lead_handoff:urgent" in result.reasons
+    assert result.outcome == "sent"
+
+
+@pytest.mark.parametrize("case", ["owner_channel", "no_phone", "crs_off", "upset", "no_lead"])
+def test_call_back_still_handed_over_otherwise(
+    process, llm, config, channel, conversation, settings, case
+):
+    if case != "owner_channel":
+        channel.config = {"speak_as": "consultant", "assistant_name": CONSULTANT}
+        channel.save()
+    if case == "crs_off":
+        settings.CRS_INTEGRATION_ENABLED = False
+    if case != "no_phone":
+        _say(conversation, "Số của cô ấy 0999888999")
+    message = _say(conversation, "Gọi sớm cho khách nhé")
+    llm(
+        reply="Dạ tôi đã chuyển Thầy Sơn ạ.",
+        confidence=0.9,
+        needs_human=True,
+        handoff_reason="upset" if case == "upset" else "urgent",
+        lead=None if case == "no_lead" else {**LEAD, "call_now": True},
+    )
+    result = process(message)
+    assert result.outcome == "escalated"
+    assert not any(r.startswith("lead_handoff") for r in result.reasons)
+
+
+def test_consultant_prompt_explains_call_back_only_with_crs(tenant_a, config, consultant, settings):
+    rule = "this is answered, not handed over"
+    assert rule in build_stable_prompt(tenant_a, consultant)
+    settings.CRS_INTEGRATION_ENABLED = False
+    assert rule not in build_stable_prompt(tenant_a, consultant)
+
+
+def test_same_lead_reworded_is_pushed_and_announced_once(
+    process, llm, config, conversation, channel
+):
+    """07/12/2026: 3 messages -> 3 CRS pushes (3 CRS e-mails) + 3 "Khách CŨ" notices."""
+    from apps.integrations.crs import adapters
+
+    pushes = []
+    real = adapters.MockAdapter.create_lead
+
+    def spy(self, lead):
+        pushes.append(lead.pk)
+        return real(self, lead)
+
+    adapters.MockAdapter.create_lead = spy
+    try:
+        _say(conversation, "Số điện thoại của Cô ấy là 0999888999.")
+        first = _say(conversation, "Giáo viên trường Nguyễn Tất Thành")
+        llm(lead={**LEAD, "summary": "Trường cần đào tạo AI", "scale": ""})
+        process(first)
+        sent_before = len(MockChannelProvider.sent)
+        for text, summary in [
+            ("Gọi sớm cho khách nhé", "Trường cần đào tạo AI, gọi sớm"),
+            ("Họ đang rất cần đấy", "Cô Hoa cần đào tạo AI gấp cho 100 giáo viên"),
+        ]:
+            llm(lead={**LEAD, "summary": summary, "scale": "100 giáo viên", "call_now": True})
+            process(_say(conversation, text))
+    finally:
+        adapters.MockAdapter.create_lead = real
+    lead = CRSLead.objects.get()  # one record, one push
+    assert len(pushes) == 1
+    # Only the AI replies went out afterwards, no second owner notice.
+    notices = [m for m in MockChannelProvider.sent[sent_before:] if m[1] == "owner-zalo"]
+    assert notices == []
+    assert lead.call_now and lead.scale == "100 giáo viên"
+    assert lead.summary == "Cô Hoa cần đào tạo AI gấp cho 100 giáo viên"
+    assert AuditLog.objects.filter(action="crs.lead_merged").exists()
+
+
+def test_source_label_follows_channel_type(tenant_a, config, channel):
+    assert services.source_label(config, channel) == channel.get_channel_type_display()
+    personal = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    assert services.source_label(config, personal) == "Zalo cá nhân"
+    config.source_label = "Zalo Thầy Sơn"
+    assert services.source_label(config, personal) == "Zalo Thầy Sơn"

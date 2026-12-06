@@ -106,3 +106,41 @@ def test_persona_api_merges_config_and_audits(client_a, consult_channel):
 
 def test_persona_api_is_tenant_scoped(client_b, consult_channel):
     assert client_b.get(f"/api/channels/{consult_channel.id}/persona/").status_code == 404
+
+
+def test_mother_child_history_beats_first_contact_rule(consult_channel):
+    """07/12/2026: a mother wrote "Con gái iu ơi ... trường mẹ" and got "Tôi ... bác"."""
+    contact = ContactFactory(channel=consult_channel, display_name="Ưng Thu Quyên")
+    conv = ConversationFactory(contact=contact, channel=consult_channel)
+    MessageFactory(
+        conversation=conv,
+        content="Con gái iu ơi, trường mẹ đang muốn đào tạo AI cho 100 giáo viên",
+    )
+    MessageFactory(conversation=conv, content="Gọi sớm cho khách nhé")
+    volatile = build_volatile_prompt(conv, MemoryContext())
+    assert "Family: this contact is family of this Zalo account's owner" in volatile
+    assert "'mẹ' and 'con'" in volatile
+    assert "First contact" not in volatile
+    stable = build_prompt(conv, MemoryContext()).stable
+    assert f"Dạ con là {NAME}" in stable
+    assert "This beats the new-contact 'Tôi'/'Anh/Chị' rule" in stable
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Chào bạn, mình cần tư vấn", "Con mèo nhà tôi", "Mẹ tôi muốn học AI"],
+)
+def test_no_family_hint_without_parent_child_pairing(consult_channel, text):
+    contact = ContactFactory(channel=consult_channel, display_name="Khách")
+    conv = ConversationFactory(contact=contact, channel=consult_channel)
+    MessageFactory(conversation=conv, content=text)
+    volatile = build_volatile_prompt(conv, MemoryContext())
+    assert "Family:" not in volatile
+    assert "First contact" in volatile
+
+
+def test_family_relationship_alone_gives_family_hint(consult_channel):
+    contact = ContactFactory(channel=consult_channel, display_name="Mẹ", relationship_type="family")
+    conv = ConversationFactory(contact=contact, channel=consult_channel)
+    MessageFactory(conversation=conv, content="Alo")
+    assert "Family: this contact is family" in build_volatile_prompt(conv, MemoryContext())

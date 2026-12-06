@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.mail import send_mail
@@ -73,6 +74,71 @@ def _settings_for(tenant) -> CRSSettings | None:
     return CRSSettings.objects.for_tenant(tenant).filter(enabled=True).first()
 
 
+def lead_reaches_owner(conversation: Conversation) -> bool:
+    """Would a lead from this chat reach the owner (CRS on, contact typed a phone number)?
+
+    The lead push + owner notice is itself the handover to a person, so a consultant channel
+    can answer "Thầy Sơn sẽ gọi lại" instead of going silent (anh Sơn, 07/12/2026).
+    """
+    if not enabled() or _settings_for(conversation.tenant) is None:
+        return False
+    inbound = (
+        Message.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation, direction=Message.Direction.INBOUND)
+        .values_list("content", flat=True)
+    )
+    return bool(find_phone(list(inbound)))
+
+
+#: Default label from the first CRS setup; the channel type tells the real source.
+DEFAULT_SOURCE_LABEL = "Zalo OA"
+
+
+def source_label(config: CRSSettings, channel) -> str:
+    """ "Zalo cá nhân" for a personal account, not the old blanket "Zalo OA" (anh Sơn, 07/12)."""
+    label = (config.source_label or "").strip()
+    if label and label != DEFAULT_SOURCE_LABEL:
+        return label  # the owner set his own label
+    return channel.get_channel_type_display() if channel is not None else DEFAULT_SOURCE_LABEL
+
+
+def _merge_into_recent(tenant, phone: str, fields: dict, lead: dict) -> bool:
+    """Same phone pushed within ``CRS_LEAD_REPEAT_HOURS``: keep new details here, send nothing.
+
+    07/12/2026 the model re-worded the lead on every later message ("Gọi sớm...", "Họ đang
+    rất cần..."), so the same lead went to the CRS (and its e-mail) and to the owner's Zalo
+    three times. One push and one notice per phone per window; later messages only fill in
+    the stored record.
+    """
+    since = timezone.now() - timedelta(hours=settings.CRS_LEAD_REPEAT_HOURS)
+    recent = (
+        CRSLead.objects.for_tenant(tenant)
+        .filter(phone=phone, created_at__gte=since)
+        .exclude(status=CRSLead.Status.FAILED)
+        .order_by("-id")
+        .first()
+    )
+    if recent is None:
+        return False
+    changed = []
+    for key, value in fields.items():
+        if key == "call_now":
+            if value and not recent.call_now:
+                recent.call_now = True
+                changed.append(key)
+        elif value and value != getattr(recent, key):
+            setattr(recent, key, value)
+            changed.append(key)
+    summary = str(lead.get("summary") or "")[:500]
+    if summary and summary != recent.summary:
+        recent.summary = summary
+        changed.append("summary")
+    if changed:
+        recent.save(update_fields=changed)
+        log_action("crs.lead_merged", obj=recent, changes={"fields": changed})
+    return True
+
+
 def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CRSLead | None:
     """Record the lead the model spotted and queue its push. None when nothing to do."""
     if not enabled() or not lead:
@@ -92,6 +158,8 @@ def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CR
     fields = {k: str(lead.get(k) or "")[:255] for k in LEAD_TEXT_FIELDS}
     fields["full_name"] = (fields["full_name"] or conversation.contact.display_name)[:255]
     fields["call_now"] = lead.get("call_now") is True
+    if _merge_into_recent(conversation.tenant, phone, fields, lead):
+        return None  # already pushed + announced lately: no second CRS push, no second notice
     previous = (
         CRSLead.objects.for_tenant(conversation.tenant)
         .filter(conversation=conversation, phone=phone)
@@ -112,7 +180,7 @@ def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CR
                 "phone": phone,
                 **fields,
                 "summary": lead.get("summary", "")[:500],
-                "source": config.source_label,
+                "source": source_label(config, conversation.channel),
                 "transcript": transcript(conversation),
                 "captured_at": message.zalo_timestamp or message.created_at,
                 "data_origin": conversation.data_origin,
