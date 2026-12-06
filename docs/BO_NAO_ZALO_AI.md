@@ -126,6 +126,13 @@ gì cả — hiện AI vẫn luôn trả lời hoặc ít nhất thả cảm xú
 lặng" của Quy chế v3; để AI thật sự **bỏ qua hẳn** một số tin cần quy tắc chọn khi nào an toàn để im
 lặng và ghi log lý do — xem "Việc còn mở".
 
+## 5c. Thiết kế ảnh: thiệp, ảnh kèm thơ, ảnh minh hoạ, banner (06/12/2026)
+
+| Ngày | Sự cố gốc | Quy tắc | Câu khoá / nơi xử lý | Test |
+|---|---|---|---|---|
+| 06/12/2026 | Anh Sơn: trợ lý cần "giỏi thiết kế ảnh… toàn năng như người thật" | Khi được nhờ (thiệp sinh nhật/Tết/8-3/20-10/20-11, cảm ơn, ảnh kèm bài thơ, ảnh minh hoạ, banner) hoặc khi một tấm thiệp làm dịp vui gia đình/bạn bè ấm hơn, AI soạn **1 ảnh** gửi ngay sau tin chữ (`Image design (field 'image')`). Ảnh nền do Cloudflare Workers AI (FLUX) vẽ, **chữ tiếng Việt do app tự viết** bằng phông có dấu (mô hình vẽ chữ hay sai dấu); chưa có khoá Cloudflare thì dùng nền mẫu miễn phí. **Không bao giờ vẽ người thật/có tên, chân dung, giấy tờ, hoá đơn, chuyển khoản, logo, tiền, khoả thân, bạo lực, vũ khí, ma tuý, chính trị** (`Never draw a real or named person`), có thêm bộ lọc từ khoá chặn cứng. Hạn mức mỗi ngày: 30 ảnh/tenant, 3 ảnh/người nhắn (`AI_IMAGE_DAILY_LIMIT_*`); hết lượt thì AI hẹn gửi sau, không hứa suông. Chỉ Zalo cá nhân, chỉ tin AI tự gửi (bản nháp chờ duyệt không kèm ảnh); công tắc dừng khẩn cấp chặn cả ảnh | `apps/design` (`rules.IMAGE_RULE`, `services`, `compose`), `pipeline.send_auto_reply` | `test_design_image.py`, `apps/design/tests/test_design.py` |
+| 06/12/2026 | Anh Sơn: "dùng kỹ năng làm thơ, tạo ảnh nếu khách yêu cầu (Thơ 68 AI)" | Poster chúc mừng kèm thơ theo phong cách **Thơ 68 AI** của anh (`Thơ 68 AI`): tiêu đề = dịp + tên/danh xưng người nhận ("Mừng 20/11 - Kính tặng Cô Lan"), thân = bài **lục bát** 4-6 câu viết riêng cho người và dịp đó (có một chi tiết riêng + lời chúc; không tự nhận là học trò/người nhà, không bịa chức danh/thành tích), poster 1920×1080 (16:9): hoa tươi rõ (mặc định hoa hồng) bên trái, thơ trong khung sáng bên phải, thơ không bị ngắt dòng; nền hợp dịp (20/11 sách + hoa, 22/12 xanh lá + vàng + ngôi sao, Giáng sinh thông + tuyết, Tết đỏ + mai đào, 8/3 & 20/10 hoa hồng, sinh nhật bánh + bóng bay). Mỗi tin 1 poster (kỹ năng gốc làm bộ 3 poster; trên Zalo gửi 1 tấm, khách muốn thêm thì làm tiếp, tính vào hạn mức) | `rules.IMAGE_RULE` | `test_design_image.py` |
+
 ## 6. Nhịp gửi tin (Zalo cá nhân)
 
 | Ngày | Quy tắc | Nơi xử lý | Test |

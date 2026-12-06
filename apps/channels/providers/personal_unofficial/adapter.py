@@ -109,6 +109,25 @@ class PersonalSessionAdapter(ABC):
         """
         return "unsupported"
 
+    def send_image(self, channel, thread_id, jpeg, width, height) -> str:
+        import base64
+
+        path = f"/v1/sessions/{self._key(channel)}/image"
+        payload = {
+            "thread_id": thread_id,
+            "image": base64.b64encode(jpeg).decode(),
+            "width": int(width),
+            "height": int(height),
+        }
+        status, data = self._request("POST", path, payload)
+        if status == 409 and (data or {}).get("error") == "no_session":
+            self._restore(channel)
+            status, data = self._request("POST", path, payload)
+        data = data or {}
+        if data.get("restriction"):
+            raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
+        return str(data.get("message_id") or "") if data.get("ok") else ""
+
     def set_group_allowlist(self, channel, group_ids: list[str]) -> None:
         """Tell the sidecar which groups of ``channel`` may forward content (``apps.groups``).
         Replaces the whole list; a group left out stops being forwarded. Best effort.

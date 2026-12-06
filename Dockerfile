@@ -17,6 +17,10 @@ RUN apt-get update \
 
 RUN useradd --create-home --uid 1000 app && chown app:app /app
 
+# Fonts with Vietnamese glyphs for the cards the assistant designs (apps/design).
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt requirements-dev.txt ./
 ARG INSTALL_DEV=true
 # Optional build secret `pip_ca` (corporate proxy CA bundle). Not stored in the image.
