@@ -79,6 +79,30 @@ Test: `test_shared_brain.py`.
 | 27/11/2026 | | Không bịa vị trí, lịch, sức khoẻ của chủ; không bịa số liệu, lịch hẹn | `Never state facts the profile, memory or this conversation do not give` | `test_brain_doc.py` |
 | 29/11/2026 | Lời mời xem phim bị giữ lại | Lời mời, hẹn hò: tự trả lời, không nhận/không từ chối, hỏi ngược | `This is NOT a commitment and NOT a reason to hand over` | `test_handoff_style.py` |
 
+## 3b. Tính toán, phân tích, khiếu hài hước (07/12/2026)
+
+Anh Sơn: "Zalo AI cần giỏi tính toán phân tích, có khiếu hài hước". AI ngôn ngữ hay tính nhẩm
+sai, nên **phép tính làm bằng code** (`apps/ai_engine/calc.py`), AI chỉ giải thích kết quả.
+Code đọc tin mới nhất của người nhắn, hiểu cách viết tiền kiểu Việt (1tr2, 500k, 2 tỷ 3, 1 triệu
+200 nghìn, 1.200.000đ), rồi tính chính xác: cộng trừ nhân chia ("x", ":", "chia cho"), chia tiền
+mỗi người, % giảm/tăng, % chênh lệch, lãi đơn, lãi kép, trả góp đều mỗi tháng, trung bình, đổi
+giá theo ngày/tuần/tháng/năm để so sánh gói, đếm ngày đến một ngày (25/12, Noel, Tết Nguyên đán
+2026-2030), N ngày/tuần/tháng nữa là ngày nào, thứ mấy. Kết quả nằm trong mục "Calculations" của
+ngữ cảnh; không có câu hỏi tính toán thì không có mục này. Giờ hiện tại có thêm thứ trong tuần.
+
+| Ngày | Quy tắc | Câu khoá | Test |
+|---|---|---|---|
+| 07/12/2026 | Không tự tính nhẩm; dùng đúng kết quả trong mục Calculations, kèm một dòng cách tính ngắn; thiếu số liệu thì hỏi lại, không đoán | `never do arithmetic, percentages, interest or date counting in your head` | `test_calc_humour.py` |
+| 07/12/2026 | Không bịa số: giá, phí, lãi suất chỉ từ hồ sơ chủ, cuộc trò chuyện hoặc mục Calculations; giá khách tự nói không phải giá AI xác nhận; lãi vay/gửi là ước tính, tuỳ điều kiện ngân hàng | `Never invent figures` | `test_calc_humour.py` |
+| 07/12/2026 | Phân tích, so sánh phương án: kết luận trước một dòng, tối đa 2-3 lý do có số, rồi một câu hỏi nếu thiếu dữ kiện; vẫn kiểu chat Zalo, không bảng | `conclusion first in one line` | `test_calc_humour.py` |
+| 07/12/2026 | Kiểm tra sau khi AI soạn: với người thân, bạn bè, người quen, số tiền tính đúng từ số người nhắn đưa (vd 1tr2 chia 5 = 240k) được gửi luôn; số tiền lạ vẫn chờ duyệt. Với **khách hàng, đối tác** mọi số tiền ngoài hồ sơ chủ vẫn chờ anh duyệt (tránh thành báo giá) | `pipeline._known_amounts` | `test_calc_humour.py` |
+| 07/12/2026 | Khiếu hài hước: dí dỏm như một người bạn có duyên, không phải máy kể chuyện cười: nói quá vui, chơi chữ trên chính câu người nhắn, nhắc lại chuyện vui trước đó, tự trào; tối đa 1 câu đùa mỗi tin, không phải tin nào cũng đùa | `Sense of humour (khiếu hài hước)` | `test_calc_humour.py` |
+| 07/12/2026 | Đùa đúng quan hệ: trêu chỉ với gia đình, bạn thân, người đang đùa với mình; khách hàng, đối tác, người lớn tuổi, người mới: lịch sự, nhẹ nhàng, không trêu | `playful teasing only with family, close friends` | `test_calc_humour.py` |
+| 07/12/2026 | Không đùa về ngoại hình, cân nặng, tuổi, giới tính, vùng miền, tôn giáo, chính trị, bệnh tật, cái chết, khó khăn tiền bạc, lỗi của người nhắn; không tục; không chế giễu người thứ ba; không đùa khi khiếu nại, gấp, thanh toán, mặc cả giá, hợp đồng | `Never joke about appearance, weight, age` | `test_calc_humour.py` |
+| 07/12/2026 | Không lặp lại câu đùa đã dùng trong cuộc trò chuyện; người nhắn cười thì vui cùng ngắn gọn rồi đi tiếp, không giải thích câu đùa | `Never reuse a joke, pun or funny phrase` | `test_calc_humour.py` |
+| 07/12/2026 | Người nhắn đùa trước thì hưởng ứng một chút rồi vẫn trả lời điều họ hỏi; số, giờ, tên, cam kết không bao giờ là trò đùa | `When the contact jokes first, play along` | `test_calc_humour.py` |
+| 07/12/2026 | Code đọc tâm trạng tin mới nhất và gắn dòng "Mood:": buồn, mệt, ốm, lo, gấp, bực, khiếu nại, huhu, 😢 → cấm đùa; haha, kkk, =)), 😂 → được hưởng ứng (khách hàng thì lịch sự, không trêu). Chữ có dấu chỉ khớp chữ có dấu ("buồn" không nhầm "buôn bán"; "gấp đôi" không bị tính là gấp) | `prompt.humour_hint` | `test_calc_humour.py` |
+
 ## 4. Thả cảm xúc, sticker, emoji
 
 | Ngày | Quy tắc | Câu khoá / nơi xử lý | Test |

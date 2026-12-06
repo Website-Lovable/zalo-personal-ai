@@ -169,8 +169,15 @@ def _amount_key(match: str) -> str:
 
 def unknown_amounts(text: str, known_text: str) -> list[str]:
     """Money amounts in ``text`` that do not appear in ``known_text`` (the owner profile)."""
+    from .calc import money_values  # calc imports this module
+
     known = {_amount_key(m.group(0)) for m in _MONEY.finditer(known_text or "")}
-    return [m.group(0) for m in _MONEY.finditer(text or "") if _amount_key(m.group(0)) not in known]
+    values = money_values(known_text or "")  # "1tr2" in the profile = "1.200.000đ" in a reply
+    return [
+        m.group(0)
+        for m in _MONEY.finditer(text or "")
+        if _amount_key(m.group(0)) not in known and not (money_values(m.group(0)) & values)
+    ]
 
 
 def asks_for_human(text: str) -> bool:
