@@ -52,6 +52,31 @@ REACTIONS = {
     "rose": ("/-rose", "🌹"),
 }
 
+# A short need summary for the owner's CRM, filled by the model inside the normal reply call
+# (no extra LLM call). The phone number never reaches the model (it is masked): code reads it
+# from the contact's own messages (apps/integrations/crs).
+LEAD_FIELDS = (
+    "full_name",
+    "company",
+    "role",
+    "field",
+    "scale",
+    "need_group",
+    "problem",
+    "summary",
+)
+LEAD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "wants_consultation": {"type": "boolean"},
+        "gave_phone": {"type": "boolean"},
+        "call_now": {"type": "boolean"},
+        **{name: {"type": "string"} for name in LEAD_FIELDS},
+    },
+    "required": ["wants_consultation", "gave_phone", "call_now", *LEAD_FIELDS],
+    "additionalProperties": False,
+}
+
 REPLY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -62,6 +87,7 @@ REPLY_SCHEMA = {
         "needs_human": {"type": "boolean"},
         "handoff_reason": {"type": "string", "enum": list(HANDOFF_REASONS)},
         "detected_intents": {"type": "array", "items": {"type": "string"}},
+        "lead": LEAD_SCHEMA,
     },
     "required": [
         "reply",
@@ -71,6 +97,7 @@ REPLY_SCHEMA = {
         "needs_human",
         "handoff_reason",
         "detected_intents",
+        "lead",
     ],
     "additionalProperties": False,
 }
@@ -448,6 +475,21 @@ def _rules_block(profile: OwnerProfile | None, control: AIControl, tenant=None) 
     return "\n".join(f"- {r}" for r in rules)
 
 
+LEAD_RULE = (
+    "Lead (field 'lead', internal, never mentioned in the reply): set wants_consultation true "
+    "only when the contact wants advice or a consultation (about AI or the owner's services) "
+    "and has left a phone number in this conversation (shown to you as [số đã ẩn]); then "
+    "gave_phone true. Fill only what the contact actually said, in Vietnamese, '' when they "
+    "did not say it: full_name (their name as they gave it), company, role (their job "
+    "title), field (their business sector), scale (staff, branches, revenue...), need_group "
+    "(a 2-4 word need category such as 'Đào tạo AI', 'Trợ lý AI bán hàng'), problem (what "
+    "they want to solve), summary (one short sentence for the owner); call_now true only "
+    "when they ask to be called right away or as soon as possible. Never guess or invent a "
+    "lead field. In every other case wants_consultation false, call_now false, gave_phone "
+    "as seen, all text fields ''."
+)
+
+
 def build_stable_prompt(tenant) -> str:
     profile = OwnerProfile.objects.filter(tenant=tenant).first()
     style = CommunicationStyle.objects.filter(tenant=tenant).first()
@@ -476,7 +518,7 @@ def build_stable_prompt(tenant) -> str:
         "for one Zalo sticker sent after the text, e.g. 'haha', 'chúc ngủ ngon', 'cố lên', or "
         "'' for none), confidence, needs_human, handoff_reason, "
         "detected_intents (short English tags such as greeting, question, price, complaint, "
-        "booking, handoff)."
+        "booking, handoff), lead.\n" + LEAD_RULE
     )
 
 

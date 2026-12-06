@@ -24,7 +24,7 @@ from .adapter import (
     SidecarStandby,
     get_adapter,
 )
-from .limits import check_send
+from .limits import check_send, stop_state
 
 SIGNATURE_HEADER = "X-ZP-Signature"
 TIMESTAMP_HEADER = "X-ZP-Timestamp"
@@ -120,6 +120,8 @@ class PersonalUnofficialProvider(ChannelProvider):
             return [self._parse_group_message(payload, msg)]
         msg_id = str(msg.get("msg_id") or payload.get("event_id") or "")
         thread_id = str(msg.get("thread_id") or "")
+        if thread_id and thread_id == str((self.channel.config or {}).get("zalo_account_id")):
+            return []  # the account's own notes thread (lead notices to the owner): not a chat
         text = msg.get("text")
         is_text = isinstance(text, str)
         sent_at = None
@@ -251,4 +253,62 @@ class PersonalUnofficialProvider(ChannelProvider):
             control.record_send_failure(channel, result.error)
             return SendResult(ok=False, error=result.error)
         control.record_send_success(channel)
+        return SendResult(ok=True, message_id=result.message_id)
+
+    def send_owner_notice(
+        self, recipient_id: str, text: str, *, configured: bool = False
+    ) -> SendResult:
+        """A notice from the app to the tenant owner's OTHER Zalo account (e.g. a new lead).
+
+        Zalo refuses a message to the sending account itself, so the notice goes from this
+        account to another account of the same owner: one connected as a channel of the same
+        tenant. Not a message to a third party, so the contact rules (messaged first, reply
+        window) do not apply; the stop switches, the cluster leader and restriction handling do.
+        """
+        from apps.channels.models import Channel
+        from apps.contacts.models import Contact
+        from common import cluster
+
+        from . import control
+
+        if not cluster.is_leader():
+            return SendResult(
+                ok=False, error="cluster:standby", retry_after_seconds=STANDBY_RETRY_SECONDS
+            )
+        channel = Channel.objects.get(pk=self.channel.pk)
+        stopped = stop_state(channel)
+        if stopped is not None:
+            return SendResult(ok=False, error=f"guard:{stopped.reason}: {stopped.message}")
+        own_id = str((channel.config or {}).get("zalo_account_id") or "")
+        owner_ids = {
+            str((c.config or {}).get("zalo_account_id") or "")
+            for c in Channel.objects.for_tenant(channel.tenant).filter(
+                channel_type=channel.channel_type, deleted_at__isnull=True
+            )
+        }
+        # Zalo gives one person a different user id per viewing account, so the owner's main
+        # account usually appears here as a contact id. It counts when the owner configured it
+        # (``configured``) and that account has chatted with this one at least once.
+        owner_contact = (
+            configured
+            and Contact.objects.filter(
+                tenant=channel.tenant,
+                channel=channel,
+                zalo_user_id=recipient_id,
+                has_messaged_first=True,
+            ).exists()
+        )
+        if not recipient_id or recipient_id == own_id:
+            return SendResult(ok=False, error="not_owner_account")
+        if recipient_id not in owner_ids and not owner_contact:
+            return SendResult(ok=False, error="not_owner_account")
+        try:
+            result = get_adapter().send_text(channel, recipient_id, text)
+        except RestrictionDetected as exc:
+            control.handle_restriction(channel, exc)
+            return SendResult(ok=False, error=f"restricted:{exc.kind}")
+        except (SidecarStandby, SidecarError) as exc:
+            return SendResult(ok=False, error=str(exc)[:200])
+        if not result.ok:
+            return SendResult(ok=False, error=result.error)
         return SendResult(ok=True, message_id=result.message_id)

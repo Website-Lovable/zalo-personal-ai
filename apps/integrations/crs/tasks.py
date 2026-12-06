@@ -1,0 +1,19 @@
+"""Celery task: push one captured lead to CRS (retries are scheduled by the service)."""
+
+from __future__ import annotations
+
+from celery import shared_task
+
+
+@shared_task(ignore_result=True)
+def push_lead_task(lead_id: int):
+    from .services import push_lead
+
+    push_lead(lead_id)
+
+
+@shared_task(ignore_result=True)
+def notify_lead_task(lead_id: int):
+    from .services import notify_new_lead
+
+    notify_new_lead(lead_id)

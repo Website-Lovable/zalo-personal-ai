@@ -104,15 +104,18 @@ def inbound(conversation, minutes_ago=1.0):
 
 
 def app_sent(conversation, minutes_ago=0.5, n=1):
+    """AI sends ``minutes_ago`` back, but never before local midnight: the day cap restarts at
+    00:00 Vietnam time, so a send "5 minutes ago" at 00:02 would fall into yesterday."""
+    now = timezone.now()
+    midnight = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    sent_at = max(now - timedelta(minutes=minutes_ago), midnight)
     for _ in range(n):
         message = MessageFactory(
             conversation=conversation,
             direction="outbound",
             idempotency_key=f"out-test-{time.monotonic_ns()}",
         )
-        Message.objects.filter(pk=message.pk).update(
-            created_at=timezone.now() - timedelta(minutes=minutes_ago)
-        )
+        Message.objects.filter(pk=message.pk).update(created_at=sent_at)
 
 
 @pytest.fixture
@@ -1351,3 +1354,55 @@ def test_inbound_keeps_the_cli_message_id(
     with django_capture_on_commit_callbacks(execute=True):
         post_event(client, live, message_event("c1", cli_msg_id="555"))
     assert Message.objects.get(zalo_message_id="c1").zalo_cli_message_id == "555"
+
+
+# --- notices to the account's own Zalo (CRS lead alerts, 06/12/2026) ----------------------
+
+
+def test_owner_notice_goes_to_the_owners_other_account_only(enabled, live):
+    main = ChannelFactory(
+        tenant=live.tenant, channel_type="zalo_personal", config={"zalo_account_id": "main-1"}
+    )
+    ChannelFactory(channel_type="zalo_personal", config={"zalo_account_id": "stranger"})
+    provider = get_provider(live)
+    assert provider.send_owner_notice("main-1", "🔔 Lead mới").ok
+    assert FakePersonalAdapter.sent[-1] == (live.pk, "main-1", "🔔 Lead mới")
+    # Never to itself (Zalo refuses it), another tenant's account or a contact.
+    for recipient in ("fake-zalo-account-1", "stranger", "someone", ""):
+        assert provider.send_owner_notice(recipient, "x").error == "not_owner_account"
+    with override_settings(ZALO_PERSONAL_EMERGENCY_STOP=True):
+        assert provider.send_owner_notice("main-1", "x").error.startswith("guard:global_stop")
+    main.delete()
+
+
+def test_owner_notice_to_owner_seen_as_a_contact(enabled, live):
+    """Zalo shows the owner's main account to this one under another id (a contact)."""
+    owner = ContactFactory(channel=live, zalo_user_id="owner-as-seen", has_messaged_first=True)
+    provider = get_provider(live)
+    # Only when the owner configured it (CRS settings), and no reply window applies.
+    assert provider.send_owner_notice("owner-as-seen", "x").error == "not_owner_account"
+    assert provider.send_owner_notice("owner-as-seen", "🔔", configured=True).ok
+    owner.has_messaged_first = False
+    owner.save()
+    result = provider.send_owner_notice("owner-as-seen", "x", configured=True)
+    assert result.error == "not_owner_account"
+
+
+def test_owner_notice_restriction_and_errors(enabled, live):
+    ChannelFactory(
+        tenant=live.tenant, channel_type="zalo_personal", config={"zalo_account_id": "main-1"}
+    )
+    FakePersonalAdapter._script = ["error"]
+    assert get_provider(live).send_owner_notice("main-1", "x").error == "fake send error"
+    FakePersonalAdapter._script = ["blocked"]
+    assert get_provider(live).send_owner_notice("main-1", "x").error == "restricted:blocked"
+    live.refresh_from_db()
+    assert live.status == Channel.Status.RESTRICTED
+
+
+def test_own_notes_thread_is_not_a_chat(enabled, live):
+    payload = {
+        "type": "message",
+        "message": {"msg_id": "m1", "thread_id": "fake-zalo-account-1", "text": "🔔 Lead mới"},
+    }
+    assert get_provider(live).parse_events(payload) == []

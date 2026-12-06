@@ -180,6 +180,18 @@ dụng hay phân biệt giá theo đặc điểm nhạy cảm.
 `apps/ai_engine/safety.py:hot_lead_keyword`) và tích hợp CRM ở `apps/integrations/aiva/`, nhưng
 chưa có chấm BANT, chưa có luồng nurture, chưa có test ranh giới khai thác. Xem "Việc còn mở".
 
+## 9b. Gửi lead sang CRS (06/12/2026, đã build, mặc định TẮT)
+
+| Ngày | Yêu cầu gốc | Quy tắc | Câu khoá / nơi xử lý | Test |
+|---|---|---|---|---|
+| 06/12/2026 | Anh Sơn: khách để lại SĐT và cần tư vấn AI thì gửi lead vào CRS, không gọi AI thêm | Ngay trong lần trả lời đang có, AI điền thêm trường `lead`: khách có muốn tư vấn không, tên, lĩnh vực, quy mô, vấn đề muốn giải quyết, một câu tóm tắt. Chỉ ghi điều khách đã nói, không đoán; không nhắc gì về việc này trong tin trả lời | `internal, never mentioned in the reply`, `Never guess or invent a lead field` | `apps/integrations/crs/tests/test_crs.py` |
+| 06/12/2026 | như trên | AI **không thấy số điện thoại** (bị che "[số đã ẩn]"); code tự đọc SĐT khách gõ trong tin của khách (không lấy số do mình gửi), chuẩn hoá 0xxxxxxxxx. Không có số thì không có lead | `apps/integrations/crs/services.py:find_phone` | `test_crs.py` |
+| 06/12/2026 | như trên | Trùng SĐT: khách đã có trong CRS thì chỉ **cập nhật ghi chú**, không tạo mới. Cùng hội thoại, nhu cầu không đổi thì không gửi lại | `services.push_lead`, `capture_lead` | `test_crs.py` |
+| 06/12/2026 | Anh Sơn: gửi **đồng thời 2 kênh** CRS + Zalo chính của anh | Đẩy CRS và báo Zalo chạy song song, độc lập. Zalo không cho tài khoản tự nhắn cho chính nó (lỗi "Tham số không hợp lệ" khi chạy thử 06/12), nên tin báo đi **từ một tài khoản Zalo khác của anh** (kết nối làm kênh trong cùng tenant) **tới Zalo chính** của anh; Zalo cho mỗi người một mã khác nhau tuỳ tài khoản nhìn, nên Zalo chính của anh được nhận ra qua mã anh cấu hình + đã từng nhắn tài khoản gửi ít nhất 1 lần; tin này không qua luật "trong 24 giờ" vì người nhận là chính chủ, vẫn tôn trọng công tắc dừng và tự dừng khi bị hạn chế. Không gửi được thì email chủ. Lỗi CRS: thử lại 3 lần (429 đợi 10 phút) rồi nhắn anh nhập tay | `services.notify_owner`, `provider.send_owner_notice` | `test_crs.py`, `test_personal.py` |
+| 06/12/2026 | Kênh "Trợ lý thầy Sơn" không tự trả lời anh: Zalo gửi lại bản sao tin báo lead, hệ thống tưởng anh tự gõ nên "Đang tiếp quản" 30 phút | Tin báo lead được lưu như tin của ứng dụng (cùng mã tin Zalo), bản sao Zalo gửi lại bị bỏ qua, không còn bật tiếp quản | `services._record_notice` | `test_crs.py::test_notice_echo_does_not_pause_the_ai` |
+| 06/12/2026 | Tài liệu CRS aitangtoc.com | API `external-leads`: source "zalo", level `lead_nong` khi khách muốn gọi ngay, ngược lại `lead_moi`; `utm_campaign` = nguồn ("Zalo OA"); `external_id` riêng mỗi lần gửi; ghi chú = tóm tắt + đoạn chat gốc. Khóa `CRS_EXTERNAL_LEADS_KEY` chỉ ở .env trên máy | `adapters.ExternalLeadsAdapter` | `test_crs.py` |
+| 06/12/2026 | Quy tắc 6 (demo/thật) | Chế độ thử (mặc định bật): chỉ lead mẫu được gửi đi, lead thật giữ lại tới khi anh duyệt; lead mẫu không bao giờ vào CRS thật | `CRSSettings.test_mode` | `test_crs.py` |
+
 ## 10. An toàn, kiểm soát, sự cố (tham khảo bộ não V4.4 mục 10 — phần lớn đã có, đối chiếu dưới đây)
 
 | Quy tắc (V4.4) | Trạng thái trong repo |

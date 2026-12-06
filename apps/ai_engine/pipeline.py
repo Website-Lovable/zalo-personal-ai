@@ -32,7 +32,7 @@ from common.exceptions import FeatureDisabledError
 from . import safety
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
-from .prompt import REACTIONS, REPLY_SCHEMA, build_prompt, pending_inbound
+from .prompt import LEAD_FIELDS, REACTIONS, REPLY_SCHEMA, build_prompt, pending_inbound
 
 logger = logging.getLogger(__name__)
 Outcome = AIReplyLog.Outcome
@@ -50,6 +50,21 @@ def _extras(text: str) -> tuple[str, str]:
     reaction = str(data.get("reaction") or "")
     sticker = " ".join(str(data.get("sticker") or "").split())[:50]
     return (reaction if reaction in REACTIONS else ""), sticker
+
+
+def _lead(text: str) -> dict:
+    """The model's lead block, cleaned: {} unless it says the contact wants a consultation."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return {}
+    lead = data.get("lead") if isinstance(data, dict) else None
+    if not isinstance(lead, dict) or lead.get("wants_consultation") is not True:
+        return {}
+    cleaned = {k: " ".join(str(lead.get(k) or "").split())[:500] for k in LEAD_FIELDS}
+    cleaned["gave_phone"] = bool(lead.get("gave_phone"))
+    cleaned["call_now"] = lead.get("call_now") is True
+    return cleaned
 
 
 def _parse_reply(text: str) -> tuple[str, float, bool, list[str]]:
@@ -169,6 +184,8 @@ class Draft:
     intents: list[str] = field(default_factory=list)
     reaction: str = ""
     sticker: str = ""
+    # Need summary for the owner's CRM (prompt.LEAD_SCHEMA); {} when the model gave none.
+    lead: dict = field(default_factory=dict)
 
 
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
@@ -239,7 +256,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
-    return Draft(out.text, confidence, result.model, intents, reaction, sticker)
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker, _lead(result.text))
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -395,6 +412,8 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     except LLMError as exc:
         logger.warning("LLM failed for message %s: %s", message.pk, exc)
         return _llm_fallback(run, message, conversation, decision, str(exc))
+    if drafted.lead:
+        _capture_lead(conversation, message, drafted.lead)
     draft, confidence = drafted.draft, drafted.confidence
     if not draft and drafted.reaction:
         draft_for_person = REACTIONS[drafted.reaction][1]
@@ -425,6 +444,19 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
 
     _finish(run, Outcome.SKIPPED, decision, **common)  # persist draft before sending
     return send_auto_reply(run)
+
+
+def _capture_lead(conversation: Conversation, message: Message, lead: dict) -> None:
+    """Hand the need summary to the CRS connector (plain code, no extra LLM call).
+
+    Never breaks the reply: the connector is optional and off by default.
+    """
+    from apps.integrations.crs import services as crs
+
+    try:
+        crs.capture_lead(conversation, message, lead)
+    except Exception:  # noqa: BLE001 - the reply matters more than the CRM copy
+        logger.exception("CRS lead capture failed for message %s", message.pk)
 
 
 #: Send refusals worth a later retry carry ``SendFailed.retry_after``: the personal channel's
