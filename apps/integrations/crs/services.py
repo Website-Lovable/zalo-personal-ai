@@ -281,14 +281,13 @@ def _notify_zalo(config: CRSSettings, text: str) -> str:
     if channel.tenant_id != config.tenant_id:
         return "zalo:foreign_channel"
     provider = get_provider(channel)
-    own_id = str((channel.config or {}).get("zalo_account_id") or "")
-    to_self = config.notify_zalo_user_id in ("self", own_id) and hasattr(provider, "send_to_self")
     try:
-        if to_self:
-            # The owner's own Zalo (anh Sơn, 06/12): a note in the account's own thread.
-            result = provider.send_to_self(text)
-        else:
-            result = provider.send_text(config.notify_zalo_user_id, text)
+        if hasattr(provider, "send_owner_notice"):
+            # Personal Zalo: from this account to the owner's main account (anh Sơn, 06/12).
+            result = provider.send_owner_notice(config.notify_zalo_user_id, text)
+            if result.ok or result.error != "not_owner_account":
+                return "zalo:ok" if result.ok else f"zalo:failed:{result.error}"[:120]
+        result = provider.send_text(config.notify_zalo_user_id, text)
     except Exception as exc:  # noqa: BLE001 - notification is best effort
         logger.warning("CRS lead notification failed on channel %s", channel.pk, exc_info=True)
         return f"zalo:error:{exc}"[:120]

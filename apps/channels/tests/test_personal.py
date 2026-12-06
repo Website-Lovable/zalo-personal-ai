@@ -1356,23 +1356,30 @@ def test_inbound_keeps_the_cli_message_id(
 # --- notices to the account's own Zalo (CRS lead alerts, 06/12/2026) ----------------------
 
 
-def test_send_to_self_skips_contact_rules_but_not_stop_switches(enabled, live):
+def test_owner_notice_goes_to_the_owners_other_account_only(enabled, live):
+    main = ChannelFactory(
+        tenant=live.tenant, channel_type="zalo_personal", config={"zalo_account_id": "main-1"}
+    )
+    ChannelFactory(channel_type="zalo_personal", config={"zalo_account_id": "stranger"})
     provider = get_provider(live)
-    result = provider.send_to_self("🔔 Lead mới")
-    assert result.ok
-    assert FakePersonalAdapter.sent[-1] == (live.pk, "fake-zalo-account-1", "🔔 Lead mới")
+    assert provider.send_owner_notice("main-1", "🔔 Lead mới").ok
+    assert FakePersonalAdapter.sent[-1] == (live.pk, "main-1", "🔔 Lead mới")
+    # Never to itself (Zalo refuses it), another tenant's account or a contact.
+    for recipient in ("fake-zalo-account-1", "stranger", "someone", ""):
+        assert provider.send_owner_notice(recipient, "x").error == "not_owner_account"
     with override_settings(ZALO_PERSONAL_EMERGENCY_STOP=True):
-        assert provider.send_to_self("x").error.startswith("guard:global_stop")
-    live.config = {}
-    live.save()
-    assert get_provider(live).send_to_self("x").error == "no_account_id"
+        assert provider.send_owner_notice("main-1", "x").error.startswith("guard:global_stop")
+    main.delete()
 
 
-def test_send_to_self_restriction_and_errors(enabled, live):
+def test_owner_notice_restriction_and_errors(enabled, live):
+    ChannelFactory(
+        tenant=live.tenant, channel_type="zalo_personal", config={"zalo_account_id": "main-1"}
+    )
     FakePersonalAdapter._script = ["error"]
-    assert get_provider(live).send_to_self("x").error == "fake send error"
+    assert get_provider(live).send_owner_notice("main-1", "x").error == "fake send error"
     FakePersonalAdapter._script = ["blocked"]
-    assert get_provider(live).send_to_self("x").error == "restricted:blocked"
+    assert get_provider(live).send_owner_notice("main-1", "x").error == "restricted:blocked"
     live.refresh_from_db()
     assert live.status == Channel.Status.RESTRICTED
 

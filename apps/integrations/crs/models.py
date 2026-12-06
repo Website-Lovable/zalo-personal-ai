@@ -20,9 +20,10 @@ class CRSSettings(TenantScopedModel):
     webhook_url = models.URLField(blank=True)
     webhook_secret = EncryptedTextField(blank=True)
     source_label = models.CharField(max_length=100, default="Zalo OA")
-    # Where the owner gets the lead summary on Zalo: a channel of this tenant and the Zalo user
-    # id to notify on it. "self" (or the channel's own account id) on a personal channel = the
-    # owner's own Zalo; any other id must have chatted with that account. Email otherwise.
+    # Where the owner gets the lead summary on Zalo: the sending channel of this tenant and the
+    # Zalo user id to notify. On a personal channel the id may be the owner's main account when
+    # it is connected as another channel of this tenant (Zalo refuses a message to oneself);
+    # any other id must have chatted with the sending account. Email otherwise.
     notify_channel = models.ForeignKey(
         "zalo_channels.Channel", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )

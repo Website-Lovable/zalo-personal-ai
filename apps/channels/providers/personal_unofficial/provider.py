@@ -255,11 +255,13 @@ class PersonalUnofficialProvider(ChannelProvider):
         control.record_send_success(channel)
         return SendResult(ok=True, message_id=result.message_id)
 
-    def send_to_self(self, text: str) -> SendResult:
-        """A notice from the app to the account's own Zalo (e.g. a new lead for the owner).
+    def send_owner_notice(self, recipient_id: str, text: str) -> SendResult:
+        """A notice from the app to the tenant owner's OTHER Zalo account (e.g. a new lead).
 
-        Not a message to a third party, so the contact rules (messaged first, reply window)
-        do not apply; the stop switches, the cluster leader and restriction handling do.
+        Zalo refuses a message to the sending account itself, so the notice goes from this
+        account to another account of the same owner: one connected as a channel of the same
+        tenant. Not a message to a third party, so the contact rules (messaged first, reply
+        window) do not apply; the stop switches, the cluster leader and restriction handling do.
         """
         from apps.channels.models import Channel
         from common import cluster
@@ -275,10 +277,16 @@ class PersonalUnofficialProvider(ChannelProvider):
         if stopped is not None:
             return SendResult(ok=False, error=f"guard:{stopped.reason}: {stopped.message}")
         own_id = str((channel.config or {}).get("zalo_account_id") or "")
-        if not own_id:
-            return SendResult(ok=False, error="no_account_id")
+        owner_ids = {
+            str((c.config or {}).get("zalo_account_id") or "")
+            for c in Channel.objects.for_tenant(channel.tenant).filter(
+                channel_type=channel.channel_type, deleted_at__isnull=True
+            )
+        }
+        if not recipient_id or recipient_id == own_id or recipient_id not in owner_ids:
+            return SendResult(ok=False, error="not_owner_account")
         try:
-            result = get_adapter().send_text(channel, own_id, text)
+            result = get_adapter().send_text(channel, recipient_id, text)
         except RestrictionDetected as exc:
             control.handle_restriction(channel, exc)
             return SendResult(ok=False, error=f"restricted:{exc.kind}")
