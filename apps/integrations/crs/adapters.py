@@ -29,7 +29,9 @@ SIGNATURE_HEADER = "X-ZaloAI-Signature"
 TIMESTAMP_HEADER = "X-ZaloAI-Timestamp"
 HTTP_TIMEOUT_SECONDS = 15
 RATE_LIMIT_RETRY_SECONDS = 10 * 60  # CRS: same phone more than 3 times in 10 minutes
-PROBLEM_MAX_CHARS = 4000
+# Field limits of the CRS endpoint (zod schema in the CRS repo); longer values are a 400.
+PROBLEM_MAX_CHARS = 2000
+FIELD_LIMITS = {"name": 120, "company": 160, "role": 80, "need_group": 40, "utm_campaign": 200}
 
 
 class CRSError(Exception):
@@ -202,6 +204,9 @@ class ExternalLeadsAdapter(CRSAdapter):
             "need_group": lead.need_group,
             "external_id": external_id(lead),
         }
+        data["consent_at"] = timezone.localtime(lead.captured_at).isoformat()
+        for field, limit in FIELD_LIMITS.items():
+            data[field] = (data.get(field) or "")[:limit].strip()
         return {k: v for k, v in data.items() if v}
 
     def create_lead(self, lead: CRSLead) -> str:

@@ -372,8 +372,13 @@ def test_external_leads_body_matches_crs_contract(tenant_a, crs_api):
     assert body["utm_campaign"] == "Zalo OA" and body["segment"] == "unknown"
     assert body["external_id"] == f"zalo-ai-lead-{lead.pk}" and body["name"] == "Khách"
     assert "Đoạn chat gốc" in body["problem"] and "role" not in body  # empty fields left out
+    assert body["consent_at"].startswith(str(lead.captured_at.year))
     lead.call_now = False
-    assert adapter.body(lead)["level"] == "lead_moi"
+    lead.need_group = "x" * 60
+    lead.transcript = "y" * 5000
+    body = adapter.body(lead)
+    assert body["level"] == "lead_moi" and len(body["need_group"]) == 40
+    assert len(body["problem"]) == 2000
 
 
 @pytest.mark.parametrize(
