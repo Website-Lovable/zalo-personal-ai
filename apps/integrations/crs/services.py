@@ -286,7 +286,7 @@ def _notify_zalo(config: CRSSettings, text: str) -> str:
     try:
         if hasattr(provider, "send_owner_notice"):
             # Personal Zalo: from this account to the owner's main account (anh Sơn, 06/12).
-            result = provider.send_owner_notice(config.notify_zalo_user_id, text)
+            result = provider.send_owner_notice(config.notify_zalo_user_id, text, configured=True)
             if result.ok or result.error != "not_owner_account":
                 return "zalo:ok" if result.ok else f"zalo:failed:{result.error}"[:120]
         result = provider.send_text(config.notify_zalo_user_id, text)

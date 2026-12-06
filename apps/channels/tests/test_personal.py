@@ -1375,6 +1375,19 @@ def test_owner_notice_goes_to_the_owners_other_account_only(enabled, live):
     main.delete()
 
 
+def test_owner_notice_to_owner_seen_as_a_contact(enabled, live):
+    """Zalo shows the owner's main account to this one under another id (a contact)."""
+    owner = ContactFactory(channel=live, zalo_user_id="owner-as-seen", has_messaged_first=True)
+    provider = get_provider(live)
+    # Only when the owner configured it (CRS settings), and no reply window applies.
+    assert provider.send_owner_notice("owner-as-seen", "x").error == "not_owner_account"
+    assert provider.send_owner_notice("owner-as-seen", "🔔", configured=True).ok
+    owner.has_messaged_first = False
+    owner.save()
+    result = provider.send_owner_notice("owner-as-seen", "x", configured=True)
+    assert result.error == "not_owner_account"
+
+
 def test_owner_notice_restriction_and_errors(enabled, live):
     ChannelFactory(
         tenant=live.tenant, channel_type="zalo_personal", config={"zalo_account_id": "main-1"}

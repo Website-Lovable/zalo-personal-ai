@@ -255,7 +255,9 @@ class PersonalUnofficialProvider(ChannelProvider):
         control.record_send_success(channel)
         return SendResult(ok=True, message_id=result.message_id)
 
-    def send_owner_notice(self, recipient_id: str, text: str) -> SendResult:
+    def send_owner_notice(
+        self, recipient_id: str, text: str, *, configured: bool = False
+    ) -> SendResult:
         """A notice from the app to the tenant owner's OTHER Zalo account (e.g. a new lead).
 
         Zalo refuses a message to the sending account itself, so the notice goes from this
@@ -264,6 +266,7 @@ class PersonalUnofficialProvider(ChannelProvider):
         window) do not apply; the stop switches, the cluster leader and restriction handling do.
         """
         from apps.channels.models import Channel
+        from apps.contacts.models import Contact
         from common import cluster
 
         from . import control
@@ -283,7 +286,21 @@ class PersonalUnofficialProvider(ChannelProvider):
                 channel_type=channel.channel_type, deleted_at__isnull=True
             )
         }
-        if not recipient_id or recipient_id == own_id or recipient_id not in owner_ids:
+        # Zalo gives one person a different user id per viewing account, so the owner's main
+        # account usually appears here as a contact id. It counts when the owner configured it
+        # (``configured``) and that account has chatted with this one at least once.
+        owner_contact = (
+            configured
+            and Contact.objects.filter(
+                tenant=channel.tenant,
+                channel=channel,
+                zalo_user_id=recipient_id,
+                has_messaged_first=True,
+            ).exists()
+        )
+        if not recipient_id or recipient_id == own_id:
+            return SendResult(ok=False, error="not_owner_account")
+        if recipient_id not in owner_ids and not owner_contact:
             return SendResult(ok=False, error="not_owner_account")
         try:
             result = get_adapter().send_text(channel, recipient_id, text)

@@ -439,7 +439,8 @@ def test_notify_owner_main_account_on_personal_channel(tenant_a, monkeypatch):
     calls = []
 
     class Provider:
-        def send_owner_notice(self, recipient, text):
+        def send_owner_notice(self, recipient, text, configured=False):
+            assert configured
             calls.append(("notice", recipient, text))
             if recipient != "main-1":
                 return SendResult(ok=False, error="not_owner_account")
