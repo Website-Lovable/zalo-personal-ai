@@ -298,3 +298,64 @@ def test_no_note_without_seen_photo(llm, inbound):
     msg = inbound("Chào mẹ")
     pipeline.process_inbound_message(msg.pk)
     assert not Message.objects.filter(attachment__has_key="ai_note").exists()
+
+
+# --- Đường luật (anh Sơn hỏi 06/12: khách muốn thơ Đường luật có làm được không) -------------
+
+QUA_DEO_NGANG = [
+    "Bước tới Đèo Ngang bóng xế tà",
+    "Cỏ cây chen đá lá chen hoa",
+    "Lom khom dưới núi tiều vài chú",
+    "Lác đác bên sông chợ mấy nhà",
+    "Nhớ nước đau lòng con quốc quốc",
+    "Thương nhà mỏi miệng cái gia gia",
+    "Dừng chân đứng lại trời non nước",
+    "Một mảnh tình riêng ta với ta",
+]
+
+
+def test_duong_luat_classic_passes():
+    assert poetry.check("that_ngon_bat_cu", QUA_DEO_NGANG) == []
+    assert poetry.check("that_ngon", QUA_DEO_NGANG) == []
+
+
+def test_nhi_tu_luc_phan_minh_and_niem():
+    broken = list(QUA_DEO_NGANG)
+    broken[2] = "Lom khom dưới đồi tiều vài chú"  # 'đồi' (bằng) at 4: 2-4 both bằng
+    faults = poetry.check("that_ngon_bat_cu", broken)
+    assert any("dòng 3" in f and "nhị tứ lục phân minh" in f for f in faults)
+    broken = list(QUA_DEO_NGANG)
+    broken[3] = "Lơ thơ bên sông chợ mấy nhà"  # syllable 2 now bằng: breaks niêm
+    faults = poetry.check("that_ngon_bat_cu", broken)
+    assert any("chữ thứ 2 dòng 4" in f and "niêm" in f for f in faults)
+
+
+def test_ngu_ngon_duong_luat():
+    poem = [
+        "Chiều xuân nhìn cánh nhạn",
+        "Cánh nhỏ vượt non xa",
+        "Lòng vẫn thương quê cũ",
+        "Ai về thăm mái nhà",
+    ]
+    assert poetry.check("ngu_ngon_duong_luat", poem) == []
+    bad = [
+        "Chiều xuân nhìn cánh nhạn",
+        "Bay qua miền núi xa",
+        "Lòng vẫn thương quê cũ",
+        "Ai về thăm mái nhà",
+    ]
+    assert any("niêm" in f or "phân minh" in f for f in poetry.check("ngu_ngon_duong_luat", bad))
+    assert poetry.check("ngu_ngon", bad) == []  # plain 5-syllable poems only count syllables
+
+
+def test_duong_luat_requests():
+    assert poetry.requested_form("Làm giúp bài thơ Đường luật tặng thầy") == "that_ngon_bat_cu"
+    assert poetry.requested_form("thơ ngũ ngôn Đường luật") == "ngu_ngon_duong_luat"
+    assert poetry.requested_form("tứ tuyệt đường luật nhé") == "that_ngon_tu_tuyet"
+
+
+def test_prompt_has_duong_luat_rules(tenant_a):
+    text = build_stable_prompt(tenant_a)
+    assert "nhị tứ lục phân minh" in text
+    assert "lines 1-8, 2-3, 4-5, 6-7" in text
+    assert "đề (1-2), thực (3-4), luận (5-6)" in text

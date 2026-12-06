@@ -28,6 +28,7 @@ FORMS = (
     "that_ngon_tu_tuyet",
     "that_ngon_bat_cu",
     "ngu_ngon",
+    "ngu_ngon_duong_luat",
     "tu_do",
     "other",
 )
@@ -37,6 +38,7 @@ FORM_NAMES = {
     "that_ngon_tu_tuyet": "thất ngôn tứ tuyệt",
     "that_ngon_bat_cu": "thất ngôn bát cú Đường luật",
     "ngu_ngon": "ngũ ngôn (thơ 5 chữ)",
+    "ngu_ngon_duong_luat": "ngũ ngôn Đường luật",
 }
 POEM_SCHEMA = {
     "type": "object",
@@ -61,6 +63,13 @@ POETRY_RULES = [
     "syllables of lines 1, 2, 4 (6, 8) share one level-tone rhyme (vần bằng); in bát cú "
     "lines 3-4 and 5-6 are parallel couplets (đối). Ngũ ngôn = 5 syllables per line, the "
     "even lines rhyme.",
+    "Đường luật (thất ngôn bát cú, thất ngôn tứ tuyệt, ngũ ngôn Đường luật; 'thơ Đường "
+    "luật' with no more detail = thất ngôn bát cú): the tone of syllable 2 of line 1 sets "
+    "luật bằng or luật trắc; in every line syllables 2-4-6 alternate (nhị tứ lục phân "
+    "minh; 2-4 in ngũ ngôn), syllables 1-3-5 are free; niêm: lines 1-8, 2-3, 4-5, 6-7 "
+    "share the tone of syllable 2, while the two lines of each couplet oppose it; one "
+    "level-tone rhyme for the whole poem. Bát cú follows đề (1-2), thực (3-4), luận (5-6), "
+    "kết (7-8); thực and luận are parallel in words and meaning (đối).",
     "Fit the occasion of the poem: birthday, mừng thọ, 8/3, 20/10, 20/11, Tết, wedding, "
     "graduation, a new baby, get well, condolences. Celebrations are bright and warm; "
     "condolences are calm and respectful, with no emoji and no jokes.",
@@ -113,8 +122,14 @@ _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 def requested_form(text: str) -> str:
     """The form the contact named ("làm bài thơ lục bát"), or "" when none."""
     folded = safety.fold(text or "")
-    if "tho" not in folded and "luc bat" not in folded:
+    if "tho" not in folded and "luc bat" not in folded and "duong luat" not in folded:
         return ""
+    if "duong luat" in folded:
+        if any(w in folded for w in ("ngu ngon", "5 chu", "nam chu")):
+            return "ngu_ngon_duong_luat"
+        if "tu tuyet" in folded:
+            return "that_ngon_tu_tuyet"
+        return "that_ngon_bat_cu"
     for words, form in _REQUESTED:
         if words in folded:
             return form
@@ -200,14 +215,38 @@ def _luc_bat(lines: list[list[str]], stanza: tuple[int, ...] = (6, 8)) -> list[s
     return faults
 
 
-def _that_ngon(lines: list[list[str]], form: str) -> list[str]:
+def _duong_tones(lines: list[list[str]], positions: tuple[int, ...]) -> list[str]:
+    """Nhị tứ lục phân minh inside each line, then niêm/đối of syllable 2 between lines."""
+    faults = []
+    for n, words in enumerate(lines, start=1):
+        tones = [is_level(words[p - 1]) for p in positions]
+        if any(tones[i] == tones[i + 1] for i in range(len(tones) - 1)):
+            shown = ", ".join(f"'{words[p - 1]}'" for p in positions)
+            faults.append(
+                f"dòng {n}: các chữ thứ {'-'.join(map(str, positions))} ({shown}) phải đổi "
+                "thanh bằng/trắc xen kẽ (nhị tứ lục phân minh)"
+            )
+    first = is_level(lines[0][1])
+    for n, words in enumerate(lines, start=1):
+        # Couplets oppose, neighbouring couplets stick (niêm): X, ¬X, ¬X, X, X, ¬X, ¬X, X.
+        expected = first if n % 4 in (0, 1) else not first
+        if n > 1 and is_level(words[1]) != expected:
+            tone = "bằng" if expected else "trắc"
+            faults.append(
+                f"chữ thứ 2 dòng {n} ('{words[1]}') phải là thanh {tone} (niêm, đối với "
+                "các dòng khác)"
+            )
+    return faults
+
+
+def _that_ngon(lines: list[list[str]], form: str, size: int = 7) -> list[str]:
     count = {"that_ngon_tu_tuyet": 4, "that_ngon_bat_cu": 8}.get(form)
     faults = []
     if count and len(lines) != count:
         faults.append(f"bài {FORM_NAMES[form]} phải có đúng {count} câu, đang có {len(lines)}")
     if count is None and len(lines) not in (4, 8):
-        faults.append(f"thơ thất ngôn cần 4 hoặc 8 câu, đang có {len(lines)}")
-    faults += _count_faults(lines, [7] * len(lines))
+        faults.append(f"thơ Đường luật cần 4 hoặc 8 câu, đang có {len(lines)}")
+    faults += _count_faults(lines, [size] * len(lines))
     if faults:
         return faults
     ends = [words[-1] for words in lines]
@@ -220,7 +259,7 @@ def _that_ngon(lines: list[list[str]], form: str) -> list[str]:
             faults.append(f"chữ cuối dòng {n} ('{ends[n - 1]}') phải vần bằng với '{base}'")
     if is_level(ends[0]) and not _rhymes(ends[0], base):
         faults.append(f"chữ cuối dòng 1 ('{ends[0]}') phải vần với '{base}' (hoặc là thanh trắc)")
-    return faults
+    return faults + _duong_tones(lines, (2, 4, 6) if size == 7 else (2, 4))
 
 
 def check(form: str, lines: list[str]) -> list[str]:
@@ -234,6 +273,8 @@ def check(form: str, lines: list[str]) -> list[str]:
         return _luc_bat(words, (7, 7, 6, 8))
     if form in ("that_ngon", "that_ngon_tu_tuyet", "that_ngon_bat_cu"):
         return _that_ngon(words, form)
+    if form == "ngu_ngon_duong_luat":
+        return _that_ngon(words, form, size=5)
     if form == "ngu_ngon":
         return _count_faults(words, [5] * len(words))
     return []
