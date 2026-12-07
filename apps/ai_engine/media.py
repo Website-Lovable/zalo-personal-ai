@@ -70,7 +70,33 @@ _PHOTO_WORDS = (
     "anh minh gui",
     "anh con gui",
     "anh em gui",
+    "trong anh",
+    "trong hinh",
+    "anh tren",
+    "hinh tren",
+    "anh do",
+    "hinh do",
+    "gui o tren",
+    "gui tren",
 )
+
+# Words asking for a designed picture ("thiết kế poster 2 bố con mình"): the photo the contact
+# sent just before is what the design is about, so it is shown to the model again (folded).
+_DESIGN_WORDS = (
+    "poster",
+    "thiet ke",
+    "thiep",
+    "ghep anh",
+    "ghep hinh",
+    "lam anh",
+    "lam hinh",
+    "banner",
+    "khung anh",
+    "anh ky niem",
+)
+
+# A photo sent with Zalo's "send as file" (original quality) arrives as a file message.
+IMAGE_FILE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
 
 def mentions_photo(text: str) -> bool:
@@ -79,6 +105,44 @@ def mentions_photo(text: str) -> bool:
 
     folded = " " + " ".join(re.findall(r"\w+", fold(text or ""))) + " "
     return any(f" {w} " in folded for w in _PHOTO_WORDS)
+
+
+def asks_design(text: str) -> bool:
+    """True when a text message asks for a poster, card or picture to be made."""
+    from .safety import fold
+
+    folded = " " + " ".join(re.findall(r"\w+", fold(text or ""))) + " "
+    return any(f" {w} " in folded for w in _DESIGN_WORDS)
+
+
+def is_photo(message) -> bool:
+    """A photo message, or a picture file (.jpg/.png...) sent with "send as file"."""
+    kind = getattr(message, "message_type", "")
+    if kind == "image":
+        return True
+    if kind != "file":
+        return False
+    attachment = getattr(message, "attachment", None) or {}
+    names = (
+        str(attachment.get("title") or ""),
+        str(getattr(message, "content", "") or ""),
+        urlsplit(str(attachment.get("href") or "")).path,
+    )
+    return any(n.strip().lower().endswith(IMAGE_FILE_EXTENSIONS) for n in names)
+
+
+def photo_links(message) -> list[str]:
+    """The links to try for a photo message: the full picture first, then its thumbnail."""
+    attachment = getattr(message, "attachment", None) or {}
+    return [u for u in (attachment.get("href"), attachment.get("thumb")) if u]
+
+
+def load_photo(message) -> LLMImage | None:
+    for url in photo_links(message):
+        image = fetch_image(url)
+        if image is not None:
+            return image
+    return None
 
 
 def sniff(body: bytes) -> str:

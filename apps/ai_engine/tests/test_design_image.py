@@ -148,7 +148,7 @@ def test_parse_request_is_tolerant():
     assert parse_request(json.dumps({"image": None})) == {}
     assert parse_request(json.dumps({"image": {"kind": "selfie"}})) == {}
     got = parse_request(json.dumps({"image": {"kind": "Poem", "scene": " a  b ", "title": "T"}}))
-    assert got == {"kind": "poem", "scene": "a b", "title": "T", "text": ""}
+    assert got == {"use_photo": False, "kind": "poem", "scene": "a b", "title": "T", "text": ""}
 
 
 def test_poster_uses_the_poem_of_the_reply():

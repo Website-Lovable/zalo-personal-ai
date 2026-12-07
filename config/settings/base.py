@@ -605,6 +605,8 @@ AI_IMAGE_TIMEOUT_SECONDS = float(env("AI_IMAGE_TIMEOUT_SECONDS", "60"))
 # Daily caps (local day). 0 = no image at all for that scope.
 AI_IMAGE_DAILY_LIMIT_PER_TENANT = int(env("AI_IMAGE_DAILY_LIMIT_PER_TENANT", "30"))
 AI_IMAGE_DAILY_LIMIT_PER_CONTACT = int(env("AI_IMAGE_DAILY_LIMIT_PER_CONTACT", "3"))
+# How many of the contact's own photos one design may hold (bộ não V5.3).
+AI_IMAGE_MAX_PHOTOS = int(env("AI_IMAGE_MAX_PHOTOS", "4"))
 # Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
 AI_IMAGE_FONT_BOLD = env(
     "AI_IMAGE_FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"

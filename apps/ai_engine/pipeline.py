@@ -31,7 +31,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import poetry, safety, speech, style
+from . import media, poetry, safety, speech, style
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -42,6 +42,7 @@ from .prompt import (
     build_prompt,
     calculations,
     contact_group,
+    last_photos,
     pending_inbound,
     photo_burst,
     speaks_as,
@@ -376,6 +377,14 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if image.get("kind") == "poem" and "poem_fixed" in poem_reasons:
         # The poster carries the corrected verses, same as the message text.
         image["text"] = _polished_verse(raw_text, poem_text, result.text) or image["text"]
+    if image.pop("use_photo", False):
+        # The contact's own photo goes into the design (bộ não V5.3): the photos this turn is
+        # about, else the last ones they sent in the recent chat.
+        photos = photo_burst(context.recent) or last_photos(context.recent)
+        image["photo_urls"] = [
+            media.photo_links(m) for m in photos[-settings.AI_IMAGE_MAX_PHOTOS :]
+        ]
+        decision.reasons.append("design_with_photo" if photos else "design_photo_missing")
     song = music.parse_request(result.text) if music.enabled_for(conversation) else {}
     return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, image, song)
 

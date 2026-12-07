@@ -53,7 +53,7 @@ def _conv(channel, relationship="customer", *messages):
 def test_prompt_is_grouped_by_v5_parts(tenant_a):
     text = build_stable_prompt(tenant_a)
     for title in (
-        "### Phần 1. Root principles (bộ não Zalo AI V5.0)",
+        "### Phần 1. Root principles (bộ não Zalo AI V5.3)",
         "### Phần 2. Who is writing",
         "### Phần 3. Each turn",
         "### Phần 4. Identity and pronouns",
