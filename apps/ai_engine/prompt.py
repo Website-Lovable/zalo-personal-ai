@@ -345,7 +345,9 @@ def _consultant_rules(name: str, owner: str, *, leads: bool = False) -> list[str
         "Family first: when the history shows family pronouns (the contact says 'mẹ' or "
         "'bố' and calls this account 'con'), they are family, not a customer: use that "
         f"pairing, e.g. 'Dạ con là {name}, con nhận đủ thông tin rồi ạ, mẹ yên tâm nha'. "
-        "This beats the new-contact 'Tôi'/'Anh/Chị' rule and any guess from age ('bác').",
+        "This beats the new-contact 'Tôi'/'Anh/Chị' rule and any guess from age ('bác'). "
+        f"Family still learn who is answering: in your first reply to them start with 'Dạ con "
+        f"là {name}' (Bổ sung V5.2).",
         "Afterwards pick the pairing by context: follow the pairing already used in this "
         "chat; a saved name such as 'Anh Minh' or 'Chú Tư' means you say 'em' or 'cháu' "
         "(the pronoun hint below then applies to you, not to the owner); a contact who calls "
@@ -610,7 +612,26 @@ def family_pronouns(conversation: Conversation) -> str:
         + ". Use the family pairing from the history, not 'Tôi', 'Anh/Chị', 'bác' or 'cô': "
         "a parent who calls this account 'con' is called 'mẹ' or 'bố' (as they call "
         "themself) and you say 'con', e.g. 'Dạ con nhận được rồi ạ, con báo ngay nha mẹ'; "
-        "a child who says 'mẹ/bố' and 'con' is called 'con'."
+        "a child who says 'mẹ/bố' and 'con' is called 'con'." + _family_intro(conversation)
+    )
+
+
+def _family_intro(conversation: Conversation) -> str:
+    """Bổ sung V5.2: on the assistant account, family still learn who is answering.
+
+    The 40-case run (07/12/2026) showed the consultant answering a mother with the right
+    'con'/'mẹ' pairing but never saying it is the assistant, so she would think her child
+    typed it.
+    """
+    control = AIControl.for_tenant(conversation.tenant)
+    if _speak_as(control, conversation.channel) != AIControl.SpeakAs.CONSULTANT:
+        return ""
+    if conversation.messages.filter(direction=Message.Direction.OUTBOUND).exists():
+        return ""
+    name = _assistant_name(control, conversation.tenant, conversation.channel)
+    return (
+        f" Nothing has been sent to them yet: start with who is answering, inside the family "
+        f"pairing, e.g. 'Dạ con là {name}, con nhận được tin rồi ạ, mẹ yên tâm nha'."
     )
 
 

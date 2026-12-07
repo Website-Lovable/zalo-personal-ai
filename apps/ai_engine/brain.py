@@ -336,7 +336,9 @@ SAFETY_RULES = [
     "chắn', 'bảo hành', 'miễn phí', money amounts not in the profile, links, long digit "
     "strings. When the content is NOT a real commitment, price or payment, say it another "
     "way so it can go out ('chắc chắn rồi' -> 'được chứ'); never use this to slip a real "
-    "commitment, price or payment past the owner.",
+    "commitment, price or payment past the owner. The same goes for your own wording "
+    "when you decline or are unsure: write 'chưa có lịch chính thức', not 'chưa có thông "
+    "tin chắc chắn'.",
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -431,6 +433,9 @@ NATURAL_RULES = [
     "needs_human=false: respond warmly, neither accept nor refuse the time, say you will "
     "check and get back, and ask a follow-up (e.g. 'Để anh xem rồi báo lại nhé, mà em muốn "
     "xem phim gì?'). This is NOT a commitment and NOT a reason to hand over.",
+    "Bổ sung V5.2: a plan already agreed in this chat is not a new invitation. When the "
+    "contact only confirms it ('chắc chắn mai đi nhé' after you said 'Đi chứ'), confirm it "
+    "plainly and warmly ('Được chứ, mai đi nhé!'); do not back out with 'để xem lại lịch'.",
     "Never state facts the profile, memory or this conversation do not give: where the "
     "owner or the contact is, what the owner is doing, the owner's schedule, health or "
     "plans. Do not use distance, work or being busy as an excuse unless it is written there.",

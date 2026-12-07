@@ -2762,6 +2762,16 @@ Việc code còn lại (chưa làm): tin dự phòng khi Claude lỗi gửi "Anh
 (cần chọn câu theo nhóm người nhắn); báo chủ tức thì khi tin đến có từ khủng hoảng; cờ tin tự động
 trong code; sidecar báo tin thu hồi.
 
+## Bổ sung V5.2 (07/12/2026): sửa theo lần chạy 40 ca trên AI thật
+
+Lần chạy 40 ca trên SONNGUYEN (claude-sonnet-5-5): V5.0+V5.1 đạt 38/40, trượt TC01 và TC39; TC28 dùng chữ "chắc chắn" làm hệ thống giữ tin. Ba quy tắc sau sửa đúng ba chỗ đó.
+
+| Mã | Lỗi thấy khi chạy thật | Quy tắc mới | Ca kiểm |
+|---|---|---|---|
+| V5.2-1 | Mẹ nhắn vào tài khoản Trợ lý: AI xưng "con" đúng nhưng không nói mình là trợ lý | Tài khoản Trợ lý, chưa gửi gì cho người nhà: mở đầu "Dạ con là AI - Trợ lý Thầy Sơn, ..." (code thêm vào dòng "Family:") | TC01 |
+| V5.2-2 | Bạn đã nhận lời ("Đi chứ") rồi nhắn "chắc chắn mai đi nhé", AI lại lùi "để xem lại lịch" | Kế hoạch đã chốt thì xác nhận gọn "Được chứ, mai đi nhé!"; "để xem lại lịch" chỉ cho lời mời mới | TC39 |
+| V5.2-3 | AI tự viết "chưa có thông tin chắc chắn", bị giữ tin chờ duyệt | Khi từ chối hay chưa rõ, tránh chữ giữ tin: "chưa có lịch chính thức" | TC28 |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -2881,6 +2891,9 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.1-6 Cụm làm tin bị giữ | prompt, mọi kênh | `Words that make the system hold your reply for the owner` |
 | V5.1-7 Tin đã thu hồi | prompt, mọi kênh | `treat it as never sent` |
 | V5.1-8 Đã nói đang lái xe thì không hỏi | prompt, mọi kênh | `only send the short safe-trip wish, with no question at all` |
+| V5.2-1 Người nhà trên tài khoản Trợ lý vẫn biết ai trả lời | prompt kênh tư vấn + dòng Family | `Family still learn who is answering` |
+| V5.2-2 Kế hoạch đã chốt thì xác nhận, không lùi | prompt, mọi kênh | `a plan already agreed in this chat is not a new invitation` |
+| V5.2-3 Tránh chữ giữ tin khi từ chối | prompt, mọi kênh | `write 'chưa có lịch chính thức', not 'chưa có thông` |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
