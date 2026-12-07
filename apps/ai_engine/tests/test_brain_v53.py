@@ -245,3 +245,67 @@ def test_schema_has_use_photo():
     image = REPLY_SCHEMA["properties"]["image"]
     assert image["properties"]["use_photo"] == {"type": "boolean"}
     assert "use_photo" in image["required"]
+
+
+# --- poster look v2 (anh Sơn 07/12: "nền đơn điệu, đóng khung nhìn cứng") ---------------
+
+
+def test_photo_has_soft_brush_edges_not_a_frame():
+    from apps.design.art import brush_mask
+
+    mask = brush_mask((800, 600), 27, seed=1)
+    w, h = mask.size
+    middle = mask.crop((int(w * 0.075), int(h * 0.075), int(w * 0.925), int(h * 0.925)))
+    assert min(middle.getextrema()) >= 200  # the photo itself stays visible
+    assert mask.getpixel((2, 2)) == 0 and mask.getpixel((w - 3, h // 2)) < 128  # soft edge
+
+
+def test_painted_background_is_layered_and_themed():
+    from apps.design.art import background, theme_for
+
+    assert theme_for("tet apricot blossoms").name == "tet"
+    assert theme_for("warm family, father").name == "warm"
+    assert theme_for("anything").name == "rose"
+    image = background("pink roses", 480, 270, seed=1)
+    colours = image.resize((48, 27)).getcolors(48 * 27)
+    assert len(colours) > 200  # washes and grain, not a flat two-colour gradient
+
+
+def test_bundled_fonts_have_every_vietnamese_letter():
+    from django.conf import settings
+    from PIL import ImageFont
+
+    letters = "ẮẰẲẴẶắằẳẵặẤẦẨẪẬấầẩẫậĐđẾỀỂỄỆếềểễệỐỒỔỖỘốồổỗộỚỜỞỠỢớờởỡợỨỪỬỮỰứừửữựỲỴỶỸỳỵỷỹ"
+    for path in (settings.AI_IMAGE_FONT_TITLE, settings.AI_IMAGE_FONT_POEM):
+        font = ImageFont.truetype(path, 40)
+        notdef = font.getmask("￿").getbbox()
+        assert all(font.getmask(c).getbbox() != notdef for c in letters), path
+
+
+def test_painted_poster_with_photo_keeps_text_readable():
+    from apps.design.compose import _layout, text_box
+
+    width, height = SIZES["poem"]
+    scene = "fresh pink roses, warm family"
+    background = TemplateGenerator().generate(scene, width, height).image
+    poem = "\n".join(POEM)
+    jpeg = compose(
+        background,
+        "poem",
+        "Tình cha con",
+        poem,
+        photos=[_photo_image()],
+        scene=scene,
+        painted=True,
+        seed=3,
+    )
+    assert len(jpeg) < 1_000_000
+    out = Image.open(io.BytesIO(jpeg)).convert("L")
+    layout = _layout("poem", "Tình cha con", poem, text_box("poem", width, height, True), width)
+    left, top, right, bottom = (int(v) for v in layout["area"])
+    light = sorted(p for p in out.crop((left, top, right, bottom)).tobytes() if p > 150)
+    assert light[len(light) // 20] > 200  # the mist keeps the paper behind the poem light
+
+
+def _photo_image():
+    return Image.new("RGB", (600, 400), BLUE)

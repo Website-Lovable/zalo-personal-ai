@@ -138,7 +138,16 @@ def render(design: DesignImage) -> tuple[bytes, str, str, int, int]:
         design.error = str(exc)[:300]
         picture = TemplateGenerator().generate(design.scene, width, height)
     photos = load_photos(design)
-    jpeg = compose(picture.image, design.kind, design.title, design.text, photos=photos)
+    jpeg = compose(
+        picture.image,
+        design.kind,
+        design.title,
+        design.text,
+        photos=photos,
+        scene=design.scene,
+        painted=picture.provider == TemplateGenerator.name,
+        seed=design.pk or 0,
+    )
     return jpeg, picture.provider, picture.model, width, height
 
 

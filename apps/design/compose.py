@@ -1,7 +1,12 @@
-"""Lay Vietnamese text over a background picture: the finished card the contact receives.
+"""Lay Vietnamese text (and the contact's own photos) over a background: the finished card.
 
 Image models misspell Vietnamese (dấu), so they only paint the background and the app writes
-every word with a font that has Vietnamese glyphs (settings.AI_IMAGE_FONT_*).
+every word with fonts that have every Vietnamese glyph (settings.AI_IMAGE_FONT_TITLE/POEM).
+
+Bộ não V5.3 look (anh Sơn 07/12/2026: "nền đơn điệu, đóng khung nhìn cứng"): no boxes and no
+frames. The text sits on a soft cloud of light, the photo has brush-soft edges and a glow, and
+on the app's own painted background (``art``) flowers grow around the photo and overlap its
+corner, so the card reads as one picture.
 """
 
 from __future__ import annotations
@@ -10,6 +15,8 @@ import io
 from functools import lru_cache
 
 from django.conf import settings
+
+from . import art
 
 SIZES = {
     "card": (1080, 1350),
@@ -20,14 +27,26 @@ SIZES = {
 MAX_TEXT_CHARS = 900
 
 
-@lru_cache(maxsize=32)
-def _font(path: str, size: int):
+@lru_cache(maxsize=48)
+def _font(path: str, size: int, fallback: str = ""):
     from PIL import ImageFont
 
-    try:
-        return ImageFont.truetype(path, size)
-    except OSError:
-        return ImageFont.load_default(size)
+    for candidate in (path, fallback):
+        if not candidate:
+            continue
+        try:
+            return ImageFont.truetype(candidate, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def _title_font(size: int):
+    return _font(settings.AI_IMAGE_FONT_TITLE, size, settings.AI_IMAGE_FONT_BOLD)
+
+
+def _text_font(size: int):
+    return _font(settings.AI_IMAGE_FONT_POEM, size, settings.AI_IMAGE_FONT_TEXT)
 
 
 def _cover(image, width: int, height: int):
@@ -71,70 +90,65 @@ def _fit(draw, title, text, box_w, box_h, title_size, text_size, keep_lines=Fals
     ``keep_lines``: a poem line is never broken in two; the font shrinks instead.
     """
     source_lines = len((text or "").splitlines()) if text else 0
-    bold, regular = settings.AI_IMAGE_FONT_BOLD, settings.AI_IMAGE_FONT_TEXT
     while True:
-        tf, bf = _font(bold, title_size), _font(regular, text_size)
+        tf, bf = _title_font(title_size), _text_font(text_size)
         t_lines = _wrap(draw, title, tf, box_w) if title else []
         b_lines = _wrap(draw, text, bf, box_w) if text else []
-        t_step, b_step = round(title_size * 1.25), round(text_size * 1.45)
-        gap = round(text_size * 0.9) if t_lines and b_lines else 0
+        t_step, b_step = round(title_size * 1.2), round(text_size * 1.62)
+        gap = round(text_size * 1.5) if t_lines and b_lines else 0  # room for the ornament
         height = len(t_lines) * t_step + gap + len(b_lines) * b_step
         broken = keep_lines and len(b_lines) > source_lines
         if (height <= box_h and not broken) or text_size <= 18:
             return tf, bf, t_lines, b_lines, t_step, b_step, gap, height
-        title_size, text_size = max(24, round(title_size * 0.92)), max(18, round(text_size * 0.92))
+        title_size, text_size = max(24, round(title_size * 0.93)), max(18, round(text_size * 0.93))
 
 
-def _contain(image, box_w: int, box_h: int):
-    """``image`` scaled to fit inside the box, whole (nobody in the photo is cut off)."""
-    from PIL import Image
-
-    scale = min(box_w / image.width, box_h / image.height)
-    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-    return image.resize(size, Image.LANCZOS)
-
-
-def _framed(photo, box_w: int, box_h: int, border: int):
-    """The photo, whole, in a white rounded frame with a soft shadow (RGBA, shadow included)."""
-    from PIL import Image, ImageDraw, ImageFilter
-
-    inner = _contain(photo.convert("RGB"), box_w - 2 * border, box_h - 2 * border)
-    fw, fh = inner.width + 2 * border, inner.height + 2 * border
-    radius = max(6, border * 2)
-    shadow_pad = border * 2
-    out = Image.new("RGBA", (fw + 2 * shadow_pad, fh + 2 * shadow_pad), (0, 0, 0, 0))
-    shadow = Image.new("RGBA", out.size, (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        [shadow_pad, shadow_pad + border // 2, shadow_pad + fw, shadow_pad + fh + border // 2],
-        radius=radius,
-        fill=(0, 0, 0, 90),
-    )
-    out = Image.alpha_composite(out, shadow.filter(ImageFilter.GaussianBlur(border)))
-    frame = Image.new("RGBA", (fw, fh), (255, 255, 255, 255))
-    mask = Image.new("L", (fw, fh), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, fw - 1, fh - 1], radius=radius, fill=255)
-    photo_mask = Image.new("L", inner.size, 0)
-    ImageDraw.Draw(photo_mask).rounded_rectangle(
-        [0, 0, inner.width - 1, inner.height - 1], radius=max(4, radius - border), fill=255
-    )
-    frame.paste(inner, (border, border), photo_mask)
-    out.paste(frame, (shadow_pad, shadow_pad), mask)
-    return out, shadow_pad
+# ---------------------------------------------------------------------------------------------
+# Layout per kind: where the photos go and where the text goes, as (left, top, right, bottom).
+# ---------------------------------------------------------------------------------------------
 
 
 def photo_box(kind: str, width: int, height: int) -> tuple[int, int, int, int]:
-    """Where the contact's photos go: (left, top, right, bottom)."""
-    margin = round(width * 0.07)
-    if kind == "poem":  # left of the poem panel
-        return (margin // 2, margin // 2, round(width * 0.47) - margin // 3, height - margin // 2)
+    """Where the contact's photos go."""
+    if kind == "poem":  # left half, the poem is on the right
+        return (round(width * 0.04), round(height * 0.1), round(width * 0.5), round(height * 0.9))
     if kind == "banner":  # right part, the text is on the left
-        return (round(width * 0.58), margin // 2, width - margin // 2, height - margin // 2)
-    # card / illustration: upper part, the text panel is below
-    return (margin, margin, width - margin, round(height * (0.6 if kind == "card" else 0.6)))
+        return (
+            round(width * 0.56),
+            round(height * 0.08),
+            round(width * 0.97),
+            round(height * 0.92),
+        )
+    # card / illustration: upper part, the text is below
+    return (round(width * 0.07), round(height * 0.06), round(width * 0.93), round(height * 0.56))
 
 
-def place_photos(base, photos: list, box: tuple[int, int, int, int]):
-    """Paste up to 4 photos, whole and framed, centred in ``box`` of ``base`` (RGBA)."""
+def text_box(kind: str, width: int, height: int, with_photos: bool) -> tuple[int, int, int, int]:
+    if kind == "poem":
+        left, right = (0.54, 0.92) if with_photos else (0.2, 0.8)
+        return (
+            round(width * left),
+            round(height * 0.16),
+            round(width * right),
+            round(height * 0.86),
+        )
+    if kind == "banner":
+        return (
+            round(width * 0.05),
+            round(height * 0.12),
+            round(width * 0.53),
+            round(height * 0.88),
+        )
+    top = 0.6 if with_photos else 0.46
+    return (round(width * 0.1), round(height * top), round(width * 0.9), round(height * 0.93))
+
+
+def place_photos(base, photos: list, box: tuple[int, int, int, int], seed: int = 0):
+    """Paste up to 4 photos, whole, with soft brush edges and a glow (no frame), into ``box``.
+
+    Several photos overlap a little and lean slightly left and right, like prints laid on a
+    table. Returns ``base`` (RGBA).
+    """
     photos = photos[:4]
     if not photos:
         return base
@@ -145,115 +159,156 @@ def place_photos(base, photos: list, box: tuple[int, int, int, int]):
     if n == 2 and box_h > box_w * 1.2:
         cols = 1  # tall area: one above the other
     rows = (n + cols - 1) // cols
-    gap = max(8, round(min(box_w, box_h) * 0.03))
-    cell_w = (box_w - gap * (cols - 1)) // cols
-    cell_h = (box_h - gap * (rows - 1)) // rows
-    border = max(6, round(min(cell_w, cell_h) * 0.025))
+    overlap = 0.1 if n > 1 else 0.0
+    cell_w = box_w / (cols - overlap * (cols - 1))
+    cell_h = box_h / (rows - overlap * (rows - 1))
+    angles = (-2.5, 2.0, -1.5, 2.5) if n > 1 else (-1.8,)
     for i, photo in enumerate(photos):
         row, col = divmod(i, cols)
-        framed, pad = _framed(photo, cell_w, cell_h, border)
-        fw, fh = framed.width - 2 * pad, framed.height - 2 * pad
-        x = left + col * (cell_w + gap) + (cell_w - fw) // 2 - pad
-        y = top + row * (cell_h + gap) + (cell_h - fh) // 2 - pad
-        base.alpha_composite(framed, (max(0, x), max(0, y)))
+        picture, glow = art.soft_photo(
+            photo, round(cell_w * 0.96), round(cell_h * 0.96), angles[i % len(angles)], seed + i
+        )
+        cx = left + cell_w * (1 - overlap) * col + cell_w / 2
+        cy = top + cell_h * (1 - overlap) * row + cell_h / 2
+        x, y = round(cx - picture.width / 2), round(cy - picture.height / 2)
+        base.alpha_composite(glow, (max(0, x), max(0, y)))
+        base.alpha_composite(picture, (max(0, x), max(0, y)))
     return base
 
 
-def compose(picture, kind: str, title: str, text: str, photos: list | None = None) -> bytes:
-    """The finished JPEG for ``kind`` (card | poem | illustration | banner).
+def _ornament(draw, cx: float, y: float, width: float, colour):
+    """A thin gold rule with a small diamond in the middle, between title and poem."""
+    half = width / 2
+    s = max(4, width / 28)
+    line_w = max(2, round(width / 200))
+    draw.line([(cx - half, y), (cx - s * 1.8, y)], fill=(*colour, 200), width=line_w)
+    draw.line([(cx + s * 1.8, y), (cx + half, y)], fill=(*colour, 200), width=line_w)
+    draw.polygon([(cx, y - s), (cx + s, y), (cx, y + s), (cx - s, y)], fill=(*colour, 230))
 
-    ``photos``: the contact's own photos (PIL images), placed whole and unchanged in a frame
-    next to the text (bộ não V5.3: "ghép ảnh thật vào poster").
-    """
+
+def _layout(kind: str, title: str, text: str, box, width: int) -> dict:
+    """Fonts, lines and the rectangle the text really takes inside ``box``."""
     from PIL import Image, ImageDraw
 
+    left, top, right, bottom = box
+    probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    title_size, text_size = (96, 50) if kind == "poem" else (84, 44)
+    tf, bf, t_lines, b_lines, t_step, b_step, gap, used = _fit(
+        probe, title, text, right - left, bottom - top, title_size, text_size, kind == "poem"
+    )
+    widths = [probe.textlength(t, font=tf) for t in t_lines]
+    widths += [probe.textlength(b, font=bf) for b in b_lines]
+    widest = max(widths or [right - left])
+    y = top + (bottom - top - used) // 2
+    cx = (left + right) / 2
+    area = (cx - widest / 2, y, cx + widest / 2, y + used)
+    return {
+        "tf": tf,
+        "bf": bf,
+        "t_lines": t_lines,
+        "b_lines": b_lines,
+        "t_step": t_step,
+        "b_step": b_step,
+        "gap": gap,
+        "y": y,
+        "cx": cx,
+        "widest": widest,
+        "area": area,
+        "width": width,
+    }
+
+
+def _write(base, layout: dict, theme):
+    """Mist behind the text, then the calligraphy title, the ornament and the poem."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    width = layout["width"]
+    tf, bf, cx, widest = layout["tf"], layout["bf"], layout["cx"], layout["widest"]
+    t_step, b_step, gap = layout["t_step"], layout["b_step"], layout["gap"]
+    left, top, right, bottom = layout["area"]
+    base = art.mist(
+        base,
+        (left - width * 0.02, top - t_step * 0.25, right + width * 0.02, bottom + b_step * 0.1),
+    )
+    # a soft white halo under the title keeps it crisp on any colour
+    halo = Image.new("RGBA", base.size, (255, 255, 255, 0))
+    hd = ImageDraw.Draw(halo)
+    y = top
+    for t in layout["t_lines"]:
+        hd.text((cx - hd.textlength(t, font=tf) / 2, y), t, font=tf, fill=(255, 255, 255, 230))
+        y += t_step
+    base = Image.alpha_composite(base, halo.filter(ImageFilter.GaussianBlur(max(2, width / 300))))
+    draw = ImageDraw.Draw(base)
+    y = top
+    for t in layout["t_lines"]:
+        draw.text((cx - draw.textlength(t, font=tf) / 2, y), t, font=tf, fill=(*theme.ink, 255))
+        y += t_step
+    if layout["t_lines"] and layout["b_lines"]:
+        _ornament(draw, cx, y + gap * 0.4, min(widest, (right - left) * 0.5), theme.gold)
+    y += gap
+    for b in layout["b_lines"]:
+        draw.text((cx - draw.textlength(b, font=bf) / 2, y), b, font=bf, fill=(*theme.text, 255))
+        y += b_step
+    if layout["b_lines"]:
+        # a gold swirl under the last line closes the poem
+        span = min(widest, right - left) * 0.55
+        swirl_h = max(24, round(b_step * 0.9))
+        base = art.flourish(
+            base,
+            theme,
+            art.random.Random(7),  # noqa: S311 - layout only
+            (cx - span / 2, y, cx + span / 2, y + swirl_h),
+            sparkles=3,
+        )
+    return base
+
+
+def compose(
+    picture,
+    kind: str,
+    title: str,
+    text: str,
+    photos: list | None = None,
+    scene: str = "",
+    painted: bool = False,
+    seed: int = 0,
+) -> bytes:
+    """The finished JPEG for ``kind`` (card | poem | illustration | banner).
+
+    ``photos``: the contact's own photos (PIL images), placed whole with soft edges.
+    ``painted``: ``picture`` is the app's own painted background (``art.background``), so
+    flowers, falling petals and gold flourishes are added around the content.
+    """
     width, height = SIZES.get(kind, SIZES["card"])
     base = _cover(picture.convert("RGB"), width, height).convert("RGBA")
     title = " ".join((title or "").split())[:120]
     text = (text or "").strip()[:MAX_TEXT_CHARS]
     photos = list(photos or [])[:4]
+    theme = art.theme_for(scene)
+    p_box = photo_box(kind, width, height) if photos else None
+    t_box = text_box(kind, width, height, bool(photos))
+    layout = _layout(kind, title, text, t_box, width)
+    if painted:
+        base = art.decorate(base, scene, layout["area"], p_box, seed=seed)
     if photos:
-        base = place_photos(base, photos, photo_box(kind, width, height))
+        if painted:
+            base = art.stain(base, scene, p_box, seed=seed)
+        base = place_photos(base, photos, p_box, seed=seed)
+        if painted:
+            corner = {"card": "top_left", "illustration": "top_left", "banner": "bottom_right"}
+            base = art.decorate(
+                base,
+                scene,
+                layout["area"],
+                p_box,
+                seed=seed,
+                front=True,
+                corner=corner.get(kind, "bottom_left"),
+            )
     if kind == "illustration" and not title and not text:
         return _jpeg(base)
-
-    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    margin = round(width * 0.07)
-    if kind == "banner":
-        # Dark fade on the left, white text: reads well on any picture.
-        for x in range(width):
-            alpha = max(0, round(190 * (1 - x / (width * 0.75))))
-            draw.line([(x, 0), (x, height)], fill=(0, 0, 0, alpha))
-        box_w, box_h = round(width * 0.55), height - 2 * margin
-        tf, bf, t_lines, b_lines, t_step, b_step, gap, used = _fit(
-            draw, title, text, box_w, box_h, 72, 36
-        )
-        y = (height - used) // 2
-        ink, sub = (255, 255, 255, 255), (240, 240, 240, 255)
-        x0 = margin
-        center_x = width / 2
-        align_center = False
-    elif kind == "poem":
-        # Thơ 68 AI poster: flowers/picture on the left, a light panel with the poem on the
-        # right, poem lines centred and airy so it reads well on a phone.
-        panel_l, panel_r = round(width * 0.47), width - margin // 2
-        pad = round(margin * 0.6)
-        box_w, box_h = panel_r - panel_l - 2 * pad, height - 2 * margin - 2 * pad
-        tf, bf, t_lines, b_lines, t_step, b_step, gap, used = _fit(
-            draw, title, text, box_w, box_h, 64, 44, keep_lines=True
-        )
-        panel_h = min(height - 2 * margin, used + 2 * pad)
-        top = (height - panel_h) // 2
-        draw.rounded_rectangle(
-            [panel_l, top, panel_r, top + panel_h],
-            radius=round(margin * 0.5),
-            fill=(255, 255, 255, 215),
-        )
-        y = top + pad
-        ink, sub = (122, 22, 48, 255), (40, 40, 52, 255)
-        x0 = panel_l + pad
-        center_x = (panel_l + panel_r) / 2
-        align_center = True
-    else:
-        # Soft light panel in the lower part of the card.
-        box_w = width - 4 * margin
-        max_h = round(height * 0.5)
-        if photos:  # only the space under the photos
-            max_h = height - photo_box(kind, width, height)[3] - 2 * margin - round(margin * 1.8)
-        tf, bf, t_lines, b_lines, t_step, b_step, gap, used = _fit(
-            draw, title, text, box_w, max_h, 76, 40
-        )
-        pad = round(margin * 0.9)
-        panel_h = used + 2 * pad
-        bottom = height - margin
-        top = max(margin, bottom - panel_h)
-        draw.rounded_rectangle(
-            [margin, top, width - margin, top + panel_h],
-            radius=round(margin * 0.6),
-            fill=(255, 255, 255, 205),
-        )
-        y = top + pad
-        ink, sub = (122, 22, 48, 255), (45, 45, 55, 255)
-        x0 = margin + pad
-        center_x = width / 2
-        align_center = True
-
-    def line(text_line: str, font, colour, y_pos: int):
-        if align_center:
-            x = center_x - draw.textlength(text_line, font=font) / 2
-        else:
-            x = x0
-        draw.text((x, y_pos), text_line, font=font, fill=colour)
-
-    for t in t_lines:
-        line(t, tf, ink, y)
-        y += t_step
-    y += gap
-    for b in b_lines:
-        line(b, bf, sub, y)
-        y += b_step
-    return _jpeg(Image.alpha_composite(base, overlay))
+    base = _write(base, layout, theme)
+    return _jpeg(base)
 
 
 def _jpeg(image) -> bytes:

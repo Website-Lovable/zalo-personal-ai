@@ -2796,6 +2796,7 @@ phẩm gần 100/100, từ chối việc trái pháp luật, đồi trụy, trá
 | V5.3-6 | Ảnh gửi dạng tệp (.jpg, .png, .webp, .gif) là ảnh: AI xem như ảnh thường | code `media.is_photo` + prompt |
 | V5.3-7 | Khách gửi ảnh của mình, gia đình, bạn bè và nhờ làm poster, thiệp: app ghép NGUYÊN ảnh thật (không sửa mặt) vào khung có viền, cạnh tiêu đề và bài thơ; tối đa 4 ảnh; không dùng cho ảnh chụp màn hình, giấy tờ, người nổi tiếng, ảnh hở hang, bạo lực | code `apps/design` (trường `use_photo`, `photo_urls`) + prompt |
 | V5.3-8 | Thơ trên poster phải điền cả vào trường `poem` để code chấm luật lục bát, poster mang bài đã chấm | prompt + code `poetry.polish` |
+| V5.3-9 | Poster không còn khung hay hộp cứng (anh Sơn chê "nền đơn điệu, đóng khung nhìn cứng"): nền màu nước nhiều lớp theo dịp (vệt màu, giấy, hoa nhiều lớp cánh, dây hoa, cánh hoa rơi, nét vàng, lấp lánh); ảnh khách viền mờ nét cọ, hoa chồm một góc; thơ trên lớp sương sáng; tiêu đề chữ thư pháp, thơ chữ nghiêng, đủ dấu tiếng Việt | code `apps/design/art.py`, `compose.py`, font `apps/design/fonts` |
 
 Ghi chú: bài thơ trong sự cố ("Bố là bóng mát con nương...") code chấm đúng luật lục bát 6-8 (vần
 nương/đường, đi/gì/khi, thanh 2-4-6 đúng); chỗ yếu là ý câu cuối, nên V5.3-2 đòi tự chấm cả nội dung.
