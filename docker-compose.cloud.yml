@@ -1,0 +1,32 @@
+# Cloud server (Oracle Cloud Always Free, Ubuntu ARM) — docs/CHUYEN_LEN_ORACLE.md.
+# Used ON TOP of the normal files through COMPOSE_FILE in .env (Linux separator is ':'):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.cloud.yml
+# Differences from SONNGUYEN: the Cloudflare tunnel runs as a container (no Windows service),
+# and the public host name comes from PUBLIC_HOST so a trial name can be used before cut-over.
+
+x-cloud-env: &cloud-env
+  ALLOWED_HOSTS: "localhost,127.0.0.1,web,${PUBLIC_HOST:-appzalo.aitangtoc.com}"
+  CSRF_TRUSTED_ORIGINS: "https://${PUBLIC_HOST:-appzalo.aitangtoc.com}"
+  PUBLIC_BASE_URL: "https://${PUBLIC_HOST:-appzalo.aitangtoc.com}"
+
+services:
+  web:
+    environment: *cloud-env
+  worker:
+    environment: *cloud-env
+  beat:
+    environment: *cloud-env
+
+  # Outbound-only tunnel: the server opens no inbound port. With CLUSTER_ENABLED off
+  # Django always reports leader=true, so this is a plain always-on tunnel.
+  tunnel:
+    build: ./deploy/tunnel
+    image: zalo-ai-tunnel:dev
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+      STATUS_URL: http://web:8000/cluster/status/
+      ORIGIN: http://web:8000
+    depends_on:
+      web:
+        condition: service_healthy
