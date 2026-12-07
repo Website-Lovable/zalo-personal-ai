@@ -123,7 +123,8 @@ def test_blocked_words(text, blocked):
 
 
 def test_rule_mentions_the_forbidden_subjects():
-    assert "Never draw a real or named person" in IMAGE_RULE
+    assert "You never draw or invent a person yourself" in IMAGE_RULE
+    assert "Never say you cannot put their photo in a" in IMAGE_RULE
 
 
 def test_render_falls_back_to_template_when_the_service_fails(monkeypatch, tenant_a):

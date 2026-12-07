@@ -605,11 +605,21 @@ AI_IMAGE_TIMEOUT_SECONDS = float(env("AI_IMAGE_TIMEOUT_SECONDS", "60"))
 # Daily caps (local day). 0 = no image at all for that scope.
 AI_IMAGE_DAILY_LIMIT_PER_TENANT = int(env("AI_IMAGE_DAILY_LIMIT_PER_TENANT", "30"))
 AI_IMAGE_DAILY_LIMIT_PER_CONTACT = int(env("AI_IMAGE_DAILY_LIMIT_PER_CONTACT", "3"))
+# How many of the contact's own photos one design may hold (bộ não V5.3).
+AI_IMAGE_MAX_PHOTOS = int(env("AI_IMAGE_MAX_PHOTOS", "4"))
 # Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
 AI_IMAGE_FONT_BOLD = env(
     "AI_IMAGE_FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 )
 AI_IMAGE_FONT_TEXT = env("AI_IMAGE_FONT_TEXT", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf")
+# Bộ não V5.3 poster look: calligraphy title + italic serif poem, bundled (SIL OFL 1.1) with
+# full Vietnamese glyphs; the DejaVu fonts above stay the fallback.
+AI_IMAGE_FONT_TITLE = env(
+    "AI_IMAGE_FONT_TITLE", str(BASE_DIR / "apps" / "design" / "fonts" / "DancingScript-Bold.ttf")
+)
+AI_IMAGE_FONT_POEM = env(
+    "AI_IMAGE_FONT_POEM", str(BASE_DIR / "apps" / "design" / "fonts" / "Lora-MediumItalic.ttf")
+)
 # --- Songwriting (apps/music): lyrics + chords always; a recorded mp3 on personal Zalo ---
 # Recording uses the official Eleven Music API when ELEVENLABS_API_KEY is set (about 0.15 USD
 # per minute of music; commercial use needs a paid ElevenLabs plan). No key = text only.

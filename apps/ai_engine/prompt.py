@@ -92,8 +92,9 @@ IMAGE_SCHEMA = {
         "scene": {"type": "string"},
         "title": {"type": "string"},
         "text": {"type": "string"},
+        "use_photo": {"type": "boolean"},
     },
-    "required": ["kind", "scene", "title", "text"],
+    "required": ["kind", "scene", "title", "text", "use_photo"],
     "additionalProperties": False,
 }
 
@@ -396,7 +397,7 @@ def _section(title: str, rules: list[str]) -> str:
 def _rules_block(
     profile: OwnerProfile | None, control: AIControl, tenant=None, channel=None
 ) -> str:
-    """The rules of bộ não V5.0 (brain.py), grouped by the parts of docs/BO_NAO_ZALO_AI.md."""
+    """The rules of bộ não V5.3 (brain.py), grouped by the parts of docs/BO_NAO_ZALO_AI.md."""
     avoid = (
         ", ".join(map(str, profile.topics_to_avoid)) if profile and profile.topics_to_avoid else ""
     )
@@ -461,6 +462,7 @@ def _rules_block(
         ),
         _section("Phần 2. Who is writing", brain.CLASSIFY_RULES),
         _section("Phần 3. Each turn", brain.THINKING_RULES),
+        _section("Bổ sung V5.3. Expert work on every request", brain.EXPERT_RULES),
         _section("Phần 4. Identity and pronouns", identity),
         _section("Phần 5. Time and pacing", brain.TIME_RULES),
         _section("Phần 6. Format and writing", brain.FORMAT_RULES),
@@ -940,6 +942,8 @@ def build_messages(recent: list[Message]) -> list[LLMMessage]:
             # What the AI saw in a photo earlier (image_note), so a later turn still knows.
             seen = safety.mask_sensitive(str((m.attachment or {}).get("ai_note") or "")).strip()
             label = m.get_message_type_display()
+            if m.message_type == Message.MessageType.FILE and media.is_photo(m):
+                label = "Ảnh (gửi dạng tệp)"
             if seen:
                 label = f"{label}: {seen}"
             content = f"[{label}] {content}".strip()
@@ -974,13 +978,21 @@ def photo_burst(recent: list[Message]) -> list[Message]:
     sent earlier in the conversation.
     """
     pending = pending_inbound(recent)
-    photos = [m for m in pending if m.message_type == Message.MessageType.IMAGE]
-    if photos or not any(m.content and media.mentions_photo(m.content) for m in pending):
+    photos = [m for m in pending if media.is_photo(m)]
+    points_back = any(
+        m.content and (media.mentions_photo(m.content) or media.asks_design(m.content))
+        for m in pending
+    )
+    if photos or not points_back:
         return photos
-    earlier = recent[: len(recent) - len(pending)]
+    return last_photos(recent[: len(recent) - len(pending)])
+
+
+def last_photos(recent: list[Message]) -> list[Message]:
+    """The last run of photos the contact sent in ``recent`` (photo files included)."""
     burst: list[Message] = []
-    for m in reversed(earlier):
-        if m.direction == Message.Direction.INBOUND and m.message_type == "image":
+    for m in reversed(recent):
+        if m.direction == Message.Direction.INBOUND and media.is_photo(m):
             burst.append(m)
         elif burst:
             break
@@ -999,11 +1011,7 @@ def attach_images(turns: list[LLMMessage], recent: list[Message]) -> list[LLMMes
     images = []
     if settings.AI_VISION_ENABLED:
         for m in photos:
-            attachment = m.attachment or {}
-            image = None
-            for url in (attachment.get("href"), attachment.get("thumb")):
-                if url and image is None:
-                    image = media.fetch_image(url)
+            image = media.load_photo(m)
             if image is not None:
                 images.append(image)
     where = "sent earlier and now asks about" if earlier else "sent"

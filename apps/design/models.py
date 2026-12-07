@@ -40,6 +40,9 @@ class DesignImage(TenantScopedModel):
     scene = models.TextField(blank=True)  # English description for the picture generator
     title = models.CharField(max_length=120, blank=True)
     text = models.TextField(blank=True)  # Vietnamese text drawn on the image
+    # The contact's own photos placed, unchanged, into the design: one [full, thumbnail]
+    # pair of Zalo CDN links per photo, in the order sent.
+    photo_urls = models.JSONField(default=list, blank=True)
     status = models.CharField(
         max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True
     )

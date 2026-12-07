@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import io
-import random
 import zlib
 from dataclasses import dataclass
 
@@ -31,6 +30,10 @@ class Picture:
 
 
 class TemplateGenerator:
+    """Free background painted by the app (no service, no key). Bộ não V5.3: a layered
+    watercolour with flowers added around the content by ``compose`` (painted=True); it used
+    to be a plain two-colour gradient. ``PALETTES`` is kept for reference and old tests."""
+
     name = "template"
 
     # (keywords in the English scene, top colour, bottom colour)
@@ -50,35 +53,11 @@ class TemplateGenerator:
     DEFAULT = ("#f6d365", "#fda085")
 
     def generate(self, scene: str, width: int, height: int) -> Picture:
-        from PIL import Image, ImageDraw, ImageFilter
+        """A painted watercolour background for the scene's occasion (``art.background``)."""
+        from .art import background
 
-        text = (scene or "").lower()
-        top, bottom = next(
-            ((t, b) for words, t, b in self.PALETTES if any(w in text for w in words)),
-            self.DEFAULT,
-        )
-        top_rgb, bottom_rgb = _rgb(top), _rgb(bottom)
-        image = Image.new("RGB", (width, height))
-        draw = ImageDraw.Draw(image)
-        for y in range(height):
-            t = y / max(1, height - 1)
-            draw.line(
-                [(0, y), (width, y)],
-                fill=tuple(
-                    round(a + (b - a) * t) for a, b in zip(top_rgb, bottom_rgb, strict=True)
-                ),
-            )
-        # Soft light circles ("bokeh") so the card does not look flat.
-        rng = random.Random(zlib.crc32((scene or "").encode()))  # noqa: S311 - layout only
-        glow = Image.new("RGBA", (width, height), (255, 255, 255, 0))
-        g = ImageDraw.Draw(glow)
-        for _ in range(14):
-            r = rng.randint(width // 30, width // 8)
-            x, y = rng.randint(0, width), rng.randint(0, height)
-            g.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, rng.randint(25, 70)))
-        glow = glow.filter(ImageFilter.GaussianBlur(radius=max(2, width // 120)))
-        image.paste(glow, (0, 0), glow)
-        return Picture(image=image, provider=self.name)
+        seed = zlib.crc32((scene or "").encode())
+        return Picture(image=background(scene, width, height, seed), provider=self.name)
 
 
 class CloudflareGenerator:

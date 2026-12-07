@@ -31,7 +31,9 @@ COUNTED = (DesignImage.Status.PENDING, DesignImage.Status.SENT)
 
 
 def parse_request(llm_text: str) -> dict:
-    """{"kind", "scene", "title", "text"} from the model's JSON, or {} for no image."""
+    """{"use_photo", "kind", "scene", "title", "text"} from the model's JSON, or {}.
+
+    ``use_photo`` is turned into ``photo_urls`` by the pipeline, which knows the photos."""
     try:
         data = json.loads(llm_text)
     except (TypeError, ValueError):
@@ -50,6 +52,7 @@ def parse_request(llm_text: str) -> dict:
         # present) wins, so the poster and the message carry the same verses.
         text = "\n".join(str(x).strip() for x in lines)
     return {
+        "use_photo": block.get("use_photo") is True,
         "kind": kind,
         "scene": " ".join(str(block.get("scene") or "").split())[:600],
         "title": " ".join(str(block.get("title") or "").split())[:120],
@@ -86,8 +89,15 @@ def availability_note(conversation, now=None) -> str:
 def record_request(run, conversation, request: dict) -> DesignImage | None:
     if not request or not enabled_for(conversation):
         return None
+    request = {k: v for k, v in request.items() if k != "use_photo"}
+    request["photo_urls"] = [
+        [str(u)[:2000] for u in (links if isinstance(links, list) else [links]) if u][:2]
+        for links in (request.get("photo_urls") or [])[:4]
+    ]
     status, error = DesignImage.Status.PENDING, ""
-    reason = blocked_reason(request["scene"], request["title"], request["text"])
+    reason = blocked_reason(request["scene"]) or blocked_reason(
+        request["title"], request["text"], allow_people=bool(request["photo_urls"])
+    )
     if reason:
         status, error = DesignImage.Status.BLOCKED, f"blocked:{reason}"
     elif remaining_today(conversation) <= 0:
@@ -127,8 +137,52 @@ def render(design: DesignImage) -> tuple[bytes, str, str, int, int]:
         logger.warning("image service failed for design %s: %s", design.pk, exc)
         design.error = str(exc)[:300]
         picture = TemplateGenerator().generate(design.scene, width, height)
-    jpeg = compose(picture.image, design.kind, design.title, design.text)
+    photos = load_photos(design)
+    jpeg = compose(
+        picture.image,
+        design.kind,
+        design.title,
+        design.text,
+        photos=photos,
+        scene=design.scene,
+        painted=picture.provider == TemplateGenerator.name,
+        seed=design.pk or 0,
+    )
     return jpeg, picture.provider, picture.model, width, height
+
+
+def load_photos(design: DesignImage) -> list:
+    """The contact's own photos for ``design`` as PIL images (upright), [] when none load.
+
+    Only Zalo's media hosts are fetched (``media.fetch_image``). A photo that cannot be
+    loaded is left out; with none the poster is still sent, without a photo.
+    """
+    if not design.photo_urls:
+        return []
+    import base64
+    import io
+
+    from PIL import Image, ImageOps
+
+    from apps.ai_engine import media
+
+    photos = []
+    for links in design.photo_urls[:4]:
+        loaded = None
+        for url in links if isinstance(links, list) else [links]:
+            loaded = loaded or media.fetch_image(url)
+        if loaded is None:
+            continue
+        try:
+            image = Image.open(io.BytesIO(base64.b64decode(loaded.data)))
+            image = ImageOps.exif_transpose(image).convert("RGB")
+        except Exception as exc:  # noqa: BLE001 - a broken photo only drops that photo
+            logger.info("design %s: unreadable photo (%s)", design.pk, exc.__class__.__name__)
+            continue
+        photos.append(image)
+    if not photos:
+        design.error = (design.error + " photo_unavailable").strip()[:300]
+    return photos
 
 
 def make_and_send(design_id: int) -> DesignImage | None:
