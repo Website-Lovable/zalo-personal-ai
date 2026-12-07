@@ -1,5 +1,7 @@
-"""docs/BO_NAO_ZALO_AI.md lists every reply rule with a "key phrase" in backticks. The phrases
-must still be in the prompt the AI reads, so the brain document cannot drift from the code."""
+"""docs/BO_NAO_ZALO_AI.md is bộ não Zalo AI V5.0 (owner, 07/12/2026), kept verbatim, plus
+Phụ lục A that maps each V5.0 rule to a "key phrase" in backticks. The phrases must still be in
+the prompt the AI reads, so the brain document cannot drift from the code; and the document
+must keep every part (Phần 0-32) of V5.0."""
 
 import re
 from pathlib import Path
@@ -7,6 +9,7 @@ from pathlib import Path
 import pytest
 from django.conf import settings
 
+from apps.ai_engine import brain
 from apps.ai_engine.models import AIControl
 from apps.ai_engine.prompt import build_stable_prompt
 from apps.memory.services import MEMORY_SYSTEM
@@ -15,14 +18,32 @@ pytestmark = pytest.mark.django_db
 DOC = Path(settings.BASE_DIR) / "docs" / "BO_NAO_ZALO_AI.md"
 
 
+def _appendix() -> list[str]:
+    text = DOC.read_text(encoding="utf-8")
+    start = text.index("## Phụ lục A")
+    end = text.index("## Phụ lục B")
+    return text[start:end].splitlines()
+
+
 def _phrases() -> list[str]:
     phrases = []
-    for line in DOC.read_text(encoding="utf-8").splitlines():
-        if "Câu khoá" in line and line.startswith("|"):
-            continue  # table header
-        if line.startswith("|") or "Câu khoá:" in line:
-            phrases += [p for p in re.findall(r"`([^`]+)`", line) if " " in p]
+    for line in _appendix():
+        if not line.startswith("|") or "Câu khoá" in line:
+            continue  # prose or table header
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        phrases += [p for p in re.findall(r"`([^`]+)`", cells[2]) if " " in p]
     return phrases
+
+
+def test_doc_is_brain_v5_with_every_part():
+    text = DOC.read_text(encoding="utf-8")
+    assert "BỘ NÃO ZALO AI - BẢN V5.0" in text
+    assert brain.BRAIN_VERSION == "V5.0"
+    for number in range(33):
+        assert re.search(rf"^## PHẦN {number}\. ", text, re.M), f"Phần {number} missing"
+    assert "HẾT TÀI LIỆU" in text
 
 
 def test_every_key_phrase_is_in_the_prompt(tenant_a):
@@ -31,8 +52,14 @@ def test_every_key_phrase_is_in_the_prompt(tenant_a):
     assistant = build_stable_prompt(tenant_a)
     AIControl.objects.filter(tenant=tenant_a).update(speak_as="consultant")
     consultant = build_stable_prompt(tenant_a)
-    corpus = owner + assistant + consultant + MEMORY_SYSTEM
+    AIControl.objects.filter(tenant=tenant_a).update(speak_as="owner", disclose_ai_when_asked=False)
+    owner_no_disclose = build_stable_prompt(tenant_a)
+    corpus = owner + assistant + consultant + owner_no_disclose + MEMORY_SYSTEM
     phrases = _phrases()
-    assert len(phrases) >= 20
+    assert len(phrases) >= 100
     missing = [p for p in phrases if p not in corpus]
     assert not missing, f"Key phrases in {DOC.name} not found in the prompt: {missing}"
+
+
+def test_prompt_names_the_brain_version(tenant_a):
+    assert f"bộ não Zalo AI {brain.BRAIN_VERSION}" in build_stable_prompt(tenant_a)

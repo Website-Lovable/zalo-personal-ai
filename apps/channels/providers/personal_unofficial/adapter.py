@@ -100,6 +100,10 @@ class PersonalSessionAdapter(ABC):
         """Send the first Zalo sticker found for ``keyword``. Returns its message id or ""."""
         return ""
 
+    def send_file(self, channel, thread_id: str, data: bytes, filename: str) -> str:
+        """Send a file (a recorded song, ``apps.music``) 1-1. Returns its message id or ""."""
+        return ""
+
     def ensure_session(self, channel) -> str:
         """Make sure a live session is attached for ``channel`` (keep-alive).
 
@@ -108,6 +112,25 @@ class PersonalSessionAdapter(ABC):
         ``RestrictionDetected`` when the stored session no longer works.
         """
         return "unsupported"
+
+    def send_image(self, channel, thread_id, jpeg, width, height) -> str:
+        import base64
+
+        path = f"/v1/sessions/{self._key(channel)}/image"
+        payload = {
+            "thread_id": thread_id,
+            "image": base64.b64encode(jpeg).decode(),
+            "width": int(width),
+            "height": int(height),
+        }
+        status, data = self._request("POST", path, payload)
+        if status == 409 and (data or {}).get("error") == "no_session":
+            self._restore(channel)
+            status, data = self._request("POST", path, payload)
+        data = data or {}
+        if data.get("restriction"):
+            raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
+        return str(data.get("message_id") or "") if data.get("ok") else ""
 
     def set_group_allowlist(self, channel, group_ids: list[str]) -> None:
         """Tell the sidecar which groups of ``channel`` may forward content (``apps.groups``).
@@ -159,7 +182,9 @@ class SidecarAdapter(PersonalSessionAdapter):
 
     name = "sidecar"
 
-    def _request(self, method: str, path: str, payload: dict | None = None):
+    def _request(
+        self, method: str, path: str, payload: dict | None = None, timeout: float | None = None
+    ):
         import json
         import time
 
@@ -181,7 +206,10 @@ class SidecarAdapter(PersonalSessionAdapter):
         }
         try:
             with http_client() as client:
-                response = client.request(method, f"{base}{path}", content=body, headers=headers)
+                extra = {"timeout": timeout} if timeout else {}
+                response = client.request(
+                    method, f"{base}{path}", content=body, headers=headers, **extra
+                )
         except httpx.HTTPError as exc:
             raise SidecarError(f"sidecar unreachable: {exc.__class__.__name__}") from exc
         try:
@@ -295,6 +323,25 @@ class SidecarAdapter(PersonalSessionAdapter):
             return ""
         data = data or {}
         return str(data.get("message_id") or "") if data.get("ok") else ""
+
+    def send_file(self, channel, thread_id, data, filename) -> str:
+        import base64
+
+        path = f"/v1/sessions/{self._key(channel)}/file"
+        payload = {
+            "thread_id": thread_id,
+            "filename": filename,
+            "data": base64.b64encode(data).decode(),
+        }
+        # Uploading a ~1 MB song to Zalo takes longer than a text send.
+        status, data_ = self._request("POST", path, payload, timeout=90)
+        if status == 409 and (data_ or {}).get("error") == "no_session":
+            self._restore(channel)
+            status, data_ = self._request("POST", path, payload, timeout=90)
+        data_ = data_ or {}
+        if data_.get("restriction"):
+            raise RestrictionDetected(str(data_["restriction"]), str(data_.get("error", "")))
+        return str(data_.get("message_id") or "") if data_.get("ok") else ""
 
     def set_group_allowlist(self, channel, group_ids: list[str]) -> None:
         self._request(

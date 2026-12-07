@@ -138,7 +138,8 @@ def check_before_llm(message, conversation, *, now=None) -> Decision:
         return decision
 
     natural = _natural_handoff(conversation.tenant)
-    if message.message_type != message.MessageType.TEXT or not text.strip():
+    heard = (message.attachment or {}).get("stt") == "ok"  # a transcribed voice reads as text
+    if (message.message_type != message.MessageType.TEXT and not heard) or not text.strip():
         if natural:
             # Quy chế v3: acknowledge an image/sticker/voice and ask what it is about.
             decision.reasons.append(f"non_text:{message.message_type}")

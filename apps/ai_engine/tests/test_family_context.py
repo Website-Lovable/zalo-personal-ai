@@ -87,7 +87,7 @@ def test_v45_human_touch_rules_are_in_the_prompt(tenant_a):
     assert "Controlled imperfection: in greetings, filler words" in text
     assert "Keep English loanwords the contact already used" in text
     assert "three messages in a row fully in English" in text
-    assert "you cannot listen to them yet" in text
+    assert "you could not listen to it" in text
     assert "confirm you received it; do not open or read its content" in text
     assert "never open it or tell the contact to click it" in text
 

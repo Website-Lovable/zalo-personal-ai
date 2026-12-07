@@ -88,7 +88,11 @@ def test_old_photos_are_not_resent(conversation, monkeypatch):
     assert attach_images([], [old]) == []
 
 
-def test_video_gets_a_heart_without_the_model(llm, inbound):
+def test_video_gets_a_heart_without_the_model(llm, inbound, monkeypatch):
+    from apps.ai_engine import video as video_module
+
+    monkeypatch.setattr(video_module, "download", lambda url, dest: False)  # cannot be opened
+    monkeypatch.setattr(media, "fetch_image", lambda url: None)
     video = inbound("", message_type="video", attachment={"href": "https://v.zdn.vn/a.mp4"})
     run = pipeline.process_inbound_message(video.pk)
     assert run.outcome == Outcome.SENT and run.draft == "❤️"

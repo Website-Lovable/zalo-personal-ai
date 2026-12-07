@@ -23,13 +23,15 @@ from django.utils import timezone
 
 from apps.conversations.models import Conversation, Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
+from apps.design import services as design
 from apps.memory import services as memory
+from apps.music import services as music
 from apps.permissions import checker
 from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import safety
+from . import poetry, safety, speech, style
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -38,7 +40,10 @@ from .prompt import (
     REPLY_SCHEMA,
     assistant_name,
     build_prompt,
+    calculations,
+    contact_group,
     pending_inbound,
+    photo_burst,
     speaks_as,
 )
 
@@ -217,6 +222,55 @@ class Draft:
     sticker: str = ""
     # Need summary for the owner's CRM (prompt.LEAD_SCHEMA); {} when the model gave none.
     lead: dict = field(default_factory=dict)
+    # Picture the model wants to send after the text (apps/design.services.parse_request).
+    image: dict = field(default_factory=dict)
+    # Song to record and send after the lyrics (apps/music.services.parse_request).
+    song: dict = field(default_factory=dict)
+
+
+def watch_videos(pending: list[Message]) -> list:
+    """Frames + speech of the latest videos the contact sent (bộ não mục 5)."""
+    clips = [m for m in pending if m.message_type == Message.MessageType.VIDEO]
+    if not clips or not settings.AI_VIDEO_ENABLED:
+        return []
+    from . import video
+
+    return [video.watch(m.attachment) for m in clips[-settings.AI_VIDEO_MAX_PER_TURN :]]
+
+
+def _remember_photos(prompt, recent: list[Message], result_text: str) -> None:
+    """Keep the model's one-line note on the photos it saw (``image_note``) with the photo
+    message, so later turns know what the photo showed instead of a bare "[Ảnh]"."""
+    if not prompt.messages or not prompt.messages[-1].images:
+        return
+    try:
+        note = json.loads(result_text).get("image_note")
+    except (TypeError, ValueError, AttributeError):
+        return
+    note = safety.mask_sensitive(" ".join(str(note or "").split()))[:300]
+    burst = photo_burst(recent)
+    if not note or not burst:
+        return
+    photo = burst[-1]
+    attachment = dict(photo.attachment or {})
+    if attachment.get("ai_note"):
+        return
+    attachment["ai_note"] = note
+    Message.objects.filter(pk=photo.pk).update(attachment=attachment)
+
+
+def _known_amounts(conversation: Conversation, profile, pending: list[Message]) -> str:
+    """Money amounts a natural-style reply may state without the owner's approval.
+
+    Always the owner profile (price ranges, Quy chế v3). Outside customers and partners also
+    the contact's own amounts and the exact results computed from them (bill splits, interest,
+    discounts: anh Sơn 07/12/2026). With customers a computed amount can look like a quote,
+    so it still waits for the owner (CLAUDE.md rule 3)."""
+    known = profile.custom_knowledge if profile else ""
+    if conversation.contact.relationship_type in BUSINESS_RELATIONSHIPS:
+        return known
+    texts = [m.content or "" for m in pending]
+    return "\n".join([known, *texts, *calculations(texts)])
 
 
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
@@ -226,13 +280,18 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     """
     context = memory.get_context(conversation)
     pending = pending_inbound(context.recent)
-    if pending and all(m.message_type == Message.MessageType.VIDEO for m in pending):
-        # The model cannot watch a video: a heart, like a person who saw it, nothing invented.
+    videos = watch_videos(pending)
+    only_videos = pending and all(m.message_type == Message.MessageType.VIDEO for m in pending)
+    if only_videos and not any(v.seen for v in videos):
+        # The video could not be watched (switched off, too big, no ffmpeg, download failed):
+        # a heart, like a person who saw it, nothing invented.
         decision.reasons.append("video_heart")
         if conversation.channel.is_personal:
             return Draft("", 0.95, "", ["video"], reaction="heart")  # a real "thả tim"
         return Draft(VIDEO_REPLY, 0.95, "", ["video"])
-    prompt = build_prompt(conversation, context, now)
+    if videos:
+        decision.reasons.append("video_watched" if any(v.seen for v in videos) else "video_unseen")
+    prompt = build_prompt(conversation, context, now, videos=videos)
     if not prompt.messages:
         decision.tighten(checker.ESCALATE, "nothing_to_answer")
         return Draft()
@@ -249,6 +308,18 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         decision.tighten(checker.ESCALATE, "model_refused")
         return Draft(model=result.model)
     text, confidence, needs_human, intents = _parse_reply(result.text)
+    _remember_photos(prompt, context.recent, result.text)
+    asked = [m.content for m in context.recent if m.direction == Message.Direction.INBOUND]
+    raw_text = text
+    text, poem_reasons = poetry.polish(
+        text, result.text, "\n".join(asked[-6:]), get_llm_provider("main"), conversation.tenant
+    )
+    decision.reasons += poem_reasons
+    poem_text = text
+    text, format_reasons = style.polish(
+        text, result.text, "\n".join(asked[-3:]), get_llm_provider("main"), conversation.tenant
+    )
+    decision.reasons += format_reasons
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
     natural = (
         AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
@@ -267,7 +338,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             text,
             max_chars=settings.AI_MAX_REPLY_CHARS,
             extra_topics=list(profile.topics_to_avoid or []) if profile else [],
-            price_range_from=(profile.custom_knowledge if profile else "") if natural else None,
+            price_range_from=_known_amounts(conversation, profile, pending) if natural else None,
             own_names=_own_names(conversation),
         )
     reason = _handoff_reason(result.text)
@@ -301,7 +372,24 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if needs_human and reason:
         # Shown to the owner next to the draft: why the AI asked for a person.
         decision.tighten(checker.ESCALATE, f"handoff:{reason}")
-    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead)
+    image = design.parse_request(result.text) if design.enabled_for(conversation) else {}
+    if image.get("kind") == "poem" and "poem_fixed" in poem_reasons:
+        # The poster carries the corrected verses, same as the message text.
+        image["text"] = _polished_verse(raw_text, poem_text, result.text) or image["text"]
+    song = music.parse_request(result.text) if music.enabled_for(conversation) else {}
+    return Draft(out.text, confidence, result.model, intents, reaction, sticker, lead, image, song)
+
+
+def _polished_verse(before: str, after: str, result_text: str) -> str:
+    """The verse lines of ``after`` that replaced the poem of ``before`` (poetry.polish)."""
+    _, verse = poetry.poem_of(result_text)
+    old_lines, new_lines = before.split("\n"), after.split("\n")
+    span = poetry._span(old_lines, verse) if verse else None
+    if span is None:
+        return ""
+    first, last = span
+    tail = len(old_lines) - last - 1
+    return "\n".join(new_lines[first : len(new_lines) - tail])
 
 
 def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
@@ -444,6 +532,11 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         # A burst of messages: answer once, to the latest one (it sees the whole burst).
         return _finish(run, Outcome.SKIPPED, reasons=["superseded"])
 
+    # Voice -> text first, so the hot-lead, safety and handoff checks read what was said.
+    heard = speech.transcribe_pending(conversation)
+    if heard and message.message_type == Message.MessageType.AUDIO:
+        message.refresh_from_db(fields=["content", "attachment"])
+
     _flag_hot_lead(conversation, message, now)
 
     decision = checker.check_before_llm(message, conversation, now=now)
@@ -488,6 +581,8 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
         return _finish(run, outcome, decision, approval=approval, **common)
 
     _finish(run, Outcome.SKIPPED, decision, **common)  # persist draft before sending
+    design.record_request(run, conversation, drafted.image)
+    music.record_request(run, conversation, drafted.song)
     return send_auto_reply(run)
 
 
@@ -590,6 +685,16 @@ def _personal_human_delay(
     except ImportError:  # Phase 2b not installed
         return 0
     return max(0, int(human_delay_seconds(text)))
+
+
+def _consulting_in_progress(conversation: Conversation) -> bool:
+    """A customer past the first exchange on a consultant channel (V5.0 Phần 5.2.4)."""
+    if speaks_as(conversation.channel) != AIControl.SpeakAs.CONSULTANT:
+        return False
+    if contact_group(conversation)[:1] in ("N", "B"):
+        return False
+    inbound = conversation.messages.filter(direction=Message.Direction.INBOUND).count()
+    return inbound >= 2
 
 
 def typing_plan(text: str, send_in: int) -> list[int]:
@@ -721,6 +826,11 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
             received_at=message.created_at,
             is_stranger=conversation.contact.relationship_type == "unknown",
         )
+        cap = settings.AI_CONSULTANT_MAX_DELAY_SECONDS
+        if cap and wait > cap and _consulting_in_progress(conversation):
+            # V5.0 Phần 5.2.4: a customer mid-consultation is not kept waiting minutes.
+            wait = max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, cap)
+            decision.reasons.append("consult_delay_cap")
         if wait:
             decision.reasons.append("human_delay")
             _finish(run, Outcome.RETRY_SCHEDULED, decision)
@@ -781,6 +891,10 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
         if run.sticker and conversation.channel.is_personal and settings.AI_STICKERS_ENABLED:
             if _send_sticker(conversation, run.sticker):
                 decision.reasons.append("sticker")
+        if conversation.channel.is_personal and design.after_text_sent(run):
+            decision.reasons.append("image")
+        if conversation.channel.is_personal and music.after_text_sent(run):
+            decision.reasons.append("song")
     else:
         outcome = Outcome.QUEUED_FOR_OWNER
     _schedule_memory_update(conversation)

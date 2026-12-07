@@ -55,6 +55,8 @@ INSTALLED_APPS = [
     "apps.contacts",
     "apps.conversations",
     "apps.groups",
+    "apps.design",
+    "apps.music",
     "apps.ai_engine",
     "apps.memory",
     "apps.permissions",
@@ -536,13 +538,43 @@ CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
 
 # --- Vision: let the model look at photos contacts send (and read text in them) ---
 AI_VISION_ENABLED = env("AI_VISION_ENABLED", "true").lower() == "true"
-AI_VISION_MAX_IMAGES = int(env("AI_VISION_MAX_IMAGES", "3"))
+AI_VISION_MAX_IMAGES = int(env("AI_VISION_MAX_IMAGES", "5"))
 AI_VISION_MAX_BYTES = int(env("AI_VISION_MAX_BYTES", str(5 * 1024 * 1024)))
 AI_VISION_HOST_SUFFIXES = [
     h.strip().lower()
     for h in env("AI_VISION_HOST_SUFFIXES", "zdn.vn,zadn.vn,zalo.me,zaloapp.com,zalo.vn").split(",")
     if h.strip()
 ]
+# --- Video: watch videos contacts send (frames via ffmpeg + speech via apps.ai_engine.speech).
+# Off, or when anything fails, the old "thả tim" (❤️) is sent instead.
+AI_VIDEO_ENABLED = env("AI_VIDEO_ENABLED", "true").lower() == "true"
+AI_VIDEO_MAX_BYTES = int(env("AI_VIDEO_MAX_BYTES", str(50 * 1024 * 1024)))
+AI_VIDEO_FRAMES = int(env("AI_VIDEO_FRAMES", "6"))
+AI_VIDEO_FRAME_WIDTH = int(env("AI_VIDEO_FRAME_WIDTH", "768"))
+AI_VIDEO_AUDIO_MAX_SECONDS = int(env("AI_VIDEO_AUDIO_MAX_SECONDS", "180"))
+AI_VIDEO_TRANSCRIPT_MAX_CHARS = int(env("AI_VIDEO_TRANSCRIPT_MAX_CHARS", "3000"))
+AI_VIDEO_MAX_PER_TURN = int(env("AI_VIDEO_MAX_PER_TURN", "2"))
+# --- Speech to text: the AI "listens" to voice messages (apps/ai_engine/speech.py) ---
+# Groq-hosted Whisper large-v3, ~$0.111 per hour of audio. No key = voice is not transcribed
+# and the AI asks the contact to type instead (old behaviour). "mock" for tests/demo.
+STT_ENABLED = env("STT_ENABLED", "true").lower() == "true"
+STT_BACKEND = env("STT_BACKEND", "groq").lower()
+GROQ_API_KEY = env("GROQ_API_KEY", "")
+STT_MODEL = env("STT_MODEL", "whisper-large-v3")
+STT_LANGUAGE = env("STT_LANGUAGE", "vi")
+STT_MAX_BYTES = int(env("STT_MAX_BYTES", str(20 * 1024 * 1024)))
+STT_MAX_CHARS = int(env("STT_MAX_CHARS", "4000"))
+STT_MAX_PER_REPLY = int(env("STT_MAX_PER_REPLY", "5"))
+STT_TIMEOUT_SECONDS = float(env("STT_TIMEOUT_SECONDS", "30"))
+# A poem in a reply is checked in code (syllables, level tones, rhymes) and the model is asked
+# once to fix one that breaks lục bát / thất ngôn / ngũ ngôn (apps/ai_engine/poetry.py).
+AI_POEM_CHECK_ENABLED = env("AI_POEM_CHECK_ENABLED", "true").lower() == "true"
+# Bộ não V5.0 Phần 6.5: the code cleans markdown/long dashes/system labels from every reply
+# and asks the model once to rewrite a chat reply over 5 lines, 90 words or 1 question.
+AI_FORMAT_CHECK_ENABLED = env_bool("AI_FORMAT_CHECK_ENABLED", True)
+# Bộ não V5.0 Phần 5.2.4: on a consultant channel, once a customer is in conversation the
+# randomised "human" delay is capped so a lead is not lost waiting minutes. 0 = no cap.
+AI_CONSULTANT_MAX_DELAY_SECONDS = int(env("AI_CONSULTANT_MAX_DELAY_SECONDS", "45"))
 # Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
 # instead of a fixed second; "typing..." is shown before it for as long as the reply would
 # take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay
@@ -560,6 +592,36 @@ AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD = int(
 ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
 # Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
 AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"
+
+# --- Image design (apps/design): cards, poem pictures, illustrations sent on personal Zalo ---
+# The model asks for an image in its reply JSON; the picture is drawn by Cloudflare Workers AI
+# (FLUX) when CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_AI_API_TOKEN are set, otherwise by a free
+# built-in template (gradient). Vietnamese text is always drawn by the app, never by the model.
+AI_IMAGE_ENABLED = env_bool("AI_IMAGE_ENABLED", True)
+CLOUDFLARE_ACCOUNT_ID = env("CLOUDFLARE_ACCOUNT_ID", "")
+CLOUDFLARE_AI_API_TOKEN = env("CLOUDFLARE_AI_API_TOKEN", "")
+AI_IMAGE_MODEL = env("AI_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
+AI_IMAGE_TIMEOUT_SECONDS = float(env("AI_IMAGE_TIMEOUT_SECONDS", "60"))
+# Daily caps (local day). 0 = no image at all for that scope.
+AI_IMAGE_DAILY_LIMIT_PER_TENANT = int(env("AI_IMAGE_DAILY_LIMIT_PER_TENANT", "30"))
+AI_IMAGE_DAILY_LIMIT_PER_CONTACT = int(env("AI_IMAGE_DAILY_LIMIT_PER_CONTACT", "3"))
+# Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
+AI_IMAGE_FONT_BOLD = env(
+    "AI_IMAGE_FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+)
+AI_IMAGE_FONT_TEXT = env("AI_IMAGE_FONT_TEXT", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf")
+# --- Songwriting (apps/music): lyrics + chords always; a recorded mp3 on personal Zalo ---
+# Recording uses the official Eleven Music API when ELEVENLABS_API_KEY is set (about 0.15 USD
+# per minute of music; commercial use needs a paid ElevenLabs plan). No key = text only.
+AI_MUSIC_ENABLED = env_bool("AI_MUSIC_ENABLED", True)
+AI_MUSIC_BACKEND = env("AI_MUSIC_BACKEND", "elevenlabs")  # elevenlabs | mock | off
+ELEVENLABS_API_KEY = env("ELEVENLABS_API_KEY", "")
+AI_MUSIC_MODEL = env("AI_MUSIC_MODEL", "music_v1")
+AI_MUSIC_SECONDS = int(env("AI_MUSIC_SECONDS", "75"))  # length of one recorded song
+AI_MUSIC_TIMEOUT_SECONDS = float(env("AI_MUSIC_TIMEOUT_SECONDS", "240"))
+# Daily caps (local day). 0 = no recording at all for that scope.
+AI_MUSIC_DAILY_LIMIT_PER_TENANT = int(env("AI_MUSIC_DAILY_LIMIT_PER_TENANT", "10"))
+AI_MUSIC_DAILY_LIMIT_PER_CONTACT = int(env("AI_MUSIC_DAILY_LIMIT_PER_CONTACT", "2"))
 
 # --- Two machines, one active (cold standby; common/cluster.py, docs/VAN_HANH_2_MAY.md) ---
 # Off by default: one machine, everything runs as before. Each machine keeps its OWN database
