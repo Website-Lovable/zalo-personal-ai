@@ -89,9 +89,19 @@ class MockProvider(LLMProvider):
         )
 
     def search_web(
-        self, question: str, *, system: str, max_uses: int = 3, max_tokens: int = 2048
+        self,
+        question: str,
+        *,
+        system: str,
+        max_uses: int = 3,
+        max_tokens: int = 2048,
+        model: str | None = None,
     ) -> WebAnswer:
-        self.calls.append({"web_question": question, "system": system, "max_uses": max_uses})
+        self.calls.append(
+            {"web_question": question, "system": system, "max_uses": max_uses, "model": model}
+        )
         text = self.canned_web if self.canned_web is not None else f"[mock web] {question}"
-        result = LLMResult(text=text, model=self.model, provider=self.name, stop_reason="end_turn")
+        result = LLMResult(
+            text=text, model=model or self.model, provider=self.name, stop_reason="end_turn"
+        )
         return WebAnswer(text, (WebSource("https://example.com/nguon", "Nguồn mẫu"),), 1, result)

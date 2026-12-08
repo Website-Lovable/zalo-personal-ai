@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
@@ -59,6 +60,17 @@ class OwnerProfileView(_TenantSingletonView):
     model = OwnerProfile
     serializer_class = OwnerProfileSerializer
     audit_action = "ai_profile.updated"
+
+    def _write(self, request, partial):
+        before = self.get_object().knowledge_url
+        response = super()._write(request, partial)
+        profile = self.get_object()
+        if profile.knowledge_url != before:
+            # Bộ não V5.6: read the owner's new website now, not at the next weekly run.
+            from .tasks import refresh_owner_site
+
+            transaction.on_commit(lambda: refresh_owner_site.delay(profile.pk))
+        return response
 
 
 @extend_schema(request=CommunicationStyleSerializer, responses=CommunicationStyleSerializer)

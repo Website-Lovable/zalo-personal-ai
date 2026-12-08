@@ -208,6 +208,12 @@ def _profile_block(profile: OwnerProfile | None) -> str:
         parts.append(f"Ưu tiên giao tiếp: {prefs}")
     if profile.custom_knowledge:
         parts.append(f"Kiến thức / hướng dẫn riêng của chủ:\n{profile.custom_knowledge}")
+    if profile.knowledge_site_text:
+        read = profile.knowledge_site_fetched_at
+        when = f", đọc ngày {timezone.localtime(read):%d/%m/%Y}" if read else ""
+        parts.append(
+            f"Trang web của chủ ({profile.knowledge_url}{when}):\n{profile.knowledge_site_text}"
+        )
     return "\n".join(parts) or "(chưa khai báo)"
 
 
@@ -466,7 +472,7 @@ def _rules_block(
         _section("Phần 3. Each turn", brain.THINKING_RULES),
         _section("Bổ sung V5.3. Expert work on every request", brain.EXPERT_RULES),
         *(
-            [_section("Bổ sung V5.5. Looking public facts up on the web", brain.WEB_RULES)]
+            [_section("Bổ sung V5.5-V5.6. Looking public facts up on the web", brain.WEB_RULES)]
             if settings.AI_WEB_SEARCH_ENABLED
             else []
         ),

@@ -1,7 +1,7 @@
-# Bộ não Zalo AI V5.5 — sổ tay quy tắc trả lời chính thức
+# Bộ não Zalo AI V5.6 — sổ tay quy tắc trả lời chính thức
 
-> **Bản đang dùng: V5.5 (08/12/2026)** = V5.0 bên dưới + Bổ sung V5.1, V5.2, V5.3, V5.4, V5.5 (cuối file). Bản chính
-> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.5.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
+> **Bản đang dùng: V5.6 (08/12/2026)** = V5.0 bên dưới + Bổ sung V5.1, V5.2, V5.3, V5.4, V5.5, V5.6 (cuối file). Bản chính
+> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.6.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
 > mới nhất (`BRAIN_VERSION` trong `apps/ai_engine/brain.py`).
 
 > **Hiệu lực từ 07/12/2026.** Theo yêu cầu của anh Nguyễn Thế Sơn, bản V5.0 dưới đây **thay thế hoàn
@@ -2833,6 +2833,20 @@ AI không được trả lời "chưa có dữ liệu" hay đòi anh gửi thôn
 | V5.5-3 | Không bao giờ đưa điều riêng tư vào câu tìm: tên người nhà, khách, số điện thoại, địa chỉ riêng, sức khoẻ, tiền bạc; code còn che số và email trước khi tìm | prompt + code `websearch.clean_query` |
 | V5.5-4 | Giới hạn chi phí: kết quả lưu 24 giờ (hỏi lại không tìm lại), mỗi tenant tối đa 40 lần tìm/ngày (`AI_WEB_SEARCH_DAILY_LIMIT`), tắt được bằng `AI_WEB_SEARCH_ENABLED=false` | code + `.env` |
 
+## Bổ sung V5.6 (08/12/2026): tra cứu 3 tầng, rẻ hơn 5-8 lần
+
+Anh Sơn (08/12) thấy tra cứu V5.5 quá đắt (~0,11 USD một lần, đo thật trên SONNGUYEN) và chọn
+phương án A trong bản đánh giá 7 bước "Zalo AI tra cứu web: phương án rẻ nhất": kiến thức của chủ
+trước, bộ nhớ đệm, cuối cùng mới tìm web bằng mô hình rẻ. Gemini tìm Google miễn phí bị loại vì
+điều khoản cấm lưu đệm và cấm diễn đạt lại kết quả.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.6-1 | Tầng 1, kiến thức của chủ: mục "Kiến thức riêng" và trang web của chủ (Cài đặt › Trợ lý AI › "Trang web của bạn", vd aitangtoc.com; app tự đọc lại mỗi tuần, không tốn tiền AI) là nguồn cho mọi câu về tổ chức, người, khoá học, sản phẩm, giá, địa chỉ của chính chủ; trả lời từ đây trước, chỉ tìm web khi ở đây không có. Câu đã trả lời trong cuộc trò chuyện thì không tìm lại | prompt + code `apps/ai_engine/knowledge.py` |
+| V5.6-2 | Tầng 2, bộ nhớ đệm: kết quả tìm lưu 7 ngày; câu về giá, tin tức, thời tiết, lịch, kết quả, chứng khoán, vàng chỉ lưu 6 giờ | code `websearch.cache_seconds` |
+| V5.6-3 | Tầng 3, tìm web bằng mô hình rẻ: việc tìm và đọc trang chạy trên Claude Haiku 5.5 (`AI_WEB_SEARCH_MODEL`), tối đa 2 lượt tìm; câu trả lời cho khách vẫn do mô hình chính viết | code `websearch.lookup` + `.env` |
+| V5.6-4 | Trần chi phí: mỗi khách tối đa 5 lần tìm/ngày, mỗi tenant 40 lần/ngày và theo gói mỗi tháng (Basic 100, Pro 500, Enterprise 2.000); hết trần thì AI nói chưa có thông tin chắc chắn, không bịa | code `websearch._take_budget` + `.env` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -2969,6 +2983,10 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.5-1 Tự tìm thông tin công khai trên mạng | code `websearch` + prompt | `look it up yourself`, `put a short search query in 'web_query'` |
 | V5.5-2 Chỉ dùng điều trang web nói, không bịa, không nhầm tổ chức trùng tên | prompt | `answer from its result only`, `never invent a name, address or number`, `another organisation with a similar name` |
 | V5.5-3 Không đưa điều riêng tư vào câu tìm | prompt + code | `Never put anything private in 'web_query'` |
+| V5.6-1 Kiến thức và trang web của chủ trước, tìm web sau | prompt + code `knowledge` | `the owner's own knowledge comes first`, `search the web only for a public fact they do not give` |
+| V5.6-2 Đệm 7 ngày, giá/tin tức 6 giờ | code `websearch.cache_seconds` | (code, test_brain_v56.py) |
+| V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
+| V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
