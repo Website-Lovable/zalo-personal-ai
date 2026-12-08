@@ -259,14 +259,17 @@ def test_switched_off_kind_and_daily_cap(sent, django_capture_on_commit_callback
         conv.save(update_fields=["is_hot_lead"])
     assert not UrgentAlert.objects.exists()  # hot-lead alerts are off
 
-    client = auth_client(owner)
-    with django_capture_on_commit_callbacks(execute=True):
-        assert client.post("/api/ops/alerts/test/").status_code == 200
-    with django_capture_on_commit_callbacks(execute=True):
-        client.post("/api/ops/alerts/test/")  # within the same second: same key, skipped
-    UrgentAlert.objects.update(key="older")
-    with django_capture_on_commit_callbacks(execute=True):
-        client.post("/api/ops/alerts/test/")
+    # Keys are explicit here: the "Gửi thử" endpoint keys on the current second, which made
+    # this test depend on the clock.
+    from apps.ops.alerts import raise_alert
+
+    def raise_one(key):
+        with django_capture_on_commit_callbacks(execute=True):
+            return raise_alert(owner.tenant, "human_needed", key, "Thử")
+
+    assert raise_one("one") is not None
+    assert raise_one("one") is None  # same key within the repeat window: skipped
+    assert raise_one("two") is not None  # over the daily Zalo cap of 1
     statuses = sorted(UrgentAlert.objects.values_list("zalo_status", flat=True))
     assert statuses == ["zalo:daily_cap", "zalo:ok"] and len(sent) == 1
 
