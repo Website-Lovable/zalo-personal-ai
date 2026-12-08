@@ -35,6 +35,9 @@ async function viewSettingsAI(tab) {
         onclick: () => { location.hash = "#/settings/ai" + (k === "profile" ? "" : "?tab=" + k); } })));
     return h("div", { class: "stack" }, tabs, await builders[active]());
   });
+  // On a phone the later tabs sit off-screen: bring the open one into view.
+  const on = document.querySelector(".tabs [data-tab][aria-pressed=true]");
+  if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "center" });
 }
 
 async function aiTabProfile() {
