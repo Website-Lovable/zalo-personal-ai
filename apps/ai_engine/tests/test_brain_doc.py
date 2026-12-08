@@ -40,8 +40,9 @@ def _phrases() -> list[str]:
 def test_doc_is_brain_v5_with_every_part():
     text = DOC.read_text(encoding="utf-8")
     assert "BỘ NÃO ZALO AI - BẢN V5.0" in text
-    assert brain.BRAIN_VERSION == "V5.3"
+    assert brain.BRAIN_VERSION == "V5.4"
     assert "## Bổ sung V5.3" in text
+    assert "## Bổ sung V5.4" in text
     for number in range(33):
         assert re.search(rf"^## PHẦN {number}\. ", text, re.M), f"Phần {number} missing"
     assert "HẾT TÀI LIỆU" in text
