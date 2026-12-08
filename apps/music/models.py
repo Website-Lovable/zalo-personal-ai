@@ -43,6 +43,9 @@ class Song(TenantScopedModel):
     provider = models.CharField(max_length=40, blank=True)  # elevenlabs | mock
     model = models.CharField(max_length=100, blank=True)
     error = models.CharField(max_length=300, blank=True)
+    # Copy of the recorded mp3 for the dashboard library (V6.0). Empty when no recording was
+    # made or it is larger than MUSIC_LIBRARY_MAX_BYTES.
+    audio = models.BinaryField(null=True, blank=True, editable=False)
     output_message = models.ForeignKey(
         "conversations.Message",
         null=True,

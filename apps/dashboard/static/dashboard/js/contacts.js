@@ -5,24 +5,32 @@
 
 // Contacts -------------------------------------------------------------------------
 let contactQuery = "";
-async function viewContacts() {
+async function viewContacts(tabParam) {
   current = null;
+  const tab = tabParam === "groups" ? "groups" : "people";
   await page("Liên hệ", async () => {
-    const row = (c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
+    const tabs = h("div", { class: "tabs", role: "group", "aria-label": "Liên hệ hoặc nhóm" },
+      [["people", "Người liên hệ"], ["groups", "Nhóm liên hệ"]].map(([k, t]) => h("button", { type: "button", class: "btn small", "aria-pressed": String(k === tab),
+        onclick: () => { location.hash = "#/contacts" + (k === "groups" ? "?tab=groups" : ""); }, text: t })));
+    return h("div", { class: "stack" }, tabs, tab === "groups" ? await contactGroupsList() : await contactPeopleList());
+  });
+}
+
+async function contactPeopleList() {
+  const row = (c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
       h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
       h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")));
-    return searchableList({
-      placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
-      url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
-      row, emptyText: (q) => (q ? "Không tìm thấy liên hệ." : "Chưa có liên hệ."),
-    });
+  return searchableList({
+    placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
+    url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
+    row, emptyText: (q) => (q ? "Không tìm thấy liên hệ." : "Chưa có liên hệ."),
   });
 }
 
 async function viewContact(id) {
   current = null;
   await page("Liên hệ", async () => {
-    const [c, memory] = await Promise.all([api(`/api/contacts/${id}/`), api(`/api/contacts/${id}/memory/`)]);
+    const [c, memory, groups] = await Promise.all([api(`/api/contacts/${id}/`), api(`/api/contacts/${id}/memory/`), api("/api/contact-groups/")]);
     const name = h("input", { id: "display_name", value: c.display_name });
     const rel = select("relationship_type", L.relationship, c.relationship_type);
     const perm = select("reply_permission", L.reply_permission, c.reply_permission);
@@ -54,7 +62,26 @@ async function viewContact(id) {
         h("p", { class: "muted small", text: "Chỉ đánh dấu “Đồng ý” khi có bằng chứng; luôn ghi nguồn. CRS là nguồn chính, thay đổi ở đây được báo sang CRS khi bật tích hợp." }),
         field("Trạng thái", consent), field("Nguồn", source),
         readOnly ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : h("div", { class: "field" }, save)),
+      contactGroupsCard(Number(id), groups.results),
       h("div", { class: "card" }, h("h2", { text: "AI ghi nhớ về liên hệ này" }),
         memory.results.length ? h("div", { class: "list" }, memory.results.map((m) => h("div", { class: "row small" }, h("span", { class: "grow", text: m.content }), chip("mức " + m.importance)))) : empty("Chưa có ghi nhớ.")));
   });
+}
+
+// Which contact groups this person is in; admins tick a box to add or remove.
+function contactGroupsCard(contactId, groups) {
+  const admin = can("admin");
+  const body = groups.length
+    ? h("div", { class: "list" }, groups.map((g) => {
+      const box = h("input", { type: "checkbox", checked: g.contacts.includes(contactId) || null, disabled: !admin || null });
+      box.addEventListener("change", async () => {
+        const body = box.checked ? { add: [contactId] } : { remove: [contactId] };
+        try { await api(`/api/contact-groups/${g.id}/members/`, { method: "POST", body }); toast(box.checked ? "Đã thêm vào nhóm " + g.name : "Đã bỏ khỏi nhóm " + g.name); }
+        catch (e) { toast(e.message, "error"); box.checked = !box.checked; }
+      });
+      return h("label", { class: "row check" }, box, h("span", { class: "grow", text: g.name }), h("span", { class: "small muted", text: label("reply_permission", g.default_permission) }));
+    }))
+    : empty("Chưa có nhóm liên hệ nào.");
+  return h("div", { class: "card stack-tight" },
+    h("div", { class: "row spread" }, h("h2", { text: "Nhóm liên hệ" }), h("a", { class: "small", href: "#/contacts?tab=groups", text: "Quản lý nhóm ›" })), body);
 }

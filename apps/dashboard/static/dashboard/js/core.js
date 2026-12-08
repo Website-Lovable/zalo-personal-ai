@@ -82,6 +82,9 @@ const ICONS = {
   channel: "M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z",
   groups: "M12 11a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 12 11zm-5 2.5A3.5 3.5 0 1 0 3.5 10 3.5 3.5 0 0 0 7 13.5zm10 0A3.5 3.5 0 1 0 13.5 10 3.5 3.5 0 0 0 17 13.5zM12 13c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z",
   chart: "M4 20V10h3v10zm6 0V4h3v16zm6 0v-7h3v7z",
+  phone: "M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.4 11.4 0 0 0 .57 3.6 1 1 0 0 1-.25 1z",
+  image: "M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z",
+  search: "M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z",
   gear: "M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4L10.7 6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z",
 };
 const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
@@ -233,12 +236,14 @@ const NAV = [
   { href: "#/", name: "Hôm nay", icon: "home", match: /^#\/?$/ },
   { href: "#/work", name: "Việc cần làm", short: "Việc", icon: "check", badge: "work_total", match: /^#\/(work|approvals|owner-sends)/ },
   { href: "#/conversations", name: "Hội thoại", icon: "chat", match: /^#\/conversations/ },
-  { href: "#/contacts", name: "Liên hệ", icon: "people", match: /^#\/contacts/ },
+  { href: "#/contacts", name: "Liên hệ", icon: "people", match: /^#\/(contacts|contact-groups)/ },
+  { href: "#/leads", name: "Khách để lại số", icon: "phone", match: /^#\/leads/, desktop: true, min: "staff" },
+  { href: "#/library", name: "Thư viện AI", icon: "image", match: /^#\/library/, desktop: true },
   { href: "#/channels", name: "Kênh Zalo", icon: "channel", match: /^#\/channels/, desktop: true, min: "admin" },
   { href: "#/groups", name: "Nhóm Zalo", icon: "groups", badge: "pending_group_drafts", match: /^#\/groups/, desktop: true, min: "team_lead" },
   { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true, min: "team_lead" },
   { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|operator)/, desktop: true },
-  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|channels|groups|analytics|settings|operator)/, mobile: true },
+  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|settings|operator)/, mobile: true },
 ];
 const navItems = () => NAV.filter((item) => !item.min || can(item.min));
 let current = null; // { live(ev) } of the visible page
@@ -257,6 +262,7 @@ function shell(title, body) {
     }));
   const top = h("header", { class: "topbar" },
     h("div", { class: "title" }, h("h1", { class: "ellipsis", text: title }), h("div", { class: "tenant ellipsis", text: (state.tenant ? state.tenant.name : "") + (state.me ? " · " + state.me.username + " (" + label("role", state.me.role) + ")" : "") })),
+    h("a", { class: "btn ghost small search-btn", href: "#/search", title: "Tìm kiếm (phím /)", "aria-label": "Tìm kiếm" }, icon("search")),
     h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
     h("button", { class: "btn ghost small", onclick: logout, text: "Đăng xuất" }));
   const stop = state.stats && state.stats.emergency_stop
