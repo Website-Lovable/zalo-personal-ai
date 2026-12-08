@@ -49,6 +49,7 @@ async function viewDashboard() {
       restricted,
       idle,
       workCard,
+      valueCard(),
       h("div", { class: "kpis" },
         kpi(stats.hot_leads_open || 0, "🔥 Lead nóng đang mở", "#/conversations?view=hot", (stats.hot_leads_open || 0) > 0),
         kpi(stats.messages_in_today, "Tin đến hôm nay", "#/conversations"),

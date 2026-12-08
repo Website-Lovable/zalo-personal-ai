@@ -145,6 +145,7 @@ def test_song_recorded_and_sent_after_the_lyrics(
     assert filename == "mung-sinh-nhat-me.mp3" and data.startswith(b"\xff\xfb")
     song = Song.objects.get()
     assert song.status == Song.Status.SENT and song.provider == "mock"
+    assert bytes(song.audio) == data  # copy kept for the dashboard library
     assert song.tenant_id == run.tenant_id and song.reply_log_id == run.pk
     assert "Mẹ ơi con nhớ dáng mẹ hiền" in song.lyrics and "[C]" not in song.lyrics
     out = song.output_message
