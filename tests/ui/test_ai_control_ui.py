@@ -75,7 +75,9 @@ def test_owner_switches_a_skill_off_and_sets_a_limit(ui, shop):
     card.locator("#skill_web_search").uncheck()
     expect(page.locator(".skill-card[data-skill=web_search] .chip")).to_have_text("Đã tắt")
     page.fill("#limit_design", "12")
-    page.locator(".skill-card[data-skill=design] button").click()
+    # Wait for the saved answer, not just the typed value, before reading the database.
+    with page.expect_response(lambda r: "/api/ai/skills/" in r.url and r.request.method == "PATCH"):
+        page.locator(".skill-card[data-skill=design] button").click()
     expect(page.locator("#limit_design")).to_have_value("12")
     assert not AISkillSetting.objects.get(tenant=owner.tenant, skill="web_search").enabled
     assert AISkillSetting.objects.get(tenant=owner.tenant, skill="design").monthly_limit == 12
@@ -139,8 +141,9 @@ def test_operator_sets_a_cap_for_a_tenant(ui, shop):
     page.wait_for_url(f"**#/operator/tenants/{owner.tenant.id}/skills")
     page.fill("#cap_music", "4")
     page.check("#block_video")
-    page.locator(".skill-card[data-skill=music] button").click()
-    page.locator(".skill-card[data-skill=video] button").click()
+    for skill in ("music", "video"):
+        with page.expect_response(lambda r: "/skills/" in r.url and r.request.method == "PATCH"):
+            page.locator(f".skill-card[data-skill={skill}] button").click()
     expect(page.locator(".skill-card[data-skill=video] .chip")).to_have_text("Bị khóa")
     assert AISkillSetting.objects.get(tenant=owner.tenant, skill="music").operator_cap == 4
     assert AISkillSetting.objects.get(tenant=owner.tenant, skill="video").operator_disabled
