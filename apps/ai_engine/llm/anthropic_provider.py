@@ -163,11 +163,9 @@ class AnthropicProvider(LLMProvider):
             "type": WEB_SEARCH_TOOL,
             "name": "web_search",
             "max_uses": max_uses,
-            "user_location": {
-                "type": "approximate",
-                "country": "VN",
-                "timezone": "Asia/Ho_Chi_Minh",
-            },
+            # The API refuses country "VN" (400 "Country code VN is not supported"); the
+            # Vietnamese timezone alone still points the search at Vietnam.
+            "user_location": {"type": "approximate", "timezone": "Asia/Ho_Chi_Minh"},
         }
         messages: list[dict] = [{"role": "user", "content": question}]
         params: dict[str, Any] = {

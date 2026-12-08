@@ -51,7 +51,8 @@ def test_model_query_runs_lookup_and_second_pass(llm, conversation, inbound):
     draft, decision = _draft(conversation)
     assert "web_search" in decision.reasons
     web = [c for c in main.calls if "web_question" in c]
-    assert [c["web_question"] for c in web] == [QUERY]
+    assert len(web) == 1 and web[0]["web_question"].startswith(QUERY)
+    assert "Who is asking" in web[0]["web_question"]
     replies = [c for c in main.calls if "json_schema" in c]
     assert len(replies) == 2
     second = replies[1]["system"]
@@ -183,7 +184,7 @@ def test_anthropic_search_web_resumes_pause_and_collects_sources():
     first, second = messages.calls
     tool = first["tools"][0]
     assert tool["type"] == WEB_SEARCH_TOOL and tool["max_uses"] == 2
-    assert tool["user_location"]["country"] == "VN"
+    assert tool["user_location"] == {"type": "approximate", "timezone": "Asia/Ho_Chi_Minh"}
     assert "container" not in first and second["container"] == "cont_1"
     assert second["messages"][-1]["role"] == "assistant"
 
@@ -213,3 +214,13 @@ def test_anthropic_search_web_maps_api_errors():
     provider = AnthropicProvider(None, "m", client=SimpleNamespace(messages=Broken()))
     with pytest.raises(LLMError):
         provider.search_web("q", system="s")
+
+
+def test_owner_context_names_owner_and_work(tenant_a):
+    from apps.ai_engine.models import OwnerProfile
+
+    OwnerProfile.objects.update_or_create(
+        tenant=tenant_a,
+        defaults={"owner_name": "Nguyễn Thế Sơn", "occupation": "GĐKD Học viện AI"},
+    )
+    assert websearch.owner_context(tenant_a) == "Nguyễn Thế Sơn, GĐKD Học viện AI"

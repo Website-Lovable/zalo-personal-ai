@@ -36,7 +36,11 @@ RESEARCH_SYSTEM = (
     "(roles, prices, schedules). When sources disagree, say so. A short or common name "
     "('Học viện AI') can belong to several organisations: name the organisation each fact "
     "belongs to and never merge them. Never guess, never fill a "
-    "gap from memory, and never add facts about private individuals. If nothing reliable is "
+    "gap from memory, and never add facts about private individuals. When the message gives "
+    "who is asking (an owner and their work), the question is most likely about that "
+    "owner's own organisation: search for it together with the owner's name first, answer "
+    "about it, and say plainly what could not be confirmed for it; mention other "
+    "organisations with the same name only briefly as different ones. If nothing reliable is "
     f"found, answer exactly: '{NOT_FOUND}'"
 )
 
@@ -53,9 +57,22 @@ def clean_query(query: str) -> str:
     return safety.mask_sensitive(text)[: settings.AI_WEB_SEARCH_MAX_QUERY_CHARS]
 
 
-def _key(query: str) -> str:
-    digest = hashlib.sha256(query.lower().encode()).hexdigest()[:32]
-    return f"websearch:v1:{digest}"
+def _key(query: str, context: str) -> str:
+    digest = hashlib.sha256(f"{query}\n{context}".lower().encode()).hexdigest()[:32]
+    return f"websearch:v2:{digest}"
+
+
+def owner_context(tenant) -> str:
+    """Who is asking, so a common name ('Học viện AI') resolves to the owner's own
+    organisation: the owner's name and occupation from the profile, nothing private."""
+    from .models import OwnerProfile
+    from .prompt import _owner_name
+
+    profile = OwnerProfile.objects.filter(tenant=tenant).first()
+    parts = [_owner_name(tenant)]
+    if profile and profile.occupation.strip():
+        parts.append(profile.occupation.strip())
+    return safety.mask_sensitive(", ".join(p for p in parts if p))[:200]
 
 
 def _budget_key(tenant) -> str:
@@ -73,7 +90,7 @@ def _take_budget(tenant) -> bool:
     return used <= settings.AI_WEB_SEARCH_DAILY_LIMIT
 
 
-def lookup(tenant, query: str) -> dict | None:
+def lookup(tenant, query: str, context: str = "") -> dict | None:
     """``{"query", "text", "sources": [[url, title], ...], "cached"}`` or None.
 
     None when the lookup is switched off, over the tenant's daily cap, or failed: the reply
@@ -81,7 +98,7 @@ def lookup(tenant, query: str) -> dict | None:
     query = clean_query(query)
     if not enabled() or len(query) < 3:
         return None
-    key = _key(query)
+    key = _key(query, context)
     hit = cache.get(key)
     if hit:
         return {**hit, "cached": True}
@@ -89,8 +106,11 @@ def lookup(tenant, query: str) -> dict | None:
         logger.info("web search daily cap reached for tenant %s", tenant.pk)
         return None
     try:
+        question = query
+        if context:
+            question += f"\n\nWho is asking (to pick the right organisation): {context}"
         answer: WebAnswer = get_llm_provider("main").search_web(
-            query,
+            question,
             system=RESEARCH_SYSTEM,
             max_uses=settings.AI_WEB_SEARCH_MAX_USES,
         )

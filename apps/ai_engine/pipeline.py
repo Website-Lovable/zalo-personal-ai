@@ -327,7 +327,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     query = _web_query(result.text)
     if query and websearch.enabled():
         # Bộ não V5.5: the model asked for a public fact; look it up and write the reply again.
-        found = websearch.lookup(conversation.tenant, query)
+        tenant = conversation.tenant
+        found = websearch.lookup(tenant, query, websearch.owner_context(tenant))
         decision.reasons.append(
             "web_search_failed"
             if found is None
