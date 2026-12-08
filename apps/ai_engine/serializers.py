@@ -7,7 +7,14 @@ class OwnerProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = OwnerProfile
         exclude = ["tenant"]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "created_at",
+            "updated_at",
+            "knowledge_site_text",
+            "knowledge_site_fetched_at",
+            "knowledge_site_error",
+        ]
 
 
 class CommunicationStyleSerializer(serializers.ModelSerializer):

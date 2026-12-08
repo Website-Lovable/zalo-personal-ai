@@ -1257,6 +1257,7 @@
         traits: h("textarea", { id: "personality_traits", value: lines(profile.personality_traits), placeholder: "Vui vẻ\nThẳng thắn\nQuan tâm gia đình" }),
         values: h("textarea", { id: "values_and_beliefs", value: profile.values_and_beliefs || "", placeholder: "Ví dụ: Giữ chữ tín, khách hàng là người nhà" }),
         knowledge: h("textarea", { id: "custom_knowledge", value: profile.custom_knowledge || "", placeholder: "Dịch vụ, khung giá, câu hỏi khách hay hỏi, địa chỉ văn phòng, lịch làm việc..." }),
+        knowledge_url: h("input", { id: "knowledge_url", type: "url", value: profile.knowledge_url || "", placeholder: "Ví dụ: https://aitangtoc.com" }),
         avoid: h("textarea", { id: "topics_to_avoid", value: lines(profile.topics_to_avoid) }),
         formality: h("input", { id: "formality", type: "number", min: "1", max: "10", value: style.formality_level }),
         emoji: select("emoji_usage", L.emoji, style.emoji_usage),
@@ -1275,7 +1276,7 @@
       save.addEventListener("click", async () => {
         save.disabled = true;
         try {
-          await api("/api/ai/profile/", { method: "PATCH", body: { owner_name: f.owner_name.value.trim(), owner_gender: f.owner_gender.value, occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), education: f.education.value.trim(), personality_traits: toList(f.traits.value), values_and_beliefs: f.values.value.trim(), custom_knowledge: f.knowledge.value, topics_to_avoid: toList(f.avoid.value) } });
+          await api("/api/ai/profile/", { method: "PATCH", body: { owner_name: f.owner_name.value.trim(), owner_gender: f.owner_gender.value, occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), education: f.education.value.trim(), personality_traits: toList(f.traits.value), values_and_beliefs: f.values.value.trim(), custom_knowledge: f.knowledge.value, knowledge_url: f.knowledge_url.value.trim(), topics_to_avoid: toList(f.avoid.value) } });
           const tone = Object.fromEntries(Object.entries(f.tone).map(([k, el]) => [k, el.value.trim()]).filter(([, v]) => v));
           const patterns = { ...(style.language_patterns || {}), phrases: toList(f.phrases.value) };
           await api("/api/ai/style/", { method: "PATCH", body: { formality_level: Number(f.formality.value), emoji_usage: f.emoji.value, typical_greeting: f.greeting.value, typical_farewell: f.farewell.value, sample_messages: toList(f.samples.value), language_patterns: patterns, tone_by_relationship: tone } });
@@ -1291,7 +1292,10 @@
           field("Giới tính (để AI xưng bố/mẹ, anh/chị cho đúng)", f.owner_gender),
           field("Nghề nghiệp / vai trò", f.occupation), field("Lĩnh vực chuyên môn (mỗi dòng một mục)", f.expertise),
           field("Học vấn", f.education), field("Tính cách (mỗi dòng một nét)", f.traits), field("Quan điểm, giá trị sống", f.values),
-          field("Kiến thức riêng AI cần biết (dịch vụ, khung giá, câu hỏi thường gặp...)", f.knowledge), field("Chủ đề tránh nói (mỗi dòng một mục)", f.avoid)),
+          field("Kiến thức riêng AI cần biết (dịch vụ, khung giá, câu hỏi thường gặp...)", f.knowledge),
+          field("Trang web của bạn (AI tự đọc mỗi tuần để trả lời về tổ chức của bạn trước khi tìm trên mạng)", f.knowledge_url),
+          h("p", { class: "muted", text: profile.knowledge_site_error ? "Chưa đọc được trang: " + profile.knowledge_site_error : (profile.knowledge_site_fetched_at ? "AI đã đọc trang lúc " + new Date(profile.knowledge_site_fetched_at).toLocaleString("vi-VN") + " (" + (profile.knowledge_site_text || "").length + " ký tự)." : (profile.knowledge_url ? "AI sẽ đọc trang trong ít phút sau khi lưu." : "")) }),
+          field("Chủ đề tránh nói (mỗi dòng một mục)", f.avoid)),
         h("div", { class: "card" }, h("h2", { text: "Phong cách giao tiếp" }),
           field("Mức trang trọng (1–10)", f.formality), field("Dùng emoji", f.emoji), field("Câu chào quen dùng", f.greeting),
           field("Câu kết quen dùng", f.farewell), field("Từ ngữ, cách nói hay dùng (mỗi dòng một mục)", f.phrases),

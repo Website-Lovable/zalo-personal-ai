@@ -21,7 +21,7 @@ Rules state the owner's intent; examples are illustrations, not templates (Phầ
 
 from __future__ import annotations
 
-BRAIN_VERSION = "V5.5"
+BRAIN_VERSION = "V5.6"
 
 # ---------------------------------------------------------------------------------------------
 # Phần 0.3 + 1. Root principles and the 10-level priority ladder
@@ -424,6 +424,12 @@ WEB_RULES = [
     "never invent a name, address or number. When the result is about another "
     "organisation with a similar name, say so instead of presenting it as the one asked "
     "about. Leave 'web_query' empty otherwise.",
+    # Bổ sung V5.6 (08/12/2026, anh Sơn chose phương án A): owner knowledge first, search last.
+    "Bổ sung V5.6, the owner's own knowledge comes first: the owner's knowledge and the "
+    "owner's website in the Owner Profile are the source for the owner's own organisation, "
+    "people, courses, products, prices and address; answer from them and search the web only "
+    "for a public fact they do not give. A question already answered earlier in this chat "
+    "needs no new search.",
 ]
 
 # ---------------------------------------------------------------------------------------------

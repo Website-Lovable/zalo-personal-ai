@@ -156,7 +156,13 @@ class AnthropicProvider(LLMProvider):
         )
 
     def search_web(
-        self, question: str, *, system: str, max_uses: int = 3, max_tokens: int = 2048
+        self,
+        question: str,
+        *,
+        system: str,
+        max_uses: int = 3,
+        max_tokens: int = 2048,
+        model: str | None = None,
     ) -> WebAnswer:
         """One request with the server-side web search tool; ``pause_turn`` is resumed."""
         tool = {
@@ -169,7 +175,7 @@ class AnthropicProvider(LLMProvider):
         }
         messages: list[dict] = [{"role": "user", "content": question}]
         params: dict[str, Any] = {
-            "model": self.default_model,
+            "model": model or self.default_model,
             "max_tokens": max_tokens,
             "system": system,
             "tools": [tool],
@@ -177,7 +183,7 @@ class AnthropicProvider(LLMProvider):
         }
         blocks: list = []
         totals = [0, 0, 0, 0]
-        model = self.default_model
+        model = params["model"]
         stop = ""
         container = None
         try:

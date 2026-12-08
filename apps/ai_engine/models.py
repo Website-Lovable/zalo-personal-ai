@@ -31,6 +31,12 @@ class OwnerProfile(TimestampMixin, DataOriginMixin):
     values_and_beliefs = models.TextField(blank=True)
     communication_preferences = models.JSONField(default=dict, blank=True)
     custom_knowledge = models.TextField(blank=True)
+    # Bộ não V5.6: the owner's own website (e.g. https://aitangtoc.com), read weekly by
+    # apps/ai_engine/knowledge.py so the AI knows the owner's organisation before any web search.
+    knowledge_url = models.URLField(max_length=500, blank=True)
+    knowledge_site_text = models.TextField(blank=True)
+    knowledge_site_fetched_at = models.DateTimeField(null=True, blank=True)
+    knowledge_site_error = models.CharField(max_length=255, blank=True)
     topics_to_avoid = models.JSONField(default=list, blank=True)
 
     objects = TenantQuerySet.as_manager()

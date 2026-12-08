@@ -6,6 +6,11 @@ events, products) itself instead of being told each one. The reply model asks fo
 the ``web_query`` field; this module runs one server-side web search (LLMProvider.search_web),
 keeps only what the pages state, with the pages listed, and the reply is written again with
 those facts. Results are cached and each tenant has a daily cap, so a chat cannot run up cost.
+
+Bộ não V5.6 (anh Sơn chose phương án A, 08/12/2026): the lookup runs on the cheap model
+(AI_WEB_SEARCH_MODEL, Haiku 5.5) with at most 2 searches, stable facts are cached 7 days and
+prices/news 6 hours, and the caps are per contact per day and per tenant per month by plan. The
+owner's own knowledge and website (prompt, apps/ai_engine/knowledge.py) come before any search.
 """
 
 from __future__ import annotations
@@ -47,6 +52,25 @@ RESEARCH_SYSTEM = (
 _SPACES = re.compile(r"\s+")
 
 
+def research_system() -> str:
+    """RESEARCH_SYSTEM plus the search budget. Measured on SONNGUYEN (08/12): Haiku used its 2
+    searches, tried a third and answered 'not found' although the pages it had held the
+    answer, so it is told to answer from what it already found."""
+    uses = settings.AI_WEB_SEARCH_MAX_USES
+    return (
+        f"{RESEARCH_SYSTEM} You have at most {uses} searches: make the first one count (the "
+        "exact names plus what is asked, in Vietnamese). When the searches are used up, "
+        "answer from the results you already have; never say nothing was found when a "
+        "result you read states the fact."
+    )
+
+
+def is_not_found(text: str) -> bool:
+    """The researcher's 'nothing reliable' answer, however it is worded."""
+    norm = unicodedata.normalize("NFC", (text or "").strip()).lower()
+    return not norm or norm.startswith(("không tìm thấy", "chưa tìm thấy", "không có thông tin"))
+
+
 def enabled() -> bool:
     return bool(settings.AI_WEB_SEARCH_ENABLED)
 
@@ -75,26 +99,82 @@ def owner_context(tenant) -> str:
     return safety.mask_sensitive(", ".join(p for p in parts if p))[:200]
 
 
-def _budget_key(tenant) -> str:
-    return f"websearch:count:{tenant.pk}:{timezone.localdate().isoformat()}"
+# Questions whose answer changes within hours (prices, news, weather, schedules, scores) are
+# cached for AI_WEB_SEARCH_FRESH_CACHE_SECONDS; anything else (where, who leads, what it is)
+# for AI_WEB_SEARCH_CACHE_SECONDS (bộ não V5.6).
+_FRESH = re.compile(
+    r"\b(giá|gia ca|tỷ giá|tỉ giá|hôm nay|hôm qua|ngày mai|tuần này|mới nhất|tin tức|tin mới|"
+    r"thời tiết|lịch|khuyến mãi|kết quả|tỷ số|tỉ số|xổ số|chứng khoán|cổ phiếu|vàng|"
+    r"bây giờ|hiện nay|hiện tại|today|price|news|weather)\b",
+    re.IGNORECASE,
+)
 
 
-def _take_budget(tenant) -> bool:
-    key = _budget_key(tenant)
-    cache.add(key, 0, timeout=26 * 3600)
-    try:
-        used = cache.incr(key)
-    except ValueError:  # expired between add and incr
-        cache.set(key, 1, timeout=26 * 3600)
-        used = 1
-    return used <= settings.AI_WEB_SEARCH_DAILY_LIMIT
+def cache_seconds(query: str) -> int:
+    if _FRESH.search(query):
+        return settings.AI_WEB_SEARCH_FRESH_CACHE_SECONDS
+    return settings.AI_WEB_SEARCH_CACHE_SECONDS
 
 
-def lookup(tenant, query: str, context: str = "") -> dict | None:
+def monthly_limit(tenant) -> int:
+    limits = settings.AI_WEB_SEARCH_MONTHLY_LIMITS
+    return limits.get(tenant.subscription_tier, limits.get("basic", 100))
+
+
+def _budget_keys(tenant, contact) -> list[tuple[str, int, int]]:
+    """(cache key, cap, ttl) of every counter one lookup spends: the contact today, the tenant
+    today, the tenant this month."""
+    today = timezone.localdate()
+    keys = [
+        (
+            f"websearch:count:{tenant.pk}:{today.isoformat()}",
+            settings.AI_WEB_SEARCH_DAILY_LIMIT,
+            26 * 3600,
+        ),
+        (f"websearch:month:{tenant.pk}:{today:%Y-%m}", monthly_limit(tenant), 32 * 24 * 3600),
+    ]
+    if contact is not None:
+        keys.insert(
+            0,
+            (
+                f"websearch:contact:{tenant.pk}:{contact.pk}:{today.isoformat()}",
+                settings.AI_WEB_SEARCH_CONTACT_DAILY_LIMIT,
+                26 * 3600,
+            ),
+        )
+    return keys
+
+
+def usage(tenant) -> dict:
+    """Lookups spent today and this month, with the caps (for the owner's dashboard)."""
+    day, month = _budget_keys(tenant, None)
+    return {
+        "today": cache.get(day[0], 0),
+        "daily_limit": day[1],
+        "month": cache.get(month[0], 0),
+        "monthly_limit": month[1],
+    }
+
+
+def _take_budget(tenant, contact=None) -> bool:
+    """Spend one lookup on every counter, or none when any of them is used up."""
+    keys = _budget_keys(tenant, contact)
+    if any(cache.get(key, 0) >= cap for key, cap, _ in keys):
+        return False
+    for key, _, ttl in keys:
+        cache.add(key, 0, timeout=ttl)
+        try:
+            cache.incr(key)
+        except ValueError:  # expired between add and incr
+            cache.set(key, 1, timeout=ttl)
+    return True
+
+
+def lookup(tenant, query: str, context: str = "", contact=None) -> dict | None:
     """``{"query", "text", "sources": [[url, title], ...], "cached"}`` or None.
 
-    None when the lookup is switched off, over the tenant's daily cap, or failed: the reply
-    then goes on without web facts, as before."""
+    None when the lookup is switched off, over a cap (contact/day, tenant/day, tenant/month by
+    plan), or failed: the reply then goes on without web facts, as before."""
     query = clean_query(query)
     if not enabled() or len(query) < 3:
         return None
@@ -102,8 +182,8 @@ def lookup(tenant, query: str, context: str = "") -> dict | None:
     hit = cache.get(key)
     if hit:
         return {**hit, "cached": True}
-    if not _take_budget(tenant):
-        logger.info("web search daily cap reached for tenant %s", tenant.pk)
+    if not _take_budget(tenant, contact):
+        logger.info("web search cap reached for tenant %s", tenant.pk)
         return None
     try:
         question = query
@@ -111,24 +191,28 @@ def lookup(tenant, query: str, context: str = "") -> dict | None:
             question += f"\n\nWho is asking (to pick the right organisation): {context}"
         answer: WebAnswer = get_llm_provider("main").search_web(
             question,
-            system=RESEARCH_SYSTEM,
+            system=research_system(),
             max_uses=settings.AI_WEB_SEARCH_MAX_USES,
+            model=settings.AI_WEB_SEARCH_MODEL or None,
         )
     except LLMError:
         logger.warning("web search failed", exc_info=True)
         return None
     if answer.result is not None:
         record_usage(tenant, answer.result, purpose="web_search")
-    text = (answer.text or "").strip() or NOT_FOUND
+    text = (answer.text or "").strip()
     found = {
         "query": query,
         "text": text[:1500],
         "sources": [[s.url, s.title] for s in answer.sources],
     }
-    if text != NOT_FOUND and not found["sources"]:
-        # A claim with no page behind it is not a looked-up fact.
-        found["text"] = NOT_FOUND
-    cache.set(key, found, timeout=settings.AI_WEB_SEARCH_CACHE_SECONDS)
+    if is_not_found(text) or not found["sources"]:
+        # Nothing found, or a claim with no page behind it (not a looked-up fact): no sources
+        # are shown with it, and it is kept only briefly so the question can be tried again.
+        found = {"query": query, "text": NOT_FOUND, "sources": []}
+        cache.set(key, found, timeout=settings.AI_WEB_SEARCH_MISS_CACHE_SECONDS)
+    else:
+        cache.set(key, found, timeout=cache_seconds(query))
     return {**found, "cached": False}
 
 

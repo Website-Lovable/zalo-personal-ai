@@ -531,6 +531,10 @@ CELERY_BEAT_SCHEDULE["alert-health-check"] = {
     "task": "common.tasks.alert_health_check",
     "schedule": 60.0,
 }
+CELERY_BEAT_SCHEDULE["ai-refresh-knowledge-sites"] = {
+    "task": "apps.ai_engine.tasks.refresh_knowledge_sites",
+    "schedule": 6 * 3600.0,
+}
 CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
     "task": "apps.memory.tasks.purge_expired_emotional_task",
     "schedule": 3600.0,
@@ -610,9 +614,33 @@ AI_IMAGE_MAX_PHOTOS = int(env("AI_IMAGE_MAX_PHOTOS", "4"))
 
 # Bộ não V5.5: the AI looks public facts up on the web itself (apps/ai_engine/websearch.py).
 AI_WEB_SEARCH_ENABLED = env("AI_WEB_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")
-AI_WEB_SEARCH_MAX_USES = int(env("AI_WEB_SEARCH_MAX_USES", "3"))
+# Bộ não V5.6 (anh Sơn 08/12, phương án A): the lookup runs on the cheap model (Haiku 5.5,
+# ~$0.013-0.025 a lookup instead of ~$0.11 on Sonnet), at most 2 searches; the reply itself is
+# still written by the main model.
+AI_WEB_SEARCH_MODEL = env("AI_WEB_SEARCH_MODEL", "claude-haiku-5-5")
+AI_WEB_SEARCH_MAX_USES = int(env("AI_WEB_SEARCH_MAX_USES", "2"))
 AI_WEB_SEARCH_DAILY_LIMIT = int(env("AI_WEB_SEARCH_DAILY_LIMIT", "40"))
-AI_WEB_SEARCH_CACHE_SECONDS = int(env("AI_WEB_SEARCH_CACHE_SECONDS", str(24 * 3600)))
+# Per contact per day, so one chat cannot burn the tenant's lookups.
+AI_WEB_SEARCH_CONTACT_DAILY_LIMIT = int(env("AI_WEB_SEARCH_CONTACT_DAILY_LIMIT", "5"))
+# Per tenant per calendar month, by plan ("tier:count,..."; a missing tier uses basic).
+AI_WEB_SEARCH_MONTHLY_LIMITS = {
+    k.strip(): int(v)
+    for k, v in (
+        item.split(":", 1)
+        for item in env("AI_WEB_SEARCH_MONTHLY_LIMITS", "basic:100,pro:500,enterprise:2000").split(
+            ","
+        )
+        if ":" in item
+    )
+}
+# Stable facts are kept 7 days; prices, news, weather, schedules only 6 hours.
+AI_WEB_SEARCH_CACHE_SECONDS = int(env("AI_WEB_SEARCH_CACHE_SECONDS", str(7 * 24 * 3600)))
+AI_WEB_SEARCH_FRESH_CACHE_SECONDS = int(env("AI_WEB_SEARCH_FRESH_CACHE_SECONDS", str(6 * 3600)))
+# "Nothing found" is kept 1 hour only, so the same question can be searched again later.
+AI_WEB_SEARCH_MISS_CACHE_SECONDS = int(env("AI_WEB_SEARCH_MISS_CACHE_SECONDS", "3600"))
+# The owner's own website (Cài đặt > Trợ lý AI), read weekly into the owner knowledge.
+AI_KNOWLEDGE_SITE_MAX_CHARS = int(env("AI_KNOWLEDGE_SITE_MAX_CHARS", "6000"))
+AI_KNOWLEDGE_SITE_REFRESH_DAYS = int(env("AI_KNOWLEDGE_SITE_REFRESH_DAYS", "7"))
 AI_WEB_SEARCH_MAX_QUERY_CHARS = int(env("AI_WEB_SEARCH_MAX_QUERY_CHARS", "200"))
 # Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
 AI_IMAGE_FONT_BOLD = env(

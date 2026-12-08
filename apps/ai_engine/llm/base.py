@@ -87,7 +87,13 @@ class LLMProvider(ABC):
         """
 
     def search_web(
-        self, question: str, *, system: str, max_uses: int = 3, max_tokens: int = 2048
+        self,
+        question: str,
+        *,
+        system: str,
+        max_uses: int = 3,
+        max_tokens: int = 2048,
+        model: str | None = None,
     ) -> WebAnswer:
         """Answer ``question`` from a live web search (bộ não V5.5). Providers without a
         web search tool raise ``LLMError``."""

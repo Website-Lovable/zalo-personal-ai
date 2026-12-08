@@ -58,3 +58,21 @@ def expire_approvals():
     from apps.permissions.services import expire_overdue
 
     return {"approvals_expired": expire_overdue(), "short_term_purged": purge_expired_short_term()}
+
+
+@shared_task(ignore_result=True)
+def refresh_knowledge_sites():
+    """Bộ não V5.6: read the owners' websites that are due (weekly) into owner knowledge."""
+    from .knowledge import refresh_all
+
+    return refresh_all()
+
+
+@shared_task(ignore_result=True)
+def refresh_owner_site(profile_id: int):
+    """Read one owner's website now (the owner just saved a new address)."""
+    from .knowledge import refresh
+    from .models import OwnerProfile
+
+    profile = OwnerProfile.objects.filter(pk=profile_id).first()
+    return refresh(profile, force=True) if profile else False
