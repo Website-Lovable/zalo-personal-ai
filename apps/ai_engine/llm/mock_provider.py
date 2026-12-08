@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from .base import LLMMessage, LLMProvider, LLMResult, LLMUsageInfo
+from .base import LLMMessage, LLMProvider, LLMResult, LLMUsageInfo, WebAnswer, WebSource
 
 
 class MockProvider(LLMProvider):
@@ -20,10 +20,12 @@ class MockProvider(LLMProvider):
         model: str = "mock-model",
         canned_reply: str | None = None,
         canned_json: dict | None = None,
+        canned_web: str | None = None,
     ):
         self.model = model
         self.canned_reply = canned_reply
         self.canned_json = canned_json
+        self.canned_web = canned_web
         self.calls: list[dict] = []
 
     def _reply_text(self, messages: list[LLMMessage]) -> str:
@@ -85,3 +87,11 @@ class MockProvider(LLMProvider):
             stop_reason="end_turn",
             usage=LLMUsageInfo(input_tokens=words_in, output_tokens=len(text.split())),
         )
+
+    def search_web(
+        self, question: str, *, system: str, max_uses: int = 3, max_tokens: int = 2048
+    ) -> WebAnswer:
+        self.calls.append({"web_question": question, "system": system, "max_uses": max_uses})
+        text = self.canned_web if self.canned_web is not None else f"[mock web] {question}"
+        result = LLMResult(text=text, model=self.model, provider=self.name, stop_reason="end_turn")
+        return WebAnswer(text, (WebSource("https://example.com/nguon", "Nguồn mẫu"),), 1, result)

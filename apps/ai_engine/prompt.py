@@ -137,6 +137,7 @@ REPLY_SCHEMA = {
         "poem": POEM_SCHEMA,
         "image": IMAGE_SCHEMA,
         "song": SONG_SCHEMA,
+        "web_query": {"type": "string"},
     },
     "required": [
         "reply",
@@ -151,6 +152,7 @@ REPLY_SCHEMA = {
         "poem",
         "image",
         "song",
+        "web_query",
     ],
     "additionalProperties": False,
 }
@@ -397,7 +399,7 @@ def _section(title: str, rules: list[str]) -> str:
 def _rules_block(
     profile: OwnerProfile | None, control: AIControl, tenant=None, channel=None
 ) -> str:
-    """The rules of bộ não V5.3 (brain.py), grouped by the parts of docs/BO_NAO_ZALO_AI.md."""
+    """The rules of bộ não V5.5 (brain.py), grouped by the parts of docs/BO_NAO_ZALO_AI.md."""
     avoid = (
         ", ".join(map(str, profile.topics_to_avoid)) if profile and profile.topics_to_avoid else ""
     )
@@ -463,6 +465,11 @@ def _rules_block(
         _section("Phần 2. Who is writing", brain.CLASSIFY_RULES),
         _section("Phần 3. Each turn", brain.THINKING_RULES),
         _section("Bổ sung V5.3. Expert work on every request", brain.EXPERT_RULES),
+        *(
+            [_section("Bổ sung V5.5. Looking public facts up on the web", brain.WEB_RULES)]
+            if settings.AI_WEB_SEARCH_ENABLED
+            else []
+        ),
         _section("Phần 4. Identity and pronouns", identity),
         _section("Phần 5. Time and pacing", brain.TIME_RULES),
         _section("Phần 6. Format and writing", brain.FORMAT_RULES),
@@ -544,7 +551,10 @@ def build_stable_prompt(tenant, channel=None) -> str:
         "for one Zalo sticker sent after the text, e.g. 'haha', 'chúc ngủ ngon', 'cố lên', or "
         "'' for none), confidence, needs_human, handoff_reason, "
         "detected_intents (short English tags such as greeting, question, price, complaint, "
-        "booking, handoff), lead, image, song.\n" + LEAD_RULE + IMAGE_RULE + MUSIC_RULE
+        "booking, handoff), lead, image, song, web_query ('' unless a web lookup is needed).\n"
+        + LEAD_RULE
+        + IMAGE_RULE
+        + MUSIC_RULE
     )
 
 
@@ -586,36 +596,93 @@ _PARENT_WORDS = ("mẹ", "má", "bố")
 _CHILD_WORD = "con"
 FAMILY_SCAN_MESSAGES = 50
 
+#: A parent calling this account "con" without naming themself ("Nay bận không con?",
+#: "Con ơi", "con ăn cơm chưa con"): "con" closing a question or followed by "ơi".
+_CALLS_CHILD = re.compile(
+    r"(?:(?<!\w)con\s+ơi(?!\w)"
+    r"|(?<!\w)(?:không|chưa|nhé|nha|nhỉ|đi|à|hả|chứ|vậy|thế|sao|gì|đâu)\s+con\s*[?!.~]*\s*$)",
+    re.M,
+)
+
+#: Saved contact names that are a family title ("Con gái yêu", "Bố", "Mẹ yêu", "Vợ yêu").
+_FAMILY_NAME_WORDS = ("bố", "mẹ", "má", "con", "vợ", "chồng")
+
 
 def _word(text: str, word: str) -> bool:
     return re.search(rf"(?<!\w){word}(?!\w)", text) is not None
 
 
+def _lower(texts) -> str:
+    return unicodedata.normalize("NFC", "\n".join(t or "" for t in texts).lower())
+
+
+def family_pairing(conversation: Conversation) -> str:
+    """Why the code knows this chat is family ('' when it does not).
+
+    Bổ sung V5.4 (anh Sơn, 08/12/2026): the owner wrote "Nay bận không con?", the assistant
+    answered "Dạ, bố cần gì cứ nhắn con nhé", then on a question about Học viện AI it switched
+    to "mình ... Bạn". The father never wrote "bố" himself, so the check that only looked for
+    'mẹ/bố' in the contact's messages never fired and the pairing was not held. The pairing
+    now also comes from (a) the contact calling this account 'con' ("... không con?",
+    "con ơi"), (b) this account's own earlier replies using 'bố/mẹ' with 'con', (c) a saved
+    contact name that is a family title. Once found anywhere in the chat it holds for every
+    later reply, whatever the topic.
+    """
+    rows = list(
+        conversation.messages.order_by("-id").values_list("direction", "content")[
+            : FAMILY_SCAN_MESSAGES * 2
+        ]
+    )
+    inbound = _lower(t for d, t in rows if d == Message.Direction.INBOUND)
+    parent = [w for w in _PARENT_WORDS if _word(inbound, w)]
+    if parent and _word(inbound, _CHILD_WORD):
+        return f"their messages use '{parent[0]}' and 'con'"
+    if _CALLS_CHILD.search(inbound):
+        return "they call this account 'con'"
+    for direction, text in rows:
+        reply = _lower([text]) if direction == Message.Direction.OUTBOUND else ""
+        said = [w for w in _PARENT_WORDS if _word(reply, w)]
+        # "bố mẹ" together is talk about parents in general, not someone being addressed.
+        if said and _word(reply, _CHILD_WORD) and "bố mẹ" not in reply:
+            return f"earlier replies in this chat already call them '{said[0]}' and say 'con'"
+    name = unicodedata.normalize("NFC", (conversation.contact.display_name or "").lower()).split()
+    if name and name[0] in _FAMILY_NAME_WORDS:
+        return f"the saved contact name '{conversation.contact.display_name}' is a family title"
+    return ""
+
+
 def family_pronouns(conversation: Conversation) -> str:
-    """Hint when the chat shows a parent-child pairing (anh Sơn, 07/12/2026).
+    """Hint when the chat shows a family pairing (anh Sơn, 07/12/2026; V5.4 08/12/2026).
 
     The consultant once answered a mother who wrote "Con gái iu ơi ... trường mẹ" with
     "Tôi ... bác": the new-contact rule ("Tôi" + "Anh/Chị") beat the history. The pairing the
-    family already uses wins over that rule and over any guess from age.
+    family already uses wins over that rule and over any guess from age, and (V5.4) it holds
+    for every reply in the chat, also on work or knowledge questions.
     """
-    texts = list(
-        conversation.messages.filter(direction=Message.Direction.INBOUND)
-        .order_by("-id")
-        .values_list("content", flat=True)[:FAMILY_SCAN_MESSAGES]
-    )
-    text = unicodedata.normalize("NFC", " ".join(t or "" for t in texts).lower())
-    parent = [w for w in _PARENT_WORDS if _word(text, w)]
-    kin = bool(parent) and _word(text, _CHILD_WORD)
-    if not kin and conversation.contact.relationship_type != "family":
+    why = family_pairing(conversation)
+    if not why and conversation.contact.relationship_type != "family":
         return ""
     return (
         "this contact is family of this Zalo account's owner"
-        + (f" (their messages use '{parent[0]}' and 'con')" if kin else "")
+        + (f" ({why})" if why else "")
         + ". Use the family pairing from the history, not 'Tôi', 'Anh/Chị', 'bác' or 'cô': "
         "a parent who calls this account 'con' is called 'mẹ' or 'bố' (as they call "
         "themself) and you say 'con', e.g. 'Dạ con nhận được rồi ạ, con báo ngay nha mẹ'; "
-        "a child who says 'mẹ/bố' and 'con' is called 'con'." + _family_intro(conversation)
+        "a child who says 'mẹ/bố' and 'con' is called 'con'. "
+        + FAMILY_HOLD_RULE
+        + _family_intro(conversation)
     )
+
+
+#: Bổ sung V5.4: once family, every reply of the chat stays family (also in brain.py).
+FAMILY_HOLD_RULE = (
+    "Keep this same pairing in every reply of this chat, whatever the topic: work, business, "
+    "AI, the owner's company or school, prices, a fact you do not have. Never switch to "
+    "'mình/bạn' or 'Tôi/Anh-Chị' and never call them 'bạn'. The name on the 'Name' line is "
+    "this person: never speak of them in the third person ('anh Nguyễn Thế Sơn là ...') to "
+    "their face; e.g. 'Dạ phần này con chưa có "
+    "thông tin chính thức nên con không dám nói bừa ạ, bố cần con tìm hiểu giúp việc gì ạ?'."
+)
 
 
 def _family_intro(conversation: Conversation) -> str:

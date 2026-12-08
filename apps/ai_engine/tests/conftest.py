@@ -17,7 +17,11 @@ class LLMStub:
                 raise self.error
             return self.fast if kind == "fast" else self.main
 
-        for target in ("apps.ai_engine.pipeline", "apps.memory.services"):
+        for target in (
+            "apps.ai_engine.pipeline",
+            "apps.memory.services",
+            "apps.ai_engine.websearch",
+        ):
             monkeypatch.setattr(f"{target}.get_llm_provider", factory)
 
     def reply(self, text="Dạ em chào anh, em ghi nhận ạ.", **json_fields):
