@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from common.tenancy import TenantScopedSerializer
 
-from .models import Conversation, Message, PendingOwnerSend
+from .models import Conversation, ConversationNote, Message, PendingOwnerSend
 
 
 class ConversationSerializer(TenantScopedSerializer):
@@ -61,6 +61,26 @@ class ConversationSerializer(TenantScopedSerializer):
         if channel and contact and contact.channel_id != channel.pk:
             raise serializers.ValidationError({"contact": "Liên hệ không thuộc kênh này."})
         return attrs
+
+
+class ConversationNoteSerializer(serializers.ModelSerializer):
+    author_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConversationNote
+        fields = ["id", "conversation", "author", "author_name", "body", "created_at"]
+        read_only_fields = ["id", "conversation", "author", "author_name", "created_at"]
+
+    def get_author_name(self, obj) -> str:
+        if obj.author is None:
+            return ""
+        return obj.author.get_full_name() or obj.author.username
+
+    def validate_body(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Ghi chú trống.")
+        return value
 
 
 class MessageSerializer(serializers.ModelSerializer):

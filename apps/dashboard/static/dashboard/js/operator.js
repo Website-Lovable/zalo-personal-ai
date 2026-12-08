@@ -49,6 +49,7 @@ async function viewOperator() {
           t.is_active
             ? h("button", { class: "btn small ghost", text: "Vô hiệu hóa", "aria-label": "Vô hiệu hóa " + t.name, onclick: () => setActive(t, false) })
             : h("button", { class: "btn small", text: "Kích hoạt lại", "aria-label": "Kích hoạt lại " + t.name, onclick: () => setActive(t, true) }),
+          h("a", { class: "btn small ghost", href: `#/operator/tenants/${t.id}/skills`, text: "Kỹ năng AI", "aria-label": "Kỹ năng AI của " + t.name }),
           h("button", { class: "btn small ghost danger-text", text: "Xóa", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) })));
     const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
     const createForm = h("form", { class: "stack" },

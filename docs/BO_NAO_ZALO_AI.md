@@ -2847,6 +2847,18 @@ trước, bộ nhớ đệm, cuối cùng mới tìm web bằng mô hình rẻ. 
 | V5.6-3 | Tầng 3, tìm web bằng mô hình rẻ: việc tìm và đọc trang chạy trên Claude Haiku 5.5 (`AI_WEB_SEARCH_MODEL`), tối đa 2 lượt tìm, hết lượt thì trả lời từ kết quả đã có; câu trả lời cho khách vẫn do mô hình chính viết | code `websearch.lookup` + `.env` |
 | V5.6-4 | Trần chi phí: mỗi khách tối đa 5 lần tìm/ngày, mỗi tenant 40 lần/ngày và theo gói mỗi tháng (Basic 100, Pro 500, Enterprise 2.000); hết trần thì AI nói chưa có thông tin chắc chắn, không bịa | code `websearch._take_budget` + `.env` |
 
+## Bổ sung V6.0-GĐ2 (08/12/2026): công tắc kỹ năng AI theo từng tài khoản
+
+Không đổi quy tắc trả lời nào; chỉ thêm công tắc để mỗi tài khoản tự bật/tắt các kỹ năng tốn phí
+(Cài đặt › Trợ lý AI › Kỹ năng AI), trong trần do nhà cung cấp đặt (Operator Console) và trần
+`.env` của máy chủ. Kỹ năng tắt hoặc hết hạn mức tháng thì AI cư xử y như khi máy chủ tắt kỹ năng đó.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V6.0-1 | 7 kỹ năng có công tắc + hạn mức tháng riêng: xem ảnh, nghe tin thoại, xem video, tra cứu mạng, thiết kế ảnh, thu âm bài hát, gửi khách sang CRS. Tắt xem ảnh: AI nói không xem được ảnh và hỏi lại; tắt video: thả tim; tắt tin thoại: nhờ khách gõ chữ; tắt tra cứu: không có mục tra cứu trong prompt; tắt thiết kế/thu âm: chỉ gửi chữ (lời bài hát + hợp âm vẫn gửi); tắt CRS: không đẩy lead và không hứa gọi lại | code `apps/ai_engine/skills.py` |
+| V6.0-2 | "Thử AI" soạn câu trả lời cho một tin thử trong giao dịch luôn hủy: không lưu, không gửi | code `pipeline.preview_text` |
+| V6.0-3 | Ghi chú nội bộ trên hội thoại chỉ cho nhân viên đọc, không bao giờ đưa vào prompt | code `ConversationNote` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -2987,6 +2999,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.6-2 Đệm 7 ngày, giá/tin tức 6 giờ | code `websearch.cache_seconds` | (code, test_brain_v56.py) |
 | V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
 | V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
+| V6.0-1..3 Công tắc kỹ năng theo tài khoản, Thử AI không lưu, ghi chú nội bộ không vào prompt | code `skills`, `pipeline.preview_text` | (code, test_v60_ai_control.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

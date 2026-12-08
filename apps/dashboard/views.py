@@ -181,6 +181,7 @@ UI_PAGES = (
     "groups",
     "analytics",
     "settings",
+    "ai-settings",
     "account",
     "operator",
     "kpi",

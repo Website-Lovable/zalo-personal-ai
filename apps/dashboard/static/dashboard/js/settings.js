@@ -1,4 +1,4 @@
-/* Trợ lý Zalo AI admin UI — Cài đặt: menu, Trợ lý AI, Quy tắc trả lời, Tích hợp AIVA.
+/* Trợ lý Zalo AI admin UI — Cài đặt: menu, Quy tắc trả lời, Tích hợp AIVA (Trợ lý AI: ai-settings.js).
  * Classic script (no build step): top-level names are shared with the other UI files,
  * which load in order from app.html; app.js loads last and starts the app. */
 "use strict";
@@ -17,7 +17,7 @@ function viewMore() {
 function viewSettings() {
   current = null;
   const items = [
-    ["#/settings/ai", "Trợ lý AI", "Hồ sơ chủ tài khoản, phong cách giao tiếp, công khai là trợ lý"],
+    ["#/settings/ai", "Trợ lý AI", "Hồ sơ, giọng nói, kiến thức riêng, kỹ năng AI và thử hỏi AI"],
     ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt"],
     ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi"],
     ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],
@@ -29,79 +29,6 @@ function viewSettings() {
     ["#/help/terms", "Giải thích thuật ngữ", "Các từ trong ứng dụng, giải thích bằng lời thường"],
   ].filter(Boolean);
   mount(shell("Cài đặt", h("div", { class: "list" }, items.map(([href, t, d]) => h("a", { class: "card list-item", href }, h("strong", { text: t }), h("div", { class: "muted small", text: d }))))));
-}
-
-const lines = (v) => (Array.isArray(v) ? v.join("\n") : "");
-const TONE_GROUPS = ["family", "friend", "colleague", "customer", "partner", "acquaintance", "unknown"];
-const TONE_HINT = { family: "Ví dụ: ấm áp, gọi con là con, hay dặn dò", friend: "Ví dụ: thoải mái, hay đùa, xưng mình/cậu", colleague: "Ví dụ: ngắn gọn, đi thẳng việc", customer: "Ví dụ: lịch sự, xưng anh/em, tư vấn tận tình", partner: "Ví dụ: chuyên nghiệp, rõ ràng", acquaintance: "Ví dụ: thân thiện, lịch sự", unknown: "Ví dụ: lịch sự, hỏi xem cần giúp gì" };
-const toList = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
-
-async function viewSettingsAI() {
-  current = null;
-  await page("Trợ lý AI", async () => {
-    const [profile, style, control] = await Promise.all([api("/api/ai/profile/"), api("/api/ai/style/"), api("/api/ai/control/")]);
-    const ro = !can("admin");
-    const f = {
-      owner_name: h("input", { id: "owner_name", value: profile.owner_name || "", placeholder: "Ví dụ: Sơn" }),
-      owner_gender: select("owner_gender", L.owner_gender, profile.owner_gender || ""),
-      occupation: h("input", { id: "occupation", value: profile.occupation || "" }),
-      expertise: h("textarea", { id: "expertise", value: lines(profile.expertise_areas) }),
-      education: h("input", { id: "education", value: profile.education || "", placeholder: "Ví dụ: Thạc sĩ Quản trị kinh doanh" }),
-      traits: h("textarea", { id: "personality_traits", value: lines(profile.personality_traits), placeholder: "Vui vẻ\nThẳng thắn\nQuan tâm gia đình" }),
-      values: h("textarea", { id: "values_and_beliefs", value: profile.values_and_beliefs || "", placeholder: "Ví dụ: Giữ chữ tín, khách hàng là người nhà" }),
-      knowledge: h("textarea", { id: "custom_knowledge", value: profile.custom_knowledge || "", placeholder: "Dịch vụ, khung giá, câu hỏi khách hay hỏi, địa chỉ văn phòng, lịch làm việc..." }),
-      knowledge_url: h("input", { id: "knowledge_url", type: "url", value: profile.knowledge_url || "", placeholder: "Ví dụ: https://aitangtoc.com" }),
-      avoid: h("textarea", { id: "topics_to_avoid", value: lines(profile.topics_to_avoid) }),
-      formality: h("input", { id: "formality", type: "number", min: "1", max: "10", value: style.formality_level }),
-      emoji: select("emoji_usage", L.emoji, style.emoji_usage),
-      greeting: h("input", { id: "greeting", value: style.typical_greeting || "" }),
-      farewell: h("input", { id: "farewell", value: style.typical_farewell || "" }),
-      samples: h("textarea", { id: "samples", value: lines(style.sample_messages) }),
-      phrases: h("textarea", { id: "language_patterns", value: lines((style.language_patterns || {}).phrases), placeholder: "nhé\nok em\ncảm ơn em nhiều" }),
-      tone: Object.fromEntries(TONE_GROUPS.map((k) => [k, h("input", { id: "tone_" + k, value: (style.tone_by_relationship || {})[k] || "", placeholder: TONE_HINT[k] })])),
-      disclose: h("input", { type: "checkbox", id: "disclose", checked: control.disclose_ai_when_asked ? true : null }),
-      handoff: select("handoff_style", L.handoff_style, control.handoff_style || "natural"),
-      speak_as: select("speak_as", L.speak_as, control.speak_as || "owner"),
-      assistant_name: h("input", { id: "assistant_name", value: control.assistant_name || "", placeholder: "Ví dụ: Trợ lý AI của Cô Ưng Quyên" }),
-    };
-    if (ro) [...Object.values(f), ...Object.values(f.tone)].forEach((el) => { el.disabled = true; });
-    const save = h("button", { class: "btn primary block", text: "Lưu" });
-    save.addEventListener("click", async () => {
-      save.disabled = true;
-      try {
-        await api("/api/ai/profile/", { method: "PATCH", body: { owner_name: f.owner_name.value.trim(), owner_gender: f.owner_gender.value, occupation: f.occupation.value, expertise_areas: toList(f.expertise.value), education: f.education.value.trim(), personality_traits: toList(f.traits.value), values_and_beliefs: f.values.value.trim(), custom_knowledge: f.knowledge.value, knowledge_url: f.knowledge_url.value.trim(), topics_to_avoid: toList(f.avoid.value) } });
-        const tone = Object.fromEntries(Object.entries(f.tone).map(([k, el]) => [k, el.value.trim()]).filter(([, v]) => v));
-        const patterns = { ...(style.language_patterns || {}), phrases: toList(f.phrases.value) };
-        await api("/api/ai/style/", { method: "PATCH", body: { formality_level: Number(f.formality.value), emoji_usage: f.emoji.value, typical_greeting: f.greeting.value, typical_farewell: f.farewell.value, sample_messages: toList(f.samples.value), language_patterns: patterns, tone_by_relationship: tone } });
-        await api("/api/ai/control/", { method: "PATCH", body: { disclose_ai_when_asked: f.disclose.checked, handoff_style: f.handoff.value, speak_as: f.speak_as.value, assistant_name: f.assistant_name.value.trim() } });
-        toast("Đã lưu cài đặt AI.");
-      } catch (e) { toast(e.message, "error"); }
-      save.disabled = false;
-    });
-    return h("div", { class: "stack" },
-      h("div", { class: "banner info" }, "Bộ não Zalo AI (cách trả lời tự nhiên như người thật, xưng hô, an toàn, khi nào chờ bạn duyệt) đã áp dụng sẵn cho mọi tài khoản. Phần dưới đây chỉ để AI hiểu thêm về bạn: bạn là ai, làm nghề gì, nói chuyện thế nào. Không cần dán lại quy tắc của bộ não."),
-      h("div", { class: "card" }, h("h2", { text: "Hồ sơ chủ tài khoản" }),
-        field("Tên của bạn (AI dùng khi nhắc tới bạn với người nhắn)", f.owner_name),
-        field("Giới tính (để AI xưng bố/mẹ, anh/chị cho đúng)", f.owner_gender),
-        field("Nghề nghiệp / vai trò", f.occupation), field("Lĩnh vực chuyên môn (mỗi dòng một mục)", f.expertise),
-        field("Học vấn", f.education), field("Tính cách (mỗi dòng một nét)", f.traits), field("Quan điểm, giá trị sống", f.values),
-        field("Kiến thức riêng AI cần biết (dịch vụ, khung giá, câu hỏi thường gặp...)", f.knowledge),
-        field("Trang web của bạn (AI tự đọc mỗi tuần để trả lời về tổ chức của bạn trước khi tìm trên mạng)", f.knowledge_url),
-        h("p", { class: "muted", text: profile.knowledge_site_error ? "Chưa đọc được trang: " + profile.knowledge_site_error : (profile.knowledge_site_fetched_at ? "AI đã đọc trang lúc " + new Date(profile.knowledge_site_fetched_at).toLocaleString("vi-VN") + " (" + (profile.knowledge_site_text || "").length + " ký tự)." : (profile.knowledge_url ? "AI sẽ đọc trang trong ít phút sau khi lưu." : "")) }),
-        field("Chủ đề tránh nói (mỗi dòng một mục)", f.avoid)),
-      h("div", { class: "card" }, h("h2", { text: "Phong cách giao tiếp" }),
-        field("Mức trang trọng (1–10)", f.formality), field("Dùng emoji", f.emoji), field("Câu chào quen dùng", f.greeting),
-        field("Câu kết quen dùng", f.farewell), field("Từ ngữ, cách nói hay dùng (mỗi dòng một mục)", f.phrases),
-        field("Tin mẫu của bạn (mỗi dòng một tin)", f.samples)),
-      h("div", { class: "card" }, h("h2", { text: "Giọng điệu với từng nhóm người" }),
-        h("p", { class: "muted small", text: "Để trống nếu muốn AI tự nhận ra. AI dùng dòng đúng với mối quan hệ của người đang nhắn (sửa ở trang Liên hệ)." }),
-        ...TONE_GROUPS.map((k) => field(L.relationship[k], f.tone[k]))),
-      h("div", { class: "card stack" }, field("AI trả lời với vai trò", f.speak_as),
-        field("Tên trợ lý (khi trả lời với vai trò trợ lý)", f.assistant_name),
-        field("Khi nào AI chuyển cho bạn duyệt", f.handoff),
-        h("label", { class: "check", for: "disclose" }, f.disclose, "Khi khách hỏi thật lòng, trợ lý nói mình là trợ lý AI của bạn")),
-      ro ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : save);
-  });
 }
 
 async function viewSettingsRules() {

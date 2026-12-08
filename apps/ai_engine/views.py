@@ -1,7 +1,11 @@
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import extend_schema
-from rest_framework import viewsets
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import permissions, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -9,14 +13,16 @@ from apps.accounts.rbac import IsTenantMember, RolePermission
 from common.audit import log_action
 from common.tenancy import get_request_tenant
 
-from . import control, pipeline
+from . import control, explain, pipeline, skills
 from .llm import LLMError
 from .models import AIControl, AIReplyLog, CommunicationStyle, OwnerProfile
 from .serializers import (
     AIControlSerializer,
     AIReplyLogSerializer,
+    AISkillUpdateSerializer,
     CommunicationStyleSerializer,
     EmergencyStopSerializer,
+    OperatorAISkillUpdateSerializer,
     OwnerProfileSerializer,
     PreviewRequestSerializer,
     PreviewResponseSerializer,
@@ -145,25 +151,67 @@ class PreviewView(APIView):
 
         serializer = PreviewRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        conversation = get_object_or_404(
-            Conversation.objects.select_related("contact", "channel", "tenant"),
-            pk=serializer.validated_data["conversation"],
-            tenant=get_request_tenant(request),
-        )
+        data = serializer.validated_data
+        tenant = get_request_tenant(request)
         try:
-            decision, draft = pipeline.preview(conversation)
+            if data.get("text"):
+                channel = self._channel(tenant, data.get("channel"))
+                decision, draft, would_answer = pipeline.preview_text(
+                    tenant,
+                    channel,
+                    data["text"],
+                    data["relationship"],
+                    data.get("contact_name", ""),
+                )
+                log_action(
+                    "ai.preview_text",
+                    obj=channel,
+                    changes={"chars": len(data["text"]), "relationship": data["relationship"]},
+                    request=request,
+                )
+            else:
+                conversation = get_object_or_404(
+                    Conversation.objects.select_related("contact", "channel", "tenant"),
+                    pk=data["conversation"],
+                    tenant=tenant,
+                )
+                decision, draft = pipeline.preview(conversation)
+                would_answer = not decision.skip
         except LLMError as exc:
             return Response({"detail": f"Không gọi được mô hình AI: {exc}"}, status=502)
         return Response(
             {
                 "action": decision.action,
-                "skip": decision.skip,
+                "skip": not would_answer,
                 "reasons": decision.reasons,
                 "draft": draft.draft,
                 "confidence": draft.confidence,
                 "model": draft.model,
+                "decision_label": explain.DECISIONS.get(decision.action, decision.action),
+                "reasons_text": explain.reasons_text(decision.reasons),
+                "image": bool(draft.image),
+                "song": bool(draft.song),
+                "reaction": draft.reaction,
             }
         )
+
+    @staticmethod
+    def _channel(tenant, channel_id):
+        from apps.channels.models import Channel
+
+        channels = Channel.objects.for_tenant(tenant).alive()
+        if channel_id:
+            channel = channels.filter(pk=channel_id).first()
+            if channel is None:
+                raise NotFound("Không tìm thấy kênh.")
+            return channel
+        channel = (
+            channels.filter(status=Channel.Status.ACTIVE).order_by("-id").first()
+            or channels.order_by("-id").first()
+        )
+        if channel is None:
+            raise ValidationError({"detail": "Cần kết nối ít nhất một kênh Zalo để thử AI."})
+        return channel
 
 
 class AIReplyLogViewSet(viewsets.ReadOnlyModelViewSet):
@@ -171,8 +219,106 @@ class AIReplyLogViewSet(viewsets.ReadOnlyModelViewSet):
 
     serializer_class = AIReplyLogSerializer
     permission_classes = [IsTenantMember, RolePermission]
-    filterset_fields = ["outcome", "conversation", "decision"]
-    queryset = AIReplyLog.objects.all()
+    filterset_fields = ["outcome", "conversation", "decision", "output_message"]
+    queryset = AIReplyLog.objects.select_related("matched_rule")
 
     def get_queryset(self):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+
+    @extend_schema(
+        parameters=[OpenApiParameter("message", int, description="id tin AI đã gửi")],
+        responses=AIReplyLogSerializer,
+    )
+    @action(detail=False, methods=["get"])
+    def why(self, request):
+        """ "Vì sao?": the run behind one sent message (auto-sent or sent after approval)."""
+        try:
+            message_id = int(request.query_params.get("message", ""))
+        except ValueError as exc:
+            raise ValidationError({"message": "Cần id tin nhắn."}) from exc
+        run = (
+            self.get_queryset()
+            .filter(Q(output_message_id=message_id) | Q(approval__sent_message_id=message_id))
+            .order_by("-id")
+            .first()
+        )
+        if run is None:
+            raise NotFound("Không có nhật ký AI cho tin này.")
+        return Response(self.get_serializer(run).data)
+
+
+class AISkillsView(APIView):
+    """Kỹ năng AI: each paid skill with its switch, monthly cap, usage and cost (owner edits)."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    write_role = "owner"
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        return Response(_skills_payload(get_request_tenant(request)))
+
+    @extend_schema(request=AISkillUpdateSerializer, responses=OpenApiTypes.OBJECT)
+    def patch(self, request):
+        serializer = AISkillUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        tenant = get_request_tenant(request)
+        skill = data.pop("skill")
+        current = skills.setting_for(tenant, skill)
+        if current.operator_disabled and data.get("enabled"):
+            raise ValidationError({"detail": "Kỹ năng này đang bị nhà cung cấp khóa."})
+        cap = current.operator_cap
+        wanted = data.get("monthly_limit")
+        if cap is not None and wanted is not None and wanted > cap:
+            raise ValidationError({"monthly_limit": f"Tối đa {cap} mỗi tháng theo gói của bạn."})
+        setting = skills.update(tenant, skill, **data)
+        log_action(
+            "ai_skill.updated", obj=setting, changes={"skill": skill, **data}, request=request
+        )
+        return Response(_skills_payload(tenant))
+
+
+class OperatorAISkillsView(APIView):
+    """Operator Console: caps and blocks of one tenant's AI skills (Django staff only)."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    def _tenant(self, pk):
+        from apps.accounts.models import Tenant
+
+        return get_object_or_404(Tenant, pk=pk)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request, pk):
+        tenant = self._tenant(pk)
+        return Response(
+            {"tenant": {"id": tenant.pk, "name": tenant.name}, **_skills_payload(tenant)}
+        )
+
+    @extend_schema(request=OperatorAISkillUpdateSerializer, responses=OpenApiTypes.OBJECT)
+    def patch(self, request, pk):
+        tenant = self._tenant(pk)
+        serializer = OperatorAISkillUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        skill = data.pop("skill")
+        setting = skills.update(tenant, skill, **data)
+        log_action(
+            "operator.ai_skill_updated",
+            obj=setting,
+            changes={"skill": skill, "tenant_id": tenant.pk, **data},
+            request=request,
+            tenant=tenant,
+        )
+        return Response(
+            {"tenant": {"id": tenant.pk, "name": tenant.name}, **_skills_payload(tenant)}
+        )
+
+
+def _skills_payload(tenant) -> dict:
+    rows = skills.overview(tenant)
+    return {
+        "month": skills.month_start().strftime("%m/%Y"),
+        "results": rows,
+        "total_cost_vnd": sum(r["cost_this_month_vnd"] for r in rows),
+    }

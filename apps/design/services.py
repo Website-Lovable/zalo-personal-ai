@@ -61,7 +61,13 @@ def parse_request(llm_text: str) -> dict:
 
 
 def enabled_for(conversation) -> bool:
-    return bool(settings.AI_IMAGE_ENABLED) and conversation.channel.is_personal
+    from apps.ai_engine import skills
+
+    return (
+        bool(settings.AI_IMAGE_ENABLED)
+        and conversation.channel.is_personal
+        and skills.allowed(conversation.tenant_id, skills.DESIGN)
+    )
 
 
 def remaining_today(conversation, now=None) -> int:
@@ -113,6 +119,10 @@ def record_request(run, conversation, request: dict) -> DesignImage | None:
     )
     if status != DesignImage.Status.PENDING:
         log_action("design.image_refused", obj=design, changes={"status": status, "error": error})
+    else:
+        from apps.ai_engine import skills
+
+        skills.record_use(conversation.tenant_id, skills.DESIGN)
     return design
 
 
