@@ -82,6 +82,8 @@ const ICONS = {
   channel: "M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z",
   groups: "M12 11a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 12 11zm-5 2.5A3.5 3.5 0 1 0 3.5 10 3.5 3.5 0 0 0 7 13.5zm10 0A3.5 3.5 0 1 0 13.5 10 3.5 3.5 0 0 0 17 13.5zM12 13c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z",
   chart: "M4 20V10h3v10zm6 0V4h3v16zm6 0v-7h3v7z",
+  pulse: "M3 12h4l2-6 4 12 2-6h6v2h-4.6L13 20 9 8l-1 4H3z",
+  shield: "M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z",
   gear: "M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4L10.7 6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z",
 };
 const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
@@ -199,9 +201,11 @@ function onEvent(ev) {
     "ai.control": () => (ev.emergency_stop ? "AI đã dừng khẩn cấp" : "AI đã được bật lại"),
     "aiva.outbox_dead": () => "Một sự kiện gửi AIVA bị lỗi: " + ev.event,
     "channel.updated": () => (ev.status === "restricted" ? "Kênh " + ev.name + " bị hạn chế" : null),
+    // V6.0 GĐ4: urgent alerts also pop up as a system notification (health.js).
+    "alert.urgent": () => { browserNotify(ev); return "⚠ " + ev.title; },
   };
   const msg = messages[ev.type] && messages[ev.type]();
-  if (msg) toast(msg, ev.type === "aiva.outbox_dead" || ev.status === "restricted" ? "error" : "");
+  if (msg) toast(msg, ev.type === "aiva.outbox_dead" || ev.type === "alert.urgent" || ev.status === "restricted" ? "error" : "");
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
     loadStats();
@@ -237,10 +241,13 @@ const NAV = [
   { href: "#/channels", name: "Kênh Zalo", icon: "channel", match: /^#\/channels/, desktop: true, min: "admin" },
   { href: "#/groups", name: "Nhóm Zalo", icon: "groups", badge: "pending_group_drafts", match: /^#\/groups/, desktop: true, min: "team_lead" },
   { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true, min: "team_lead" },
-  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|operator)/, desktop: true },
-  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|channels|groups|analytics|settings|operator)/, mobile: true },
+  { href: "#/health", name: "Sức khỏe hệ thống", icon: "pulse", match: /^#\/health/, desktop: true, min: "admin" },
+  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|start|help)/, desktop: true },
+  { href: "#/operator", name: "Quản trị nền tảng", icon: "shield", match: /^#\/operator/, desktop: true, staff: true },
+  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|channels|groups|analytics|health|settings|start|help|operator)/, mobile: true },
 ];
-const navItems = () => NAV.filter((item) => !item.min || can(item.min));
+// `staff` items (the platform operator area) are only for platform staff, never for a tenant.
+const navItems = () => NAV.filter((item) => (!item.min || can(item.min)) && (!item.staff || (state.me && state.me.is_staff)));
 let current = null; // { live(ev) } of the visible page
 
 function shell(title, body) {

@@ -296,6 +296,12 @@ class SidecarAdapter(PersonalSessionAdapter):
         self._restore(channel)
         return "restored"
 
+    def session_live(self, channel) -> bool:
+        """Read-only: does the sidecar hold a live session for this channel? (health page;
+        unlike ``ensure_session`` this never restores anything)."""
+        status, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/state", timeout=3)
+        return bool(status == 200 and data.get("live"))
+
     def logout(self, channel) -> None:
         self._request("DELETE", f"/v1/sessions/{self._key(channel)}")
 

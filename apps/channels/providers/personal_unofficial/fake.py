@@ -159,6 +159,9 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     def logout(self, channel) -> None:
         FakePersonalAdapter.live.discard(channel.pk)
 
+    def session_live(self, channel) -> bool:
+        return channel.pk in FakePersonalAdapter.live
+
     def ensure_session(self, channel) -> str:
         if channel.pk in FakePersonalAdapter.live:
             return "live"

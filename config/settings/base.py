@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.integrations.crs",
     "apps.billing",
     "apps.kpi",
+    "apps.ops",
 ]
 
 MIDDLEWARE = [
@@ -500,6 +501,8 @@ ZALO_BOT_POLL_INTERVAL_SECONDS = int(env("ZALO_BOT_POLL_INTERVAL_SECONDS", "15")
 
 CELERY_BEAT_SCHEDULE = {
     "heartbeat": {"task": "common.tasks.heartbeat", "schedule": 60.0},
+    # Sức khỏe hệ thống (V6.0 GĐ4): "channel down" urgent alerts.
+    "ops-watch-channels": {"task": "apps.ops.tasks.watch_channels", "schedule": 300.0},
     "ai-expire-approvals": {
         "task": "apps.ai_engine.tasks.expire_approvals",
         "schedule": 300.0,

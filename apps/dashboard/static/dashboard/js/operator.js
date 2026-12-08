@@ -5,7 +5,7 @@
 
 async function viewOperator() {
   current = null;
-  await page("Operator Console", async () => {
+  await page("Quản trị nền tảng", async () => {
     const data = await api("/api/operator/tenants/");
     const rows = (data.results || []);
 
@@ -77,6 +77,7 @@ async function viewOperator() {
 
     const payments = await operatorPayments();
     return h("div", { class: "stack" },
+      operatorTabs("tenants"),
       h("div", { class: "card" },
         h("h2", { text: "Tạo tenant mới" }),
         h("p", { class: "muted small", text: "Khởi tạo tổ chức mới và tài khoản chủ sở hữu (owner) của họ." }),
@@ -140,3 +141,39 @@ async function operatorPayments() {
 }
 
 // --- KPI và hiệu quả (bộ não V4.4 mục 11-12) ----------------------------------------
+
+// --- Quản trị nền tảng: tabs + Sức khỏe nền tảng (V6.0 GĐ4) ---------------------------------
+// The operator area is separate from a tenant's own Cài đặt: it is only in the menu of platform
+// staff (is_staff) and covers every tenant.
+function operatorTabs(active) {
+  const tab = (key, href, text) => h("a", { class: "btn small" + (active === key ? " primary" : " ghost"), href, "aria-current": active === key ? "page" : null, text });
+  return h("div", { class: "row tabs", role: "tablist" },
+    tab("tenants", "#/operator", "Khách hàng và thanh toán"),
+    tab("health", "#/operator/health", "Sức khỏe nền tảng"));
+}
+
+async function viewOperatorHealth() {
+  current = null;
+  await page("Quản trị nền tảng", async () => {
+    const d = await api("/api/ops/platform/");
+    const m = d.machines, b = d.backup, sc = d.sidecar;
+    const line = (title, lv, text) => h("div", { class: "list-item row", "data-level": lv },
+      h("strong", { class: "grow", text: title }), h("span", { class: "small", text }), levelChip(lv));
+    const tenants = d.tenants.length
+      ? h("div", { class: "list" }, d.tenants.map((t) => h("div", { class: "list-item" },
+          h("div", { class: "row spread" }, h("strong", { text: t.name }), t.failed_24h ? chip(t.failed_24h + " tin lỗi 24h", "warn") : null),
+          ...t.channels_down.map((c) => h("p", { class: "small", text: "• " + c.name + ": " + c.problem })))))
+      : empty("Không có tài khoản nào đang có kênh hỏng hoặc tin lỗi.");
+    return h("div", { class: "stack" },
+      operatorTabs("health"),
+      h("div", { class: "card stack" },
+        h("h2", { text: "Dịch vụ chung" }),
+        h("div", { class: "list" },
+          line("Máy đang phục vụ", m.level, (m.leader || "không có") + (m.cluster ? " · chế độ hai máy" : " · một máy")),
+          line("Bộ xử lý nền (worker/beat)", m.worker_level, m.worker_seconds === null ? "chưa thấy hoạt động" : "báo cách đây " + m.worker_seconds + " giây"),
+          line("Bộ kết nối Zalo cá nhân", sc.level, sc.level === "off" ? "không dùng" : sc.reachable ? sc.sessions + " phiên" + (sc.active === false ? " · dự phòng" : "") : "không liên lạc được"),
+          line("Sao lưu gần nhất", b.level, b.at ? ago(b.at) : "chưa ghi nhận")),
+        h("p", { class: "muted small", text: m.standby_note })),
+      h("div", { class: "card stack" }, h("h2", { text: "Tài khoản đang có sự cố" }), tenants));
+  });
+}

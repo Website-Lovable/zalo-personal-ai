@@ -368,6 +368,12 @@ def _notify_zalo(config: CRSSettings, text: str) -> str:
     return "zalo:ok" if result.ok else f"zalo:failed:{result.error}"[:120]
 
 
+def notify_owner_zalo(config, text: str) -> str:
+    """Public entry for other apps (urgent alerts, apps/ops): send ``text`` to the owner
+    on Zalo. ``config`` needs ``tenant_id``, ``notify_channel`` and ``notify_zalo_user_id``."""
+    return _notify_zalo(config, text)
+
+
 def _record_notice(channel, recipient_id: str, text: str, result) -> None:
     """Store the notice as an app message in the owner's conversation on that channel.
 
