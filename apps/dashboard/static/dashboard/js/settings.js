@@ -24,7 +24,9 @@ function viewSettings() {
     can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần (mặc định tắt)"] : null,
     can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách"] : null,
     can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng"] : null,
-    (state.me && state.me.is_staff) ? ["#/operator", "Operator Console", "Quản lý tất cả tenants (staff only)"] : null,
+    can("admin") ? ["#/settings/alerts", "Cảnh báo khẩn", "Báo ngay qua Zalo và trình duyệt khi khách cần người, kênh ngừng, có khách nóng"] : null,
+    can("admin") ? ["#/start", "Cài đặt 5 bước", "Chọn mẫu theo ngành, giới thiệu trợ lý, kết nối Zalo, nhận cảnh báo, thử trả lời"] : null,
+    ["#/help/terms", "Giải thích thuật ngữ", "Các từ trong ứng dụng, giải thích bằng lời thường"],
   ].filter(Boolean);
   mount(shell("Cài đặt", h("div", { class: "list" }, items.map(([href, t, d]) => h("a", { class: "card list-item", href }, h("strong", { text: t }), h("div", { class: "muted small", text: d }))))));
 }

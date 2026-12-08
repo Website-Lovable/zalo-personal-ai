@@ -109,6 +109,7 @@ urlpatterns = [
     path("api/auth/", include(auth_urlpatterns)),
     path("api/billing/", include("apps.billing.urls")),
     path("api/kpi/", include("apps.kpi.urls")),
+    path("api/ops/", include("apps.ops.urls")),
     path("api/ai/profile/", OwnerProfileView.as_view(), name="ai-profile"),
     path("api/ai/style/", CommunicationStyleView.as_view(), name="ai-style"),
     path("api/ai/control/", AIControlView.as_view(), name="ai-control"),

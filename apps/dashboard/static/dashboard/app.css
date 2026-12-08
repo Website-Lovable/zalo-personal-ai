@@ -327,3 +327,30 @@ details.card[open] > summary { margin-bottom: 12px; }
 .dialog p { white-space: pre-line; }
 .dialog-actions { justify-content: flex-end; margin-top: 16px; }
 .inbox-tools .tabs { flex-wrap: wrap; overflow: visible; }
+
+/* --- V6.0 GĐ4: Sức khỏe hệ thống, hạn mức gói, cài đặt 5 bước, thuật ngữ ----------------- */
+.health-block[data-level="bad"] { border-left: 4px solid var(--danger); }
+.health-block[data-level="warn"] { border-left: 4px solid var(--warn); }
+.health-row[data-level="bad"] { background: var(--danger-soft); }
+.health-row[data-level="warn"] { background: var(--warn-soft); }
+.health-row { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.health-row .btn { align-self: flex-start; }
+.bars .fill.warn { background: var(--warn); }
+.bars .fill.bad { background: var(--danger); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; counter-reset: none; }
+.steps li a { display: inline-block; padding: 6px 10px; border-radius: 16px; border: 1px solid var(--border); font-size: 13px; text-decoration: none; color: inherit; }
+.steps li.done a { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.steps li.now a { background: var(--primary); color: var(--primary-ink, #fff); border-color: var(--primary); font-weight: 600; }
+.wizard-nav { margin-top: 4px; }
+.template-card.selected { outline: 2px solid var(--primary); }
+.template-card h3 { margin: 0; }
+.check-row { gap: 8px; align-items: flex-start; }
+.check-row input { margin-top: 3px; }
+.tabs { gap: 6px; flex-wrap: wrap; }
+.glossary-item p { margin: 4px 0 0; }
+@media (max-width: 640px) {
+  .steps.wizard { flex-direction: column; }
+  .steps.wizard li a { display: block; }
+}
+.health-list .row { gap: 8px; flex-wrap: wrap; align-items: center; }
+.health-list .grow { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }

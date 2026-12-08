@@ -6,9 +6,10 @@
 async function viewDashboard() {
   current = { live: () => viewDashboard() };
   await page("Hôm nay", async () => {
-    const [stats, data, activity, onboarding] = await Promise.all([
+    const [stats, data, activity, onboarding, healthBanner, quota] = await Promise.all([
       api("/api/dashboard/stats/"), api("/api/dashboard/analytics/?days=7"), api("/api/dashboard/activity/?limit=15"),
-      api("/api/dashboard/onboarding/"),
+      api("/api/ops/onboarding/").catch(() => null), healthStrip(),
+      can("admin") ? api("/api/ops/quota/").catch(() => null) : Promise.resolve(null),
     ]);
     setStats(stats);
     const kpi = (value, text, href, alert) => h(href ? "a" : "div", { class: "card kpi list-item" + (alert ? " alert" : ""), href }, h("div", { class: "value", text: typeof value === "string" ? value : fmtNum(value) }), h("div", { class: "label", text }));
@@ -19,19 +20,8 @@ async function viewDashboard() {
     const restricted = stats.channels_restricted ? h("a", { class: "banner warn", href: "#/channels", text: "⚠ " + stats.channels_restricted + " kênh Zalo đang bị hạn chế, AI không trả lời được trên kênh đó. Xem chi tiết →" }) : null;
     const idle = can("admin") && stats.channels > stats.channels_active + (stats.channels_restricted || 0)
       ? h("a", { class: "banner info", href: "#/channels", text: (stats.channels - stats.channels_active - (stats.channels_restricted || 0)) + " kênh chưa hoạt động (chưa kết nối hoặc đang tạm dừng). Xem →" }) : null;
-    const onboardingLinks = { channel: "#/channels", contact: "#/contacts", conversation: "#/conversations", staff: "#/settings/staff" };
-    const onboardingWidget = (!onboarding.all_done)
-      ? h("div", { class: "card" },
-          h("h2", { text: "🚀 Bắt đầu nhanh" }),
-          h("p", { class: "muted small", text: "Hoàn thành các bước sau để sử dụng đầy đủ tính năng." }),
-          h("ul", { class: "plain stack" },
-            ...onboarding.steps.map(step =>
-              h("li", { class: "check-item" + (step.done ? " ack" : "") },
-                h("span", { class: "chip " + (step.done ? "ok" : ""), text: step.done ? "✓" : "○" }),
-                step.done
-                  ? h("span", { text: step.label })
-                  : h("a", { href: onboardingLinks[step.id], text: step.label + " →" })))))
-      : null;
+    // V6.0 GĐ4: the 5-step setup replaces the old 4-item checklist.
+    const onboardingWidget = startCard(onboarding);
     const work = stats.work_total || 0;
     const workCard = h("a", { class: "card work-cta" + (work ? " alert" : " calm"), href: "#/work" },
       h("div", { class: "value", text: work ? fmtNum(work) : "✓" }),
@@ -46,8 +36,10 @@ async function viewDashboard() {
       h("span", { class: "muted", text: "›" }));
     return h("div", { class: "stack" },
       onboardingWidget,
-      restricted,
-      idle,
+      healthBanner,
+      quota ? quotaCard(quota, { compact: true }) : null,
+      healthBanner ? null : restricted,
+      healthBanner ? null : idle,
       workCard,
       h("div", { class: "kpis" },
         kpi(stats.hot_leads_open || 0, "🔥 Lead nóng đang mở", "#/conversations?view=hot", (stats.hot_leads_open || 0) > 0),
