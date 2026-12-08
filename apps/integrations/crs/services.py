@@ -80,7 +80,11 @@ def lead_reaches_owner(conversation: Conversation) -> bool:
     The lead push + owner notice is itself the handover to a person, so a consultant channel
     can answer "Thầy Sơn sẽ gọi lại" instead of going silent (anh Sơn, 07/12/2026).
     """
+    from apps.ai_engine import skills
+
     if not enabled() or _settings_for(conversation.tenant) is None:
+        return False
+    if not skills.allowed(conversation.tenant_id, skills.CRS_LEADS):
         return False
     inbound = (
         Message.objects.for_tenant(conversation.tenant)
@@ -141,7 +145,9 @@ def _merge_into_recent(tenant, phone: str, fields: dict, lead: dict) -> bool:
 
 def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CRSLead | None:
     """Record the lead the model spotted and queue its push. None when nothing to do."""
-    if not enabled() or not lead:
+    from apps.ai_engine import skills
+
+    if not enabled() or not lead or not skills.allowed(conversation.tenant_id, skills.CRS_LEADS):
         return None
     config = _settings_for(conversation.tenant)
     if config is None:
@@ -188,6 +194,7 @@ def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CR
         )
         if not created:
             return None
+        skills.record_use(conversation.tenant_id, skills.CRS_LEADS)
         log_action(
             "crs.lead_captured",
             obj=record,

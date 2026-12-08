@@ -202,3 +202,62 @@ class AIReplyLog(TimestampMixin, DataOriginMixin):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class AISkill(models.TextChoices):
+    """Paid AI skills a tenant can switch on or off (V6.0 GĐ2, apps/ai_engine/skills.py)."""
+
+    VISION = "vision", "Xem ảnh"
+    VOICE = "voice", "Nghe tin thoại"
+    VIDEO = "video", "Xem video"
+    WEB_SEARCH = "web_search", "Tra cứu trên mạng"
+    DESIGN = "design", "Thiết kế ảnh, thiệp"
+    MUSIC = "music", "Sáng tác bài hát (thu âm)"
+    CRS_LEADS = "crs_leads", "Gửi khách tiềm năng sang CRS"
+
+
+class AISkillSetting(TimestampMixin):
+    """One tenant's choice for one AI skill, inside the caps the operator sets.
+
+    The machine's .env flags stay the outer safety ceiling: a skill switched off there is off
+    for every tenant whatever is stored here. ``monthly_limit`` is the tenant's own cap,
+    ``operator_cap`` the operator's (staff) cap; the lower one applies, null = none.
+    """
+
+    tenant = models.ForeignKey("accounts.Tenant", on_delete=models.CASCADE, related_name="+")
+    skill = models.CharField(max_length=20, choices=AISkill.choices)
+    enabled = models.BooleanField(default=True)
+    monthly_limit = models.PositiveIntegerField(null=True, blank=True)
+    operator_cap = models.PositiveIntegerField(null=True, blank=True)
+    operator_disabled = models.BooleanField(default=False)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "skill"], name="uniq_ai_skill_per_tenant")
+        ]
+
+    def __str__(self):
+        return f"{self.skill}@{self.tenant_id}"
+
+
+class AISkillUsage(models.Model):
+    """How many times a skill was used by a tenant in a calendar month (local time)."""
+
+    tenant = models.ForeignKey("accounts.Tenant", on_delete=models.CASCADE, related_name="+")
+    skill = models.CharField(max_length=20, choices=AISkill.choices)
+    month = models.DateField()  # first day of the month
+    count = models.PositiveIntegerField(default=0)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "skill", "month"], name="uniq_ai_skill_usage_month"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.skill}@{self.tenant_id} {self.month:%m/%Y}: {self.count}"
