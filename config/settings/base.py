@@ -636,6 +636,8 @@ AI_WEB_SEARCH_MONTHLY_LIMITS = {
 # Stable facts are kept 7 days; prices, news, weather, schedules only 6 hours.
 AI_WEB_SEARCH_CACHE_SECONDS = int(env("AI_WEB_SEARCH_CACHE_SECONDS", str(7 * 24 * 3600)))
 AI_WEB_SEARCH_FRESH_CACHE_SECONDS = int(env("AI_WEB_SEARCH_FRESH_CACHE_SECONDS", str(6 * 3600)))
+# "Nothing found" is kept 1 hour only, so the same question can be searched again later.
+AI_WEB_SEARCH_MISS_CACHE_SECONDS = int(env("AI_WEB_SEARCH_MISS_CACHE_SECONDS", "3600"))
 # The owner's own website (Cài đặt > Trợ lý AI), read weekly into the owner knowledge.
 AI_KNOWLEDGE_SITE_MAX_CHARS = int(env("AI_KNOWLEDGE_SITE_MAX_CHARS", "6000"))
 AI_KNOWLEDGE_SITE_REFRESH_DAYS = int(env("AI_KNOWLEDGE_SITE_REFRESH_DAYS", "7"))

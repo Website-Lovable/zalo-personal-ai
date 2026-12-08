@@ -2843,8 +2843,8 @@ trước, bộ nhớ đệm, cuối cùng mới tìm web bằng mô hình rẻ. 
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
 | V5.6-1 | Tầng 1, kiến thức của chủ: mục "Kiến thức riêng" và trang web của chủ (Cài đặt › Trợ lý AI › "Trang web của bạn", vd aitangtoc.com; app tự đọc lại mỗi tuần, không tốn tiền AI) là nguồn cho mọi câu về tổ chức, người, khoá học, sản phẩm, giá, địa chỉ của chính chủ; trả lời từ đây trước, chỉ tìm web khi ở đây không có. Câu đã trả lời trong cuộc trò chuyện thì không tìm lại | prompt + code `apps/ai_engine/knowledge.py` |
-| V5.6-2 | Tầng 2, bộ nhớ đệm: kết quả tìm lưu 7 ngày; câu về giá, tin tức, thời tiết, lịch, kết quả, chứng khoán, vàng chỉ lưu 6 giờ | code `websearch.cache_seconds` |
-| V5.6-3 | Tầng 3, tìm web bằng mô hình rẻ: việc tìm và đọc trang chạy trên Claude Haiku 5.5 (`AI_WEB_SEARCH_MODEL`), tối đa 2 lượt tìm; câu trả lời cho khách vẫn do mô hình chính viết | code `websearch.lookup` + `.env` |
+| V5.6-2 | Tầng 2, bộ nhớ đệm (Redis, dùng chung mọi tiến trình): kết quả tìm lưu 7 ngày; câu về giá, tin tức, thời tiết, lịch, kết quả, chứng khoán, vàng chỉ lưu 6 giờ; "không tìm thấy" chỉ lưu 1 giờ và không kèm nguồn | code `websearch.cache_seconds` |
+| V5.6-3 | Tầng 3, tìm web bằng mô hình rẻ: việc tìm và đọc trang chạy trên Claude Haiku 5.5 (`AI_WEB_SEARCH_MODEL`), tối đa 2 lượt tìm, hết lượt thì trả lời từ kết quả đã có; câu trả lời cho khách vẫn do mô hình chính viết | code `websearch.lookup` + `.env` |
 | V5.6-4 | Trần chi phí: mỗi khách tối đa 5 lần tìm/ngày, mỗi tenant 40 lần/ngày và theo gói mỗi tháng (Basic 100, Pro 500, Enterprise 2.000); hết trần thì AI nói chưa có thông tin chắc chắn, không bịa | code `websearch._take_budget` + `.env` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)

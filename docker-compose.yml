@@ -10,6 +10,9 @@ x-app: &app
     DJANGO_SETTINGS_MODULE: config.settings.development
     DATABASE_URL: postgres://zalo:zalo@db:5432/zalo_ai
     REDIS_URL: redis://redis:6379/0
+    # One cache for web, worker and beat: web-lookup cache and caps, image caps, throttles
+    # (locmem is per process and lost on restart; measured on SONNGUYEN 08/12/2026).
+    CACHE_BACKEND: redis
     LLM_PROVIDER: mock
     ZALO_CHANNEL_BACKEND: mock
     ZALO_PERSONAL_UNOFFICIAL_ENABLED: "false"

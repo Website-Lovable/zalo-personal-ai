@@ -52,6 +52,25 @@ RESEARCH_SYSTEM = (
 _SPACES = re.compile(r"\s+")
 
 
+def research_system() -> str:
+    """RESEARCH_SYSTEM plus the search budget. Measured on SONNGUYEN (08/12): Haiku used its 2
+    searches, tried a third and answered 'not found' although the pages it had held the
+    answer, so it is told to answer from what it already found."""
+    uses = settings.AI_WEB_SEARCH_MAX_USES
+    return (
+        f"{RESEARCH_SYSTEM} You have at most {uses} searches: make the first one count (the "
+        "exact names plus what is asked, in Vietnamese). When the searches are used up, "
+        "answer from the results you already have; never say nothing was found when a "
+        "result you read states the fact."
+    )
+
+
+def is_not_found(text: str) -> bool:
+    """The researcher's 'nothing reliable' answer, however it is worded."""
+    norm = unicodedata.normalize("NFC", (text or "").strip()).lower()
+    return not norm or norm.startswith(("không tìm thấy", "chưa tìm thấy", "không có thông tin"))
+
+
 def enabled() -> bool:
     return bool(settings.AI_WEB_SEARCH_ENABLED)
 
@@ -172,7 +191,7 @@ def lookup(tenant, query: str, context: str = "", contact=None) -> dict | None:
             question += f"\n\nWho is asking (to pick the right organisation): {context}"
         answer: WebAnswer = get_llm_provider("main").search_web(
             question,
-            system=RESEARCH_SYSTEM,
+            system=research_system(),
             max_uses=settings.AI_WEB_SEARCH_MAX_USES,
             model=settings.AI_WEB_SEARCH_MODEL or None,
         )
@@ -181,16 +200,19 @@ def lookup(tenant, query: str, context: str = "", contact=None) -> dict | None:
         return None
     if answer.result is not None:
         record_usage(tenant, answer.result, purpose="web_search")
-    text = (answer.text or "").strip() or NOT_FOUND
+    text = (answer.text or "").strip()
     found = {
         "query": query,
         "text": text[:1500],
         "sources": [[s.url, s.title] for s in answer.sources],
     }
-    if text != NOT_FOUND and not found["sources"]:
-        # A claim with no page behind it is not a looked-up fact.
-        found["text"] = NOT_FOUND
-    cache.set(key, found, timeout=cache_seconds(query))
+    if is_not_found(text) or not found["sources"]:
+        # Nothing found, or a claim with no page behind it (not a looked-up fact): no sources
+        # are shown with it, and it is kept only briefly so the question can be tried again.
+        found = {"query": query, "text": NOT_FOUND, "sources": []}
+        cache.set(key, found, timeout=settings.AI_WEB_SEARCH_MISS_CACHE_SECONDS)
+    else:
+        cache.set(key, found, timeout=cache_seconds(query))
     return {**found, "cached": False}
 
 

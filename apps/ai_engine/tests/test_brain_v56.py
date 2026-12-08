@@ -343,3 +343,46 @@ def test_saving_new_url_reads_it_now(
     assert OwnerProfile.objects.get(tenant=tenant_a).knowledge_site_text == (
         "Giới thiệu Học viện AI"
     )
+
+
+# --- fixes after the real run on SONNGUYEN (08/12) ------------------------------------------
+
+
+def test_researcher_is_told_its_search_budget(llm, tenant_a, settings):
+    settings.AI_WEB_SEARCH_MAX_USES = 2
+    llm.reply()
+    websearch.lookup(tenant_a, "Chủ tịch nước Việt Nam hiện nay")
+    system = [c for c in llm.main.calls if "web_question" in c][0]["system"]
+    assert "at most 2 searches" in system
+    assert "answer from the results you already have" in system
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Không tìm thấy thông tin đáng tin cậy về câu hỏi này.",
+        "Chưa tìm thấy địa chỉ.",
+        "  ",
+    ],
+)
+def test_not_found_has_no_sources_and_short_cache(llm, tenant_a, settings, monkeypatch, text):
+    settings.AI_WEB_SEARCH_MISS_CACHE_SECONDS = 77
+    timeouts = []
+    real_set = cache.set
+
+    def spy(key, value, timeout=None, **kw):
+        if str(key).startswith("websearch:v2:"):
+            timeouts.append(timeout)
+        return real_set(key, value, timeout=timeout, **kw)
+
+    monkeypatch.setattr(websearch.cache, "set", spy)
+    llm.reply().canned_web = text
+    found = websearch.lookup(tenant_a, "Học viện AI Tăng Tốc địa chỉ")
+    assert found["text"] == websearch.NOT_FOUND and found["sources"] == []
+    assert timeouts == [77]
+
+
+def test_found_answer_keeps_sources(llm, tenant_a):
+    llm.reply().canned_web = "Chủ tịch nước là ông Tô Lâm (theo mae.gov.vn)."
+    found = websearch.lookup(tenant_a, "Chủ tịch nước Việt Nam hiện nay")
+    assert found["sources"] and "Tô Lâm" in found["text"]
