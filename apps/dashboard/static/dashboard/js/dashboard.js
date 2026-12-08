@@ -1,0 +1,138 @@
+/* Trợ lý Zalo AI admin UI — Tổng quan (home) page and its charts.
+ * Classic script (no build step): top-level names are shared with the other UI files,
+ * which load in order from app.html; app.js loads last and starts the app. */
+"use strict";
+
+async function viewDashboard() {
+  current = { live: () => viewDashboard() };
+  await page("Hôm nay", async () => {
+    const [stats, data, activity, onboarding] = await Promise.all([
+      api("/api/dashboard/stats/"), api("/api/dashboard/analytics/?days=7"), api("/api/dashboard/activity/?limit=15"),
+      api("/api/dashboard/onboarding/"),
+    ]);
+    setStats(stats);
+    const kpi = (value, text, href, alert) => h(href ? "a" : "div", { class: "card kpi list-item" + (alert ? " alert" : ""), href }, h("div", { class: "value", text: typeof value === "string" ? value : fmtNum(value) }), h("div", { class: "label", text }));
+    const control = can("admin") && !stats.emergency_stop
+      ? h("div", { class: "card row spread" }, h("div", { class: "grow" }, h("h2", { text: "Dừng khẩn cấp" }), h("p", { class: "muted small", text: "Tắt ngay mọi tin AI tự gửi trên tất cả kênh." })), h("button", { class: "btn danger", onclick: emergencyStop, text: "Dừng AI" }))
+      : null;
+    // Health first: a stopped channel means customers get no answer at all.
+    const restricted = stats.channels_restricted ? h("a", { class: "banner warn", href: "#/channels", text: "⚠ " + stats.channels_restricted + " kênh Zalo đang bị hạn chế, AI không trả lời được trên kênh đó. Xem chi tiết →" }) : null;
+    const idle = can("admin") && stats.channels > stats.channels_active + (stats.channels_restricted || 0)
+      ? h("a", { class: "banner info", href: "#/channels", text: (stats.channels - stats.channels_active - (stats.channels_restricted || 0)) + " kênh chưa hoạt động (chưa kết nối hoặc đang tạm dừng). Xem →" }) : null;
+    const onboardingLinks = { channel: "#/channels", contact: "#/contacts", conversation: "#/conversations", staff: "#/settings/staff" };
+    const onboardingWidget = (!onboarding.all_done)
+      ? h("div", { class: "card" },
+          h("h2", { text: "🚀 Bắt đầu nhanh" }),
+          h("p", { class: "muted small", text: "Hoàn thành các bước sau để sử dụng đầy đủ tính năng." }),
+          h("ul", { class: "plain stack" },
+            ...onboarding.steps.map(step =>
+              h("li", { class: "check-item" + (step.done ? " ack" : "") },
+                h("span", { class: "chip " + (step.done ? "ok" : ""), text: step.done ? "✓" : "○" }),
+                step.done
+                  ? h("span", { text: step.label })
+                  : h("a", { href: onboardingLinks[step.id], text: step.label + " →" })))))
+      : null;
+    const work = stats.work_total || 0;
+    const workCard = h("a", { class: "card work-cta" + (work ? " alert" : " calm"), href: "#/work" },
+      h("div", { class: "value", text: work ? fmtNum(work) : "✓" }),
+      h("div", { class: "grow" },
+        h("strong", { text: work ? "việc đang chờ bạn" : "Không có việc nào chờ bạn" }),
+        h("div", { class: "small muted", text: work
+          ? [stats.pending_escalations ? stats.pending_escalations + " khách cần người" : null,
+             (stats.pending_approvals - stats.pending_escalations) ? (stats.pending_approvals - stats.pending_escalations) + " tin chờ duyệt" : null,
+             stats.pending_owner_sends ? stats.pending_owner_sends + " tin chủ tự gửi" : null,
+             stats.pending_group_drafts ? stats.pending_group_drafts + " tin nhóm" : null].filter(Boolean).join(" · ")
+          : "AI đang tự trả lời. Việc mới sẽ hiện ở đây." })),
+      h("span", { class: "muted", text: "›" }));
+    return h("div", { class: "stack" },
+      onboardingWidget,
+      restricted,
+      idle,
+      workCard,
+      h("div", { class: "kpis" },
+        kpi(stats.hot_leads_open || 0, "🔥 Lead nóng đang mở", "#/conversations?view=hot", (stats.hot_leads_open || 0) > 0),
+        kpi(stats.messages_in_today, "Tin đến hôm nay", "#/conversations"),
+        kpi(stats.ai_auto_sent_today, "AI tự trả lời hôm nay", can("team_lead") ? "#/analytics" : null),
+        kpi(stats.conversations_taken_over, "Đang tiếp quản", "#/conversations?view=takeover")),
+      h("details", { class: "card more-stats" },
+        h("summary", { text: "Số liệu khác" }),
+        h("div", { class: "kpis" },
+          kpi(stats.conversations_assigned || 0, "Hội thoại có nhân viên", "#/conversations"),
+          kpi(stats.contacts_with_consent + "/" + stats.contacts, "Liên hệ đồng ý liên hệ", "#/contacts"),
+          kpi(stats.channels_active + "/" + stats.channels, "Kênh hoạt động", can("admin") ? "#/channels" : null),
+          kpi(stats.my_pending_approvals || 0, "Tin chờ duyệt giao cho tôi", "#/approvals"))),
+      control,
+      h("div", { class: "grid-2" },
+        h("div", { class: "card" }, h("h2", { text: "Tin nhắn 7 ngày" }), messageChart(data)),
+        h("div", { class: "card" }, h("h2", { text: "Hoạt động gần đây" }), activityList(activity.results))));
+  });
+}
+
+function messageChart(data) {
+  const W = 320, H = 150, pad = 22, n = data.days.length;
+  const series = [["inbound", "var(--muted)", "Tin đến"], ["ai_sent", "var(--primary)", "AI tự gửi"], ["approved_sent", "var(--ok)", "Đã duyệt gửi"]];
+  const max = Math.max(1, ...series.flatMap(([k]) => data.messages[k]));
+  const slot = (W - pad) / n, bw = Math.max(3, (slot - 6) / series.length);
+  const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Biểu đồ tin nhắn theo ngày" });
+  for (let i = 0; i <= 2; i++) {
+    const y = 8 + ((H - 30) * i) / 2;
+    svg.append(s("line", { x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border)" }));
+    svg.append(s("text", { x: 0, y: y + 3 }, String(Math.round(max * (1 - i / 2)))));
+  }
+  data.days.forEach((day, i) => {
+    series.forEach(([key, color], j) => {
+      const v = data.messages[key][i];
+      const bh = ((H - 30) * v) / max;
+      const rect = s("rect", { x: pad + i * slot + 3 + j * bw, y: 8 + (H - 30) - bh, width: bw - 1, height: Math.max(0, bh), fill: color, rx: 1 });
+      rect.append(s("title", {}, `${day}: ${v}`));
+      svg.append(rect);
+    });
+    svg.append(s("text", { x: pad + i * slot + slot / 2, y: H - 6, "text-anchor": "middle" }, day.slice(8, 10) + "/" + day.slice(5, 7)));
+  });
+  const legend = h("div", { class: "legend" }, series.map(([, color, name]) => h("span", {}, h("i", { style: null, "data-color": color }), name)));
+  // CSP forbids inline styles from attributes in strict mode; set colors via JS instead.
+  legend.querySelectorAll("i").forEach((el) => { el.style.background = el.dataset.color; });
+  return h("div", {}, svg, legend);
+}
+
+function lineChart(days, series) {
+  const W = 320, H = 110, pad = 28, n = days.length;
+  const max = Math.max(1, ...series.flatMap((sr) => sr.values));
+  const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Biểu đồ xu hướng" });
+  for (let i = 0; i <= 2; i++) {
+    const y = 8 + ((H - 25) * i) / 2;
+    svg.append(s("line", { x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border)" }));
+    svg.append(s("text", { x: 0, y: y + 3 }, String(Math.round(max * (1 - i / 2)))));
+  }
+  const xOf = (i) => pad + (i + 0.5) * (W - pad) / n;
+  const yOf = (v) => 8 + (H - 25) * (1 - v / max);
+  series.forEach(({ values, color }) => {
+    const pts = values.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+    svg.append(s("polyline", { points: pts, fill: "none", "stroke-width": "2", "stroke-linejoin": "round" }));
+    svg.lastElementChild.style.stroke = color;
+  });
+  const step = Math.max(1, Math.floor(n / 7));
+  days.forEach((day, i) => {
+    if (i % step === 0 || i === n - 1)
+      svg.append(s("text", { x: xOf(i).toFixed(1), y: H - 6, "text-anchor": "middle" }, day.slice(8, 10) + "/" + day.slice(5, 7)));
+  });
+  const legend = h("div", { class: "legend" }, series.map(({ color, name }) => h("span", {}, h("i", { "data-color": color }), name)));
+  legend.querySelectorAll("i").forEach((el) => { el.style.background = el.dataset.color; });
+  return h("div", {}, svg, legend);
+}
+
+function bars(entries, labeler) {
+  const max = Math.max(1, ...entries.map(([, v]) => v));
+  return h("div", { class: "bars" }, entries.map(([k, v]) => {
+    const fill = h("div", { class: "fill" });
+    fill.style.width = (100 * v) / max + "%";
+    return h("div", { class: "bar-row" }, h("span", { class: "ellipsis", text: labeler(k) }), h("div", { class: "track" }, fill), h("span", { class: "num", text: fmtNum(v) }));
+  }));
+}
+
+function activityList(items) {
+  if (!items.length) return empty("Chưa có hoạt động.");
+  return h("div", { class: "list" }, items.map((it) => h("div", { class: "row small" },
+    h("span", { class: "grow", text: it.label + (it.user ? " · " + it.user : "") }),
+    h("span", { class: "muted", text: fmtTime(it.at) }))));
+}

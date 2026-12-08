@@ -1,0 +1,60 @@
+/* Trợ lý Zalo AI admin UI — Liên hệ: list and contact detail.
+ * Classic script (no build step): top-level names are shared with the other UI files,
+ * which load in order from app.html; app.js loads last and starts the app. */
+"use strict";
+
+// Contacts -------------------------------------------------------------------------
+let contactQuery = "";
+async function viewContacts() {
+  current = null;
+  await page("Liên hệ", async () => {
+    const row = (c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
+      h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
+      h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")));
+    return searchableList({
+      placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
+      url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
+      row, emptyText: (q) => (q ? "Không tìm thấy liên hệ." : "Chưa có liên hệ."),
+    });
+  });
+}
+
+async function viewContact(id) {
+  current = null;
+  await page("Liên hệ", async () => {
+    const [c, memory] = await Promise.all([api(`/api/contacts/${id}/`), api(`/api/contacts/${id}/memory/`)]);
+    const name = h("input", { id: "display_name", value: c.display_name });
+    const rel = select("relationship_type", L.relationship, c.relationship_type);
+    const perm = select("reply_permission", L.reply_permission, c.reply_permission);
+    const notes = h("textarea", { id: "relationship_notes", value: c.relationship_notes || "" });
+    const consent = select("consent_status", L.consent, c.consent_status);
+    const source = select("consent_source", L.consent_source, c.consent_source || "");
+    const save = h("button", { class: "btn primary block", text: "Lưu thay đổi" });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      const body = { display_name: name.value, relationship_type: rel.value, reply_permission: perm.value, relationship_notes: notes.value };
+      if (consent.value !== c.consent_status || source.value !== (c.consent_source || "")) { body.consent_status = consent.value; body.consent_source = source.value; }
+      try { await api(`/api/contacts/${id}/`, { method: "PATCH", body }); toast("Đã lưu."); viewContact(id); }
+      catch (e) { toast(e.message, "error"); save.disabled = false; }
+    });
+    const readOnly = !can("admin");
+    if (readOnly) [name, rel, perm, notes, consent, source].forEach((el) => { el.disabled = true; });
+    return h("div", { class: "stack" },
+      h("div", { class: "card stack" },
+        h("div", { class: "row" }, h("h2", { class: "grow", text: c.display_name }), originChip(c.data_origin)),
+        h("dl", { class: "kv" },
+          h("dt", { text: "Phân khúc" }), h("dd", { text: label("segment", c.segment) }),
+          h("dt", { text: "Mã khách CRS" }), h("dd", { text: c.crs_customer_id || "—" }),
+          h("dt", { text: "NV phụ trách" }), h("dd", { text: c.owner_staff_ref || "—" }),
+          h("dt", { text: "Đồng ý lúc" }), h("dd", { text: fmtTime(c.consent_at) + (c.consent_source ? " (" + label("consent_source", c.consent_source) + ")" : "") }),
+          h("dt", { text: "Đã nhắn trước" }), h("dd", { text: c.has_messaged_first ? "Có" : "Chưa" }))),
+      h("div", { class: "card" },
+        field("Tên hiển thị", name), field("Quan hệ", rel), field("Quyền trả lời", perm), field("Ghi chú quan hệ", notes),
+        h("h3", { class: "field", text: "Đồng ý liên hệ (consent)" }),
+        h("p", { class: "muted small", text: "Chỉ đánh dấu “Đồng ý” khi có bằng chứng; luôn ghi nguồn. CRS là nguồn chính, thay đổi ở đây được báo sang CRS khi bật tích hợp." }),
+        field("Trạng thái", consent), field("Nguồn", source),
+        readOnly ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : h("div", { class: "field" }, save)),
+      h("div", { class: "card" }, h("h2", { text: "AI ghi nhớ về liên hệ này" }),
+        memory.results.length ? h("div", { class: "list" }, memory.results.map((m) => h("div", { class: "row small" }, h("span", { class: "grow", text: m.content }), chip("mức " + m.importance)))) : empty("Chưa có ghi nhớ.")));
+  });
+}

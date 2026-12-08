@@ -73,6 +73,35 @@ jobs:
           name: openapi-schema
           path: openapi.yaml
 
+  ui:
+    # Admin UI in a real browser (tests/ui, Playwright + Chromium): every page opens without
+    # script errors, the work inbox, the two-pane inbox, dialogs, menu by role.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: zalo_ai
+          POSTGRES_USER: zalo
+          POSTGRES_PASSWORD: zalo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U zalo -d zalo_ai"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://zalo:zalo@localhost:5432/zalo_ai
+      DJANGO_SETTINGS_MODULE: config.settings.test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt "playwright>=1.49"
+      - run: python -m playwright install --with-deps chromium
+      - run: pytest tests/ui --no-cov -p no:cacheprovider
+
   security:
     # Phase 5: dependency CVEs + Django deployment checklist on the production settings.
     runs-on: ubuntu-latest

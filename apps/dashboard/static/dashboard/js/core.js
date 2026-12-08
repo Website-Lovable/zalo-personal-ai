@@ -1,0 +1,404 @@
+/* Trợ lý Zalo AI admin UI — Shared core: labels, DOM helpers, API client, real-time events, page shell.
+ * Classic script (no build step): top-level names are shared with the other UI files,
+ * which load in order from app.html; app.js loads last and starts the app. */
+"use strict";
+
+const L = {
+  channel_type: { zalo_oa: "Zalo OA", zalo_bot: "Zalo Bot", zalo_personal: "Zalo cá nhân" },
+  channel_status: { active: "Hoạt động", paused: "Tạm dừng", restricted: "Bị hạn chế", disconnected: "Chưa kết nối" },
+  mode: { auto: "Tự động gửi", assist: "Soạn sẵn, chủ tự gửi" },
+  reply_permission: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
+  consent: { unknown: "Chưa rõ", granted: "Đồng ý liên hệ", withdrawn: "Đã rút đồng ý" },
+  consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ CRS", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },
+  relationship: { family: "Gia đình", friend: "Bạn bè", colleague: "Đồng nghiệp", customer: "Khách hàng", partner: "Đối tác", acquaintance: "Người quen", unknown: "Chưa rõ" },
+  segment: { b2b: "B2B", b2c: "B2C", unknown: "Chưa rõ" },
+  approval_status: { pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Từ chối", modified: "Duyệt có sửa", expired: "Hết hạn" },
+  approval_source: { inbound_reply: "Trả lời tin đến", aiva_outreach: "Tin chăm sóc từ Sales AI" },
+  message_type: { text: "Tin chữ", image: "[Ảnh]", file: "[Tệp]", sticker: "[Sticker]", location: "[Vị trí]", audio: "[Tin thoại]", video: "[Video]", other: "[Tin khác]" },
+  approval_kind: { draft: "Bản nháp", escalation: "Cần người xử lý" },
+  rule_action: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời", escalate: "Chuyển cấp trên" },
+  role: { owner: "Chủ tài khoản", admin: "Quản trị", team_lead: "Trưởng nhóm", staff: "Nhân viên", viewer: "Chỉ xem" },
+  group_status: { off: "Chưa bật", active: "Đang chạy", paused: "Tạm dừng", removed: "Bị mời ra khỏi nhóm" },
+  draft_status: { pending: "Chờ duyệt", approved: "Đã duyệt", sent: "Đã gửi", rejected: "Từ chối", expired: "Hết hạn" },
+  outcome: { sent: "Đã tự gửi", queued_for_owner: "Chờ chủ gửi", retry_scheduled: "Chờ gửi lại", need_approval: "Chờ duyệt", escalated: "Chuyển người", not_replied: "Không trả lời", skipped: "Bỏ qua", failed: "Lỗi" },
+  outbox: { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi, sẽ thử lại", dead: "Bỏ (quá số lần thử)" },
+  emoji: { never: "Không dùng", rarely: "Hiếm khi", sometimes: "Thỉnh thoảng", often: "Thường xuyên" },
+  owner_gender: { "": "Chưa chọn", male: "Nam", female: "Nữ" },
+  speak_as: { owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi (ví dụ: \"trợ lý của mẹ đây con\")", consultant: "Trợ lý tư vấn khách (ví dụ: \"Tôi là AI - Trợ lý Thầy Sơn\")" },
+  channel_speak_as: { "": "Theo Cài đặt › Trợ lý AI", owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi", consultant: "Trợ lý tư vấn khách (xưng tên trợ lý)" },
+  handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
+  handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
+  reason: (r) => {
+    const map = {
+      handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
+      llm_error: "Lỗi gọi AI", send_failed: "Gửi thất bại", aiva_outreach: "Sales AI đề xuất", group_default: "Theo nhóm",
+      contact_default: "Theo cài đặt liên hệ", nothing_to_answer: "Không có gì để trả lời", model_refused: "AI từ chối trả lời",
+    };
+    if (map[r]) return map[r];
+    if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + r.split(":").pop();
+    if (r.startsWith("rule:")) return "Quy tắc #" + r.split(":")[1];
+    if (r.startsWith("handoff:")) return "Lý do: " + label("handoff", r.slice(8));
+    if (r.startsWith("ignored_handoff:")) return "Bỏ qua đề nghị chuyển: " + label("handoff", r.slice(16));
+    if (r.startsWith("price_range:")) return "Hỏi giá (trả lời theo khung giá)";
+    if (r === "output:money_amount") return "Có số tiền ngoài khung giá";
+    if (r.startsWith("rate_limited")) return "Vượt giới hạn tốc độ";
+    if (r.startsWith("non_text")) return "Tin không phải văn bản";
+    return r;
+  },
+};
+const label = (group, value) => (L[group] && L[group][value]) || value || "—";
+
+// --- DOM helper -------------------------------------------------------------------
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value") el.value = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+const svgNS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...children) {
+  const el = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  for (const c of children) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+const ICONS = {
+  home: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+  check: "M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.5-1.5z",
+  chat: "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H8l-4 4V5a1 1 0 0 1 1-1z",
+  people: "M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.7 0-6 1.3-6 3.5V19h12v-2.5C14 14.3 10.7 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 1.9 2 3.4V19h5v-2.5c0-2.2-3.3-3.5-6-3.5z",
+  more: "M6 10a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2zm6 0a2 2 0 1 0 2 2 2 2 0 0 0-2-2z",
+  send: "M2 21l21-9L2 3v7l15 2-15 2z",
+  channel: "M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z",
+  groups: "M12 11a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 12 11zm-5 2.5A3.5 3.5 0 1 0 3.5 10 3.5 3.5 0 0 0 7 13.5zm10 0A3.5 3.5 0 1 0 13.5 10 3.5 3.5 0 0 0 17 13.5zM12 13c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z",
+  chart: "M4 20V10h3v10zm6 0V4h3v16zm6 0v-7h3v7z",
+  gear: "M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4L10.7 6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z",
+};
+const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
+
+const fmtTime = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  return sameDay
+    ? d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+const fmtNum = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("vi-VN"));
+
+function toast(message, kind) {
+  const el = h("div", { class: "toast" + (kind === "error" ? " error" : ""), text: message });
+  document.getElementById("toasts").append(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// --- Auth + API -------------------------------------------------------------------
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+};
+// dirty: the user typed into a field on the current page; live events must not redraw it.
+const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false };
+
+class ApiError extends Error {
+  constructor(status, data) {
+    super(apiMessage(data) || "Lỗi " + status);
+    this.status = status;
+    this.data = data;
+  }
+}
+function apiMessage(data) {
+  if (!data) return "";
+  if (typeof data === "string") return data;
+  if (data.detail) return typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+  const first = Object.entries(data)[0];
+  if (!first) return "";
+  const [field, value] = first;
+  return field + ": " + (Array.isArray(value) ? value.join(" ") : typeof value === "object" ? JSON.stringify(value) : value);
+}
+
+async function refreshAccess() {
+  if (!state.refresh) return false;
+  const res = await fetch("/api/auth/refresh-token/", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: state.refresh }),
+  });
+  if (!res.ok) return false;
+  const data = await res.json();
+  state.access = data.access;
+  if (data.refresh) { state.refresh = data.refresh; store.set("zai.refresh", data.refresh); }
+  return true;
+}
+
+async function api(path, opts = {}, retried = false) {
+  if (!state.access && state.refresh && !retried) await refreshAccess();
+  const headers = { Accept: "application/json" };
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (state.access) headers.Authorization = "Bearer " + state.access;
+  const res = await fetch(path, { method: opts.method || "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+  if (res.status === 401 && !retried && (await refreshAccess())) return api(path, opts, true);
+  if (res.status === 401) { logout(); throw new ApiError(401, { detail: "Phiên đăng nhập đã hết hạn." }); }
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data;
+}
+const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
+const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
+
+function logout() {
+  // Revoke the refresh token on the server (best effort) so a copied token stops working.
+  if (state.refresh) {
+    fetch("/api/auth/logout/", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: state.refresh }) }).catch(() => {});
+  }
+  state.access = null; state.refresh = null; state.me = null; store.set("zai.refresh", null);
+  if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
+  render();
+}
+
+// --- Real-time notifications --------------------------------------------------------
+let wsRetry = 0;
+async function connectWS() {
+  if (!state.me || state.ws) return;
+  let ticket;
+  try { ticket = await api("/api/notifications/ticket/", { method: "POST" }); } catch (e) { return scheduleWS(); }
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(proto + "//" + location.host + ticket.ws_path + "?ticket=" + encodeURIComponent(ticket.ticket));
+  state.ws = ws;
+  ws.onopen = () => { wsRetry = 0; setLive(true); };
+  ws.onmessage = (ev) => { try { onEvent(JSON.parse(ev.data)); } catch (e) { /* ignore */ } };
+  ws.onclose = () => { state.ws = null; setLive(false); scheduleWS(); };
+}
+function scheduleWS() {
+  if (!state.me) return;
+  wsRetry = Math.min(wsRetry + 1, 6);
+  setTimeout(connectWS, 1000 * 2 ** wsRetry);
+}
+function setLive(on) {
+  state.live = on;
+  const dot = document.getElementById("live-dot");
+  if (dot) { dot.classList.toggle("on", on); dot.title = on ? "Đang nhận thông báo trực tiếp" : "Mất kết nối thông báo, đang thử lại"; }
+}
+let refreshTimer = null;
+function onEvent(ev) {
+  const messages = {
+    "message.inbound": () => "Tin mới từ " + (ev.contact_name || "khách"),
+    "approval.created": () => (ev.kind === "escalation" ? "Cần người xử lý: " : ev.source === "aiva_outreach" ? "Sales AI gửi tin chăm sóc chờ duyệt: " : "Bản nháp chờ duyệt: ") + (ev.contact_name || ""),
+    "owner_send.created": () => "Có nháp mới trong hộp Chờ chủ gửi",
+    "ai.control": () => (ev.emergency_stop ? "AI đã dừng khẩn cấp" : "AI đã được bật lại"),
+    "aiva.outbox_dead": () => "Một sự kiện gửi AIVA bị lỗi: " + ev.event,
+    "channel.updated": () => (ev.status === "restricted" ? "Kênh " + ev.name + " bị hạn chế" : null),
+  };
+  const msg = messages[ev.type] && messages[ev.type]();
+  if (msg) toast(msg, ev.type === "aiva.outbox_dead" || ev.status === "restricted" ? "error" : "");
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    loadStats();
+    if (!current || !current.live) return;
+    // Never wipe a draft being edited: offer a reload instead of redrawing the page.
+    if (state.dirty && !current.keepsDrafts) showUpdateBar(ev); else current.live(ev);
+  }, 400);
+}
+function showUpdateBar(ev) {
+  const main = document.querySelector("main");
+  if (!main || document.getElementById("update-bar")) return;
+  const reload = h("button", { class: "btn small", text: "Tải lại" });
+  reload.addEventListener("click", async () => {
+    if (!await askConfirm("Tải lại trang? Nội dung bạn đang soạn sẽ mất.")) return;
+    state.dirty = false;
+    if (current && current.live) current.live(ev);
+  });
+  main.prepend(h("div", { id: "update-bar", class: "banner info", role: "status" },
+    h("span", { class: "grow", text: "Có cập nhật mới. Nội dung bạn đang soạn vẫn được giữ nguyên." }), reload));
+}
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest("main") && t.matches("textarea, input:not([type=search]), select")) state.dirty = true;
+});
+
+// --- Shell -------------------------------------------------------------------------
+// Menu by task, not by data table. `min` = lowest role that sees the item (staff get a short menu).
+const NAV = [
+  { href: "#/", name: "Hôm nay", icon: "home", match: /^#\/?$/ },
+  { href: "#/work", name: "Việc cần làm", short: "Việc", icon: "check", badge: "work_total", match: /^#\/(work|approvals|owner-sends)/ },
+  { href: "#/conversations", name: "Hội thoại", icon: "chat", match: /^#\/conversations/ },
+  { href: "#/contacts", name: "Liên hệ", icon: "people", match: /^#\/contacts/ },
+  { href: "#/channels", name: "Kênh Zalo", icon: "channel", match: /^#\/channels/, desktop: true, min: "admin" },
+  { href: "#/groups", name: "Nhóm Zalo", icon: "groups", badge: "pending_group_drafts", match: /^#\/groups/, desktop: true, min: "team_lead" },
+  { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true, min: "team_lead" },
+  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|operator)/, desktop: true },
+  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|channels|groups|analytics|settings|operator)/, mobile: true },
+];
+const navItems = () => NAV.filter((item) => !item.min || can(item.min));
+let current = null; // { live(ev) } of the visible page
+
+function shell(title, body) {
+  const hash = location.hash || "#/";
+  const nav = h("nav", { class: "nav", "aria-label": "Điều hướng chính" },
+    h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icon.svg", alt: "" }), h("span", { text: "Trợ lý Zalo AI" })),
+    navItems().map((item) => {
+      const count = item.badge && state.stats ? state.stats[item.badge] : 0;
+      return h("a", {
+        href: item.href,
+        class: (item.match.test(hash) ? "active " : "") + (item.desktop ? "desktop-only" : item.mobile ? "mobile-only" : ""),
+        "aria-current": item.match.test(hash) ? "page" : null,
+      }, icon(item.icon), h("span", { class: "nav-label", "data-short": item.short || item.name, text: item.name }), count ? h("span", { class: "badge", text: count > 99 ? "99+" : count, "data-badge": item.badge }) : null);
+    }));
+  const top = h("header", { class: "topbar" },
+    h("div", { class: "title" }, h("h1", { class: "ellipsis", text: title }), h("div", { class: "tenant ellipsis", text: (state.tenant ? state.tenant.name : "") + (state.me ? " · " + state.me.username + " (" + label("role", state.me.role) + ")" : "") })),
+    h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
+    h("button", { class: "btn ghost small", onclick: logout, text: "Đăng xuất" }));
+  const stop = state.stats && state.stats.emergency_stop
+    ? h("div", { class: "banner danger" }, h("strong", { text: "AI đang dừng khẩn cấp." }), h("span", { class: "grow", text: "Không có tin nào được AI tự gửi." }), can("admin") ? h("button", { class: "btn small", onclick: resumeAI, text: "Bật lại AI" }) : null)
+    : null;
+  return h("div", { class: "shell" }, top, nav, h("main", { class: "stack" }, stop, body));
+}
+
+// Everything waiting for a person, shown as one number on "Việc cần làm".
+function setStats(stats) {
+  stats.work_total = (stats.pending_approvals || 0) + (stats.pending_owner_sends || 0) + (stats.pending_group_drafts || 0);
+  state.stats = stats;
+  return stats;
+}
+async function loadStats() {
+  try {
+    setStats(await api("/api/dashboard/stats/"));
+    for (const el of document.querySelectorAll("[data-badge]")) {
+      const n = state.stats[el.dataset.badge] || 0;
+      el.textContent = n > 99 ? "99+" : n;
+      el.classList.toggle("hidden", !n);
+    }
+  } catch (e) { /* shown elsewhere */ }
+}
+
+async function emergencyStop() {
+  const reason = await askText("Lý do dừng khẩn cấp (không bắt buộc):", "");
+  if (reason === null) return;
+  try { await api("/api/ai/emergency-stop/", { method: "POST", body: { reason } }); toast("Đã dừng AI cho toàn bộ tài khoản."); await loadStats(); route(); }
+  catch (e) { toast(e.message, "error"); }
+}
+async function resumeAI() {
+  if (!await askConfirm("Bật lại AI? Các quy tắc duyệt vẫn được áp dụng.")) return;
+  try { await api("/api/ai/resume/", { method: "POST" }); toast("AI đã hoạt động lại."); await loadStats(); route(); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+// Redraw the visible page after an action (cards are shared by several pages).
+function refreshPage() { state.dirty = false; route(); }
+
+// --- Dialogs: replace the browser's confirm()/prompt() (unstyled, tiny on phones, and
+// the text cannot be read in full). Both return a Promise.
+function openDialog(build) {
+  return new Promise((resolve) => {
+    const dlg = h("dialog", { class: "dialog" });
+    let done = false;
+    const close = (value) => { if (done) return; done = true; dlg.close(); dlg.remove(); resolve(value); };
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(null); });
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) close(null); }); // click on the backdrop
+    const { body, focus } = build(close);
+    dlg.append(body);
+    document.body.append(dlg);
+    dlg.showModal();
+    if (focus) focus.focus();
+  });
+}
+const dialogText = (message) => h("div", { class: "stack-tight" }, String(message).split(/\n\n+/).map((para, i) =>
+  h(i === 0 ? "p" : "p", { class: i === 0 ? "dialog-title" : "muted", text: para })));
+const DANGER_WORDS = /xóa|xoá|dừng|từ chối|vô hiệu|thu hồi/i;
+function askConfirm(message, opts = {}) {
+  const danger = opts.danger !== undefined ? opts.danger : DANGER_WORDS.test(String(message).split("\n")[0]);
+  return openDialog((close) => {
+    const ok = h("button", { type: "button", class: "btn " + (danger ? "danger" : "primary"), text: opts.okText || "Đồng ý" });
+    const cancel = h("button", { type: "button", class: "btn ghost", text: opts.cancelText || "Hủy" });
+    ok.addEventListener("click", () => close(true));
+    cancel.addEventListener("click", () => close(false));
+    // A dangerous action starts on "Hủy", so a stray Enter does nothing harmful.
+    return { body: h("div", { class: "stack" }, dialogText(message), h("div", { class: "row dialog-actions" }, cancel, ok)), focus: danger ? cancel : ok };
+  }).then((v) => v === true);
+}
+function askText(message, defaultValue = "", opts = {}) {
+  return openDialog((close) => {
+    const input = h("input", { type: "text", value: defaultValue || "", "aria-label": String(message).split("\n")[0] });
+    const ok = h("button", { type: "submit", class: "btn primary", text: opts.okText || "Đồng ý" });
+    const cancel = h("button", { type: "button", class: "btn ghost", text: "Hủy" });
+    cancel.addEventListener("click", () => close(null));
+    const form = h("form", { class: "stack" }, dialogText(message), input, h("div", { class: "row dialog-actions" }, cancel, ok));
+    form.addEventListener("submit", (e) => { e.preventDefault(); close(input.value); });
+    return { body: form, focus: input };
+  });
+}
+
+// --- Generic pieces ----------------------------------------------------------------
+const loading = () => h("div", { class: "stack" }, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
+const empty = (text) => h("div", { class: "empty card flat", text });
+const errorBox = (e) => h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message });
+const chip = (text, kind) => h("span", { class: "chip " + (kind || ""), text });
+const originChip = (o) => (o === "demo" ? chip("demo", "info") : null);
+
+async function page(title, build) {
+  const holder = h("div", { class: "stack" }, loading());
+  mount(shell(title, holder));
+  try {
+    const content = await build();
+    holder.replaceChildren(content);
+  } catch (e) {
+    holder.replaceChildren(errorBox(e));
+  }
+}
+function mount(node) { state.dirty = false; document.getElementById("app").replaceChildren(node); }
+
+// "Tải thêm" button that follows the API's `next` page link and appends rows to `box`.
+function moreButton(box, next, renderRow) {
+  if (!next) return null;
+  const btn = h("button", { class: "btn block", text: "Tải thêm" });
+  let url = next;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      const u = new URL(url, location.origin);
+      const data = await api(u.pathname + u.search);
+      box.append(...data.results.map(renderRow));
+      url = data.next;
+      if (!url) btn.remove(); else btn.disabled = false;
+    } catch (e) { toast(e.message, "error"); btn.disabled = false; }
+  });
+  return btn;
+}
+// Search box + server-side results + "Tải thêm". Keeps the query across live redraws.
+async function searchableList(o) {
+  const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder });
+  const results = h("div", { class: "stack" });
+  let seq = 0;
+  const load = async () => {
+    const q = search.value.trim();
+    o.setQuery(search.value);
+    const mine = ++seq;
+    let data;
+    try { data = await api(o.url(q)); } catch (e) { if (mine === seq) results.replaceChildren(errorBox(e)); return; }
+    if (mine !== seq) return; // a newer search already answered
+    const box = h("div", { class: "list" }, data.results.map(o.row));
+    results.replaceChildren(data.results.length ? box : empty(o.emptyText(q)), moreButton(box, data.next, o.row) || "");
+  };
+  search.addEventListener("input", debounce(load, 300));
+  await load();
+  return h("div", { class: "stack" }, search, results);
+}
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+function select(name, options, value, attrs) {
+  return h("select", { name, id: name, ...(attrs || {}) }, Object.entries(options).map(([v, t]) => h("option", { value: v, selected: v === value ? true : null, text: t })));
+}
+const field = (labelText, control) => h("div", { class: "field" }, h("label", { for: control.id || null, text: labelText }), control);
+
+// --- Pages --------------------------------------------------------------------------

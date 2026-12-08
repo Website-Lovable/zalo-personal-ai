@@ -1,0 +1,296 @@
+/* Trợ lý Zalo AI admin UI — Pages without login: invite, login, password reset, pricing, register, verify email.
+ * Classic script (no build step): top-level names are shared with the other UI files,
+ * which load in order from app.html; app.js loads last and starts the app. */
+"use strict";
+
+async function viewAcceptInvite(token) {
+  current = null;
+  let invite;
+  try { invite = await fetch(`/api/auth/invite/${token}/`).then((r) => r.ok ? r.json() : Promise.reject(r)); }
+  catch (e) { mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Liên kết không hợp lệ" }), h("p", { class: "muted", text: "Link mời đã được dùng hoặc đã hết hạn." })))); return; }
+  const user = h("input", { id: "inv_username", autocomplete: "username", required: true, placeholder: "Tên đăng nhập" });
+  const name = h("input", { id: "inv_name", placeholder: "Tên hiển thị (không bắt buộc)" });
+  const pass = h("input", { id: "inv_password", type: "password", autocomplete: "new-password", required: true, placeholder: "Mật khẩu" });
+  const btn = h("button", { class: "btn primary block", type: "submit", text: "Tạo tài khoản" });
+  const err = h("div", { class: "banner danger small hidden" });
+  const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Tên hiển thị", name), field("Mật khẩu (tối thiểu 8 ký tự)", pass), err, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); btn.disabled = true; err.classList.add("hidden");
+    try {
+      const res = await fetch(`/api/auth/invite/${token}/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user.value, first_name: name.value, password: pass.value }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { err.textContent = apiMessage(data) || "Lỗi tạo tài khoản."; err.classList.remove("hidden"); btn.disabled = false; return; }
+      state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
+      await boot();
+    } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
+  });
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+    h("h1", { text: "Tạo tài khoản nhân viên" }),
+    h("p", { class: "muted", text: "Bạn được mời vào " + invite.tenant_name + " với vai trò " + label("role", invite.role) + (invite.email ? " (" + invite.email + ")" : "") + "." }),
+    form)));
+}
+
+// --- Login ---------------------------------------------------------------------------
+function viewLogin(errorText) {
+  current = null;
+  const user = h("input", { id: "username", autocomplete: "username", required: true });
+  const pass = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
+  const btn = h("button", { class: "btn primary block", type: "submit", text: "Đăng nhập" });
+  const err = h("div", { class: "banner danger small" + (errorText ? "" : " hidden"), text: errorText || "" });
+  const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Mật khẩu", pass), err, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/auth/login/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user.value, password: pass.value }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && data.code === "email_not_verified") { btn.disabled = false; viewCheckEmail(data.email, data.detail); return; }
+      if (!res.ok) throw new Error(res.status === 401 ? "Sai tên đăng nhập hoặc mật khẩu." : apiMessage(data));
+      state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
+      await boot();
+    } catch (e) {
+      err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false;
+    }
+  });
+  const logo = h("img", { class: "logo", src: document.querySelector("link[rel=icon]").href, alt: "" });
+  const forgot = h("a", { class: "small", href: "#/forgot-password", text: "Quên mật khẩu?" });
+  // Shown only when public signup is open (SELF_SIGNUP_ENABLED).
+  const signupBox = h("div", { class: "stack signup-cta hidden" },
+    h("div", { class: "divider small muted", text: "Chưa có tài khoản?" }),
+    h("a", { id: "btn_register", class: "btn block", href: "#/register", text: "Đăng ký" }),
+    h("a", { class: "small center-link pricing-link", href: "#/pricing" },
+      h("span", { text: "Xem bảng giá:" }),
+      h("span", { class: "pricing-link-plans" },
+        h("span", { text: "Base miễn phí" }),
+        h("span", { "aria-hidden": "true", text: "|" }),
+        h("span", { text: "Pro" }),
+        h("span", { "aria-hidden": "true", text: "|" }),
+        h("span", { text: "Enterprise" }))));
+  loadPlans().then((cfg) => { if (cfg.signup_enabled) signupBox.classList.remove("hidden"); }).catch(() => {});
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" }, logo, h("h1", { text: "Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Đăng nhập để quản lý trợ lý trả lời tin nhắn." }), form, forgot, signupBox)));
+  user.focus();
+}
+
+// --- Forgot / reset password (public pages) ------------------------------------------
+async function postPublic(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 429) throw new Error("Bạn đã yêu cầu quá nhiều lần. Vui lòng thử lại sau.");
+  if (!res.ok) throw new Error(apiMessage(data) || "Lỗi " + res.status);
+  return data;
+}
+const backToLogin = () => h("a", { class: "small", href: "#/", text: "← Quay lại đăng nhập" });
+
+function viewForgotPassword() {
+  current = null;
+  const email = h("input", { id: "fp_email", type: "email", autocomplete: "email", required: true, placeholder: "ten@congty.vn" });
+  const btn = h("button", { class: "btn primary block", type: "submit", text: "Gửi liên kết đặt lại" });
+  const msg = h("div", { class: "banner small hidden" });
+  const form = h("form", { class: "stack" }, field("Email tài khoản", email), msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); btn.disabled = true; msg.classList.add("hidden");
+    try {
+      const data = await postPublic("/api/auth/password-reset/", { email: email.value.trim() });
+      msg.className = "banner info small"; msg.textContent = data.detail;
+      form.replaceChildren(msg);
+    } catch (e) {
+      msg.className = "banner danger small"; msg.textContent = e.message; btn.disabled = false;
+    }
+  });
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+    h("h1", { text: "Quên mật khẩu" }),
+    h("p", { class: "muted", text: "Nhập email của tài khoản. Chúng tôi sẽ gửi liên kết để đặt mật khẩu mới (hiệu lực 30 phút)." }),
+    form, backToLogin())));
+  email.focus();
+}
+
+function viewResetPassword(uid, token) {
+  current = null;
+  const pass = h("input", { id: "rp_password", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const pass2 = h("input", { id: "rp_password2", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const btn = h("button", { class: "btn primary block", type: "submit", text: "Đặt mật khẩu mới" });
+  const msg = h("div", { class: "banner danger small hidden" });
+  const form = h("form", { class: "stack" }, field("Mật khẩu mới (tối thiểu 8 ký tự)", pass), field("Nhập lại mật khẩu mới", pass2), msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); msg.classList.add("hidden");
+    if (pass.value !== pass2.value) { msg.textContent = "Hai mật khẩu không khớp."; msg.classList.remove("hidden"); return; }
+    btn.disabled = true;
+    try {
+      const data = await postPublic("/api/auth/password-reset/confirm/", { uid, token, new_password: pass.value });
+      state.refresh = null; state.access = null; state.me = null; store.set("zai.refresh", null);
+      form.replaceChildren(h("div", { class: "banner info small", text: data.detail }), h("a", { class: "btn primary block", href: "#/", text: "Đăng nhập" }));
+    } catch (e) {
+      msg.textContent = e.message; msg.classList.remove("hidden"); btn.disabled = false;
+    }
+  });
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+    h("h1", { text: "Đặt lại mật khẩu" }),
+    h("p", { class: "muted", text: "Sau khi đổi, mọi phiên đăng nhập cũ của tài khoản sẽ bị đăng xuất." }),
+    form, backToLogin())));
+  pass.focus();
+}
+
+// --- Signup + pricing (public pages) -------------------------------------------------
+// The price list comes from /api/auth/plans/ (also says whether public signup is open).
+let plansCache = null;
+async function loadPlans() {
+  if (!plansCache) plansCache = fetch("/api/auth/plans/").then((r) => r.ok ? r.json() : Promise.reject(r)).catch((e) => { plansCache = null; throw e; });
+  return plansCache;
+}
+const limitLines = (l) => [
+  l.max_channels + " kênh Zalo",
+  l.max_users + " người dùng (nhân viên)",
+  Number(l.max_contacts).toLocaleString("vi-VN") + " liên hệ",
+];
+function planCard(plan, opts) {
+  const o = opts || {};
+  const head = h("div", { class: "row spread" }, h("h2", { text: plan.name }), o.badge ? chip(o.badge, o.badgeKind || "info") : null);
+  const price = h("div", { class: "plan-price" }, h("strong", { text: plan.price_vnd ? fmtVnd(plan.price_vnd) : "0đ" }), h("span", { class: "muted small", text: plan.price_vnd ? " /tháng" : " miễn phí" }));
+  const items = h("ul", { class: "plan-features" }, [...limitLines(plan.limits), ...plan.features].map((t) => h("li", { text: t })));
+  return h("div", { class: "card plan" + (o.selected ? " selected" : "") + (plan.code === "pro" ? " featured" : ""), "data-plan": plan.code, onclick: o.onclick || null },
+    head, price, h("p", { class: "muted small", text: plan.tagline }),
+    h("p", { class: "small plan-summary", text: limitLines(plan.limits).join(" · ") }), items, o.action || null);
+}
+const paymentNote = (online) => h("p", { class: "muted small", text: online
+  ? "Mọi tài khoản bắt đầu với gói Base miễn phí. Nâng cấp Pro / Enterprise và thanh toán trực tuyến qua cổng OnePay: thẻ ATM / tài khoản ngân hàng nội địa, thẻ VISA / Mastercard / JCB, Apple Pay, Google Pay, Samsung Pay hoặc quét mã QR. Gói mới có hiệu lực ngay khi thanh toán thành công."
+  : "Mọi tài khoản bắt đầu với gói Base miễn phí. Gói Pro và Enterprise được kích hoạt sau khi chúng tôi liên hệ và xác nhận thanh toán." });
+const fmtVnd = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
+
+async function viewPricing() {
+  current = null;
+  let cfg;
+  try { cfg = await loadPlans(); } catch (e) { mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Bảng giá" }), h("p", { class: "muted", text: "Không tải được bảng giá. Vui lòng thử lại." }), backToLogin()))); return; }
+  const myTier = state.tenant ? state.tenant.subscription_tier : null;
+  const rank = { basic: 0, pro: 1, enterprise: 2 };
+  const cards = cfg.plans.map((p) => planCard(p, {
+    badge: p.code === "pro" ? "Phổ biến" : myTier === p.code ? "Gói hiện tại" : null,
+    action: state.me
+      ? (p.code !== "basic" && rank[p.code] >= (rank[myTier] || 0) && can("owner") ? h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: myTier === p.code ? "Gia hạn" : "Nâng cấp ngay" }) : null)
+      : cfg.signup_enabled
+      ? h("a", { class: "btn block" + (p.code === "basic" ? " primary" : ""), href: "#/register?plan=" + p.code, text: p.code === "basic" ? "Dùng miễn phí" : "Đăng ký " + p.name })
+      : null,
+  }));
+  mount(h("div", { class: "login wide" }, h("div", { class: "stack signup" },
+    h("div", { class: "center stack" }, h("h1", { text: "Chọn gói phù hợp" }), h("p", { class: "muted", text: "Trợ lý AI trả lời tin nhắn Zalo thay bạn. Bắt đầu miễn phí, nâng cấp khi cần." })),
+    h("div", { class: "plan-grid" }, cards),
+    paymentNote(cfg.online_payment),
+    cfg.signup_enabled || state.me ? null : h("div", { class: "banner warn small", text: "Hiện chưa mở đăng ký trực tuyến. Vui lòng liên hệ chúng tôi để được tạo tài khoản." }),
+    h("div", { class: "center" }, state.me ? h("a", { class: "small", href: "#/settings/account", text: "← Về trang Tài khoản" }) : backToLogin()))));
+}
+
+async function viewRegister(planCode) {
+  current = null;
+  let cfg;
+  try { cfg = await loadPlans(); } catch (e) { cfg = null; }
+  if (!cfg || !cfg.signup_enabled) {
+    mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Đăng ký" }),
+      h("p", { class: "muted", text: "Hiện chưa mở đăng ký trực tuyến. Vui lòng liên hệ chúng tôi để được tạo tài khoản." }), backToLogin())));
+    return;
+  }
+  let chosen = cfg.plans.some((p) => p.code === planCode) ? planCode : "basic";
+  const picker = h("div", { class: "plan-grid compact" });
+  const drawPicker = () => picker.replaceChildren(...cfg.plans.map((p) => planCard(p, {
+    selected: p.code === chosen,
+    badge: p.code === chosen ? "Đã chọn" : null, badgeKind: "ok",
+    onclick: () => { chosen = p.code; drawPicker(); planHint.textContent = hintFor(chosen); },
+  })));
+  const hintFor = (code) => code === "basic"
+    ? "Bạn dùng gói Base miễn phí ngay sau khi kích hoạt email."
+    : cfg.online_payment
+      ? "Bạn bắt đầu với gói Base miễn phí. Sau khi kích hoạt email, vào Cài đặt › Tài khoản › Nâng cấp gói để thanh toán trực tuyến gói " + cfg.plans.find((p) => p.code === code).name + "."
+      : "Bạn bắt đầu với gói Base miễn phí. Chúng tôi sẽ liên hệ để kích hoạt gói " + cfg.plans.find((p) => p.code === code).name + " sau khi xác nhận thanh toán.";
+  const planHint = h("div", { class: "banner info small", text: hintFor(chosen) });
+  drawPicker();
+
+  const fullName = h("input", { id: "su_name", autocomplete: "name", required: true, maxlength: "150", placeholder: "Nguyễn Văn A" });
+  const email = h("input", { id: "su_email", type: "email", autocomplete: "email", required: true, placeholder: "ten@congty.vn" });
+  const phone = h("input", { id: "su_phone", type: "tel", autocomplete: "tel", placeholder: "0901 234 567 (không bắt buộc)" });
+  const company = h("input", { id: "su_company", autocomplete: "organization", required: true, maxlength: "255", placeholder: "VD: Cửa hàng Hoa Mai" });
+  const user = h("input", { id: "su_username", autocomplete: "username", required: true, maxlength: "150", pattern: "[A-Za-z0-9_.@+\\-]+", placeholder: "Không dấu, không dấu cách" });
+  const pass = h("input", { id: "su_password", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const pass2 = h("input", { id: "su_password2", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const terms = h("input", { id: "su_terms", type: "checkbox", required: true });
+  const err = h("div", { class: "banner danger small hidden" });
+  const btn = h("button", { class: "btn primary block", type: "submit", text: "Tạo tài khoản" });
+  const form = h("form", { class: "stack", novalidate: false },
+    h("h2", { text: "2. Thông tin của bạn" }),
+    field("Họ và tên", fullName), field("Email (để kích hoạt tài khoản)", email), field("Số điện thoại", phone),
+    field("Tên doanh nghiệp / cửa hàng", company), field("Tên đăng nhập", user),
+    field("Mật khẩu (tối thiểu 8 ký tự)", pass), field("Nhập lại mật khẩu", pass2),
+    h("label", { class: "check" }, terms, h("span", { text: "Tôi đồng ý với điều khoản sử dụng và cho phép lưu thông tin để quản lý tài khoản." })),
+    err, btn);
+  form.addEventListener("input", () => { state.dirty = true; });
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); err.classList.add("hidden");
+    if (pass.value !== pass2.value) { err.textContent = "Hai mật khẩu không khớp."; err.classList.remove("hidden"); return; }
+    btn.disabled = true;
+    try {
+      const data = await postPublic("/api/auth/register/", {
+        full_name: fullName.value.trim(), email: email.value.trim(), phone: phone.value.trim(),
+        tenant_name: company.value.trim(), username: user.value.trim(), password: pass.value,
+        plan: chosen, accept_terms: terms.checked,
+      });
+      if (!data.verification_required) {
+        state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
+        location.hash = "#/"; await boot(); return;
+      }
+      viewCheckEmail(data.email, data.detail);
+    } catch (e) {
+      err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false;
+    }
+  });
+  mount(h("div", { class: "login wide" }, h("div", { class: "stack signup" },
+    h("div", { class: "center stack" }, h("h1", { text: "Đăng ký Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Tạo tài khoản trong 1 phút. Không cần thẻ thanh toán." })),
+    h("div", { class: "card stack" }, h("h2", { text: "1. Chọn gói" }), picker, planHint),
+    h("div", { class: "card" }, form),
+    h("div", { class: "center small" }, h("span", { class: "muted", text: "Đã có tài khoản? " }), h("a", { href: "#/", text: "Đăng nhập" })))));
+  fullName.focus();
+}
+
+function resendBox(prefill) {
+  const email = h("input", { id: "rs_email", type: "email", autocomplete: "email", required: true, value: prefill || "", placeholder: "ten@congty.vn" });
+  const btn = h("button", { class: "btn block", type: "submit", text: "Gửi lại email kích hoạt" });
+  const msg = h("div", { class: "banner small hidden" });
+  const form = h("form", { class: "stack" }, prefill ? null : field("Email đã đăng ký", email), msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); btn.disabled = true;
+    try {
+      const data = await postPublic("/api/auth/register/resend/", { email: email.value.trim() });
+      msg.className = "banner info small"; msg.textContent = data.detail;
+    } catch (e) { msg.className = "banner danger small"; msg.textContent = e.message; }
+    setTimeout(() => { btn.disabled = false; }, 30000);
+  });
+  return form;
+}
+
+function viewCheckEmail(email, detail) {
+  current = null;
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+    h("h1", { text: "Kiểm tra email của bạn" }),
+    h("p", { text: detail || ("Chúng tôi đã gửi liên kết kích hoạt tới " + email + ".") }),
+    h("p", { class: "muted small", text: "Không thấy email? Hãy xem thư mục Spam / Quảng cáo, hoặc gửi lại." }),
+    resendBox(email), backToLogin())));
+}
+
+async function viewVerifyEmail(token) {
+  current = null;
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Đang kích hoạt tài khoản…" }))));
+  let res, data;
+  try {
+    res = await fetch("/api/auth/register/verify/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+    data = await res.json().catch(() => ({}));
+  } catch (e) { res = { ok: false, status: 0 }; data = { detail: "Không kết nối được máy chủ." }; }
+  if (res.ok) {
+    state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
+    location.hash = "#/"; await boot(); toast("Đã kích hoạt tài khoản. Chào mừng bạn!"); return;
+  }
+  const already = res.status === 409;
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" },
+    h("h1", { text: already ? "Tài khoản đã kích hoạt" : "Không kích hoạt được" }),
+    h("p", { class: "muted", text: apiMessage(data) || "Liên kết không hợp lệ." }),
+    already ? h("a", { class: "btn primary block", href: "#/", text: "Đăng nhập" })
+      : data && data.code === "deleted" ? h("a", { class: "btn primary block", href: "#/register", text: "Đăng ký lại" }) : resendBox(""),
+    already ? null : backToLogin())));
+}
+
+// --- Router + boot -----------------------------------------------------------------
