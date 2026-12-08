@@ -1,0 +1,142 @@
+/* Trợ lý Zalo AI admin UI — Operator Console (staff only).
+ * Classic script (no build step): top-level names are shared with the other UI files,
+ * which load in order from app.html; app.js loads last and starts the app. */
+"use strict";
+
+async function viewOperator() {
+  current = null;
+  await page("Operator Console", async () => {
+    const data = await api("/api/operator/tenants/");
+    const rows = (data.results || []);
+
+    // Create tenant form
+    const inTenant = h("input", { id: "op_tenant_name", type: "text", placeholder: "VD: Công ty ABC" });
+    const inUser = h("input", { id: "op_username", type: "text", placeholder: "VD: abc_owner" });
+    const inEmail = h("input", { id: "op_email", type: "email", placeholder: "owner@example.com (tuỳ chọn)" });
+    const inPass = h("input", { id: "op_password", type: "password", placeholder: "Tối thiểu 8 ký tự" });
+    const selTier = select("op_tier", { basic: "Base (miễn phí)", pro: "Pro", enterprise: "Enterprise" }, "basic");
+    const tierCell = (t) => {
+      const sel = select("tier_" + t.id, { basic: "Base", pro: "Pro", enterprise: "Enterprise" }, t.tier, { "aria-label": "Gói của " + t.name });
+      sel.addEventListener("change", async () => {
+        if (!await askConfirm(`Đổi gói của “${t.name}” sang ${sel.options[sel.selectedIndex].text}?\n\nChỉ đổi sau khi đã xác nhận thanh toán.`)) { sel.value = t.tier; return; }
+        try { await api(`/api/operator/tenants/${t.id}/`, { method: "PATCH", body: { tier: sel.value } }); toast("Đã đổi gói."); viewOperator(); }
+        catch (e) { toast(e.message, "error"); sel.value = t.tier; }
+      });
+      return h("td", {}, sel, t.requested_tier ? h("div", {}, chip("Yêu cầu: " + ({ pro: "Pro", enterprise: "Enterprise" }[t.requested_tier] || t.requested_tier), "warn")) : null,
+        t.self_signup ? h("div", { class: "muted small", text: "Tự đăng ký" }) : null);
+    };
+    // Disable = soft: users cannot log in and the AI stops replying, data and Zalo sessions are kept.
+    const setActive = async (t, active) => {
+      const msg = active
+        ? `Kích hoạt lại “${t.name}”?\n\nNgười dùng đăng nhập lại được và AI tiếp tục tự trả lời.`
+        : `Vô hiệu hóa “${t.name}”?\n\nNgười dùng của tenant này không đăng nhập được và AI ngừng tự trả lời ngay. Dữ liệu và kết nối Zalo được giữ nguyên, có thể kích hoạt lại bất cứ lúc nào.`;
+      if (!await askConfirm(msg)) return;
+      try { await api(`/api/operator/tenants/${t.id}/`, { method: "PATCH", body: { is_active: active } }); toast(active ? "Đã kích hoạt lại " + t.name + "." : "Đã vô hiệu hóa " + t.name + "."); viewOperator(); }
+      catch (e) { toast(e.message, "error"); }
+    };
+    // Delete = permanent: the tenant with all users, channels, contacts and conversations.
+    const deleteTenant = async (t) => {
+      if (!await askConfirm(`XÓA HẲN tenant “${t.name}”?\n\nToàn bộ dữ liệu sẽ bị xóa vĩnh viễn và KHÔNG khôi phục được: ${t.users} người dùng, ${t.channels} kênh Zalo (phiên Zalo sẽ bị dừng), liên hệ, hội thoại, tin nhắn.\n\nNếu chỉ muốn tạm dừng, hãy bấm "Vô hiệu hóa".`)) return;
+      const typed = await askText(`Để xác nhận, gõ lại đúng tên tenant: ${t.name}`, "");
+      if (typed === null) return;
+      if (typed.trim() !== t.name.trim()) { toast("Tên tenant không khớp, chưa xóa.", "error"); return; }
+      try { await api(`/api/operator/tenants/${t.id}/`, { method: "DELETE", body: { confirm_name: typed.trim() } }); toast("Đã xóa tenant " + t.name + "."); viewOperator(); }
+      catch (e) { toast(e.message, "error"); }
+    };
+    const actionsCell = (t) => t.protected
+      ? h("td", { class: "muted small", text: "Tài khoản quản trị" })
+      : h("td", {}, h("div", { class: "row" },
+          t.is_active
+            ? h("button", { class: "btn small ghost", text: "Vô hiệu hóa", "aria-label": "Vô hiệu hóa " + t.name, onclick: () => setActive(t, false) })
+            : h("button", { class: "btn small", text: "Kích hoạt lại", "aria-label": "Kích hoạt lại " + t.name, onclick: () => setActive(t, true) }),
+          h("button", { class: "btn small ghost danger-text", text: "Xóa", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) })));
+    const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
+    const createForm = h("form", { class: "stack" },
+      field("Tên tổ chức / doanh nghiệp", inTenant),
+      field("Tên đăng nhập chủ tài khoản", inUser),
+      field("Email (tuỳ chọn)", inEmail),
+      field("Mật khẩu tạm thời", inPass),
+      field("Gói dịch vụ", selTier),
+      createBtn);
+    createForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      createBtn.disabled = true;
+      try {
+        const body = {
+          tenant_name: inTenant.value,
+          username: inUser.value,
+          email: inEmail.value,
+          password: inPass.value,
+          tier: selTier.value,
+        };
+        const r = await api("/api/operator/tenants/", { method: "POST", body });
+        toast(`Đã tạo tenant "${r.name}" — tài khoản: ${r.owner_username}`);
+        viewOperator();
+      } catch (e) { toast(e.message, "error"); createBtn.disabled = false; }
+    });
+
+    const payments = await operatorPayments();
+    return h("div", { class: "stack" },
+      h("div", { class: "card" },
+        h("h2", { text: "Tạo tenant mới" }),
+        h("p", { class: "muted small", text: "Khởi tạo tổ chức mới và tài khoản chủ sở hữu (owner) của họ." }),
+        createForm),
+      h("div", { class: "card" },
+        h("h2", { text: "Danh sách tenants" }),
+        h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
+        h("div", { class: "table-wrap" },
+          h("table", { class: "data-table" },
+            h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }), h("th", { text: "Thao tác" }))),
+            h("tbody", {}, ...rows.map((t) => h("tr", {},
+              h("td", {}, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
+              tierCell(t),
+              h("td", { text: t.channels }), h("td", { text: t.users }),
+              h("td", { class: "muted small", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
+              h("td", {}, t.is_active ? chip("Active", "ok") : chip("Đã vô hiệu hóa", "danger")),
+              actionsCell(t)))))),
+      payments));
+  });
+}
+
+// Operator Console › Thanh toán: read-only list of every tenant's payment orders.
+const PAY_STATUS = { pending: ["Chờ thanh toán", "warn"], paid: ["Đã thanh toán", "ok"], failed: ["Không thành công", "danger"], expired: ["Hết hạn", ""] };
+const fmtVND = (n) => fmtNum(n) + " ₫";
+async function operatorPayments() {
+  const statusSel = select("op_pay_status", { "": "Tất cả trạng thái", pending: "Chờ thanh toán", paid: "Đã thanh toán", failed: "Không thành công", expired: "Hết hạn" }, "", { "aria-label": "Lọc theo trạng thái" });
+  const search = h("input", { type: "search", id: "op_pay_q", placeholder: "Tìm mã đơn, mã giao dịch, tên tenant", "aria-label": "Tìm đơn thanh toán" });
+  const summary = h("p", { class: "muted small" });
+  const body = h("div", {});
+  const row = (o) => h("tr", {},
+    h("td", {}, h("strong", { class: "mono", text: o.order_code }), h("div", { class: "muted small", text: fmtTime(o.created_at) }), o.sandbox ? chip("sandbox", "info") : null),
+    h("td", {}, h("span", { text: o.tenant_name }), h("div", { class: "muted small", text: "/" + o.tenant_slug + (o.created_by ? " · " + o.created_by : "") })),
+    h("td", { text: (TIER_NAME[o.tier] || o.tier) + " · " + o.months + " tháng" }),
+    h("td", { class: "num", text: fmtVND(o.amount_vnd) }),
+    h("td", {}, chip(...(PAY_STATUS[o.status] || [o.status, ""])), o.response_code && o.status !== "paid" ? h("div", { class: "muted small", text: "Mã " + o.response_code + (o.response_message ? ": " + o.response_message : "") }) : null),
+    h("td", { class: "mono small", text: o.provider_txn_no || "—" }),
+    h("td", { class: "small", text: o.period_end ? new Date(o.period_end).toLocaleDateString("vi-VN") : "—" }));
+  let seq = 0;
+  const load = async () => {
+    const mine = ++seq;
+    const params = new URLSearchParams({ page_size: "100" });
+    if (statusSel.value) params.set("status", statusSel.value);
+    if (search.value.trim()) params.set("q", search.value.trim());
+    let data;
+    try { data = await api("/api/operator/payments/?" + params); } catch (e) { if (mine === seq) body.replaceChildren(errorBox(e)); return; }
+    if (mine !== seq) return;
+    const sm = data.summary || {};
+    summary.textContent = `Tổng ${fmtNum(sm.total)} đơn · ${fmtNum(sm.paid)} đã thanh toán · ${fmtNum(sm.pending)} chờ thanh toán · Doanh thu thật (không tính sandbox): ${fmtVND(sm.paid_live_vnd)}. Đang hiển thị ${data.results.length}/${data.count}.`;
+    body.replaceChildren(data.results.length ? h("div", { class: "table-wrap" }, h("table", { class: "data-table" },
+      h("thead", {}, h("tr", {}, h("th", { text: "Mã đơn" }), h("th", { text: "Tài khoản" }), h("th", { text: "Gói" }), h("th", { text: "Số tiền" }), h("th", { text: "Trạng thái" }), h("th", { text: "Mã GD OnePay" }), h("th", { text: "Hiệu lực đến" }))),
+      h("tbody", {}, ...data.results.map(row)))) : empty("Chưa có đơn thanh toán nào."));
+  };
+  statusSel.addEventListener("change", load);
+  search.addEventListener("input", debounce(load, 300));
+  await load();
+  return h("div", { class: "card stack", id: "op-payments" },
+    h("h2", { text: "Thanh toán" }),
+    h("p", { class: "muted small", text: "Đơn thanh toán của tất cả tài khoản. Chỉ xem, không sửa. Hệ thống không lưu thông tin thẻ (thẻ nhập trên trang OnePay)." }),
+    h("div", { class: "row" }, statusSel, h("div", { class: "grow" }, search)),
+    summary, body);
+}
+
+// --- KPI và hiệu quả (bộ não V4.4 mục 11-12) ----------------------------------------

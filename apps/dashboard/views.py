@@ -165,7 +165,28 @@ UI_CSP = (
 )
 
 
-UI_ASSETS = ("dashboard/app.js", "dashboard/app.css")
+# Page scripts, in load order: shared core first, app.js (routes + start) last. They are
+# classic scripts, so top-level names are shared without a build step.
+UI_PAGES = (
+    "core",
+    "dashboard",
+    "work",
+    "approvals",
+    "conversations",
+    "owner-sends",
+    "contacts",
+    "channels",
+    "groups",
+    "analytics",
+    "settings",
+    "account",
+    "operator",
+    "kpi",
+    "staff",
+    "public",
+)
+UI_SCRIPTS = tuple(f"dashboard/js/{name}.js" for name in UI_PAGES) + ("dashboard/app.js",)
+UI_ASSETS = UI_SCRIPTS + ("dashboard/app.css",)
 
 
 @lru_cache(maxsize=1)
@@ -183,7 +204,11 @@ def asset_version():
 
 @never_cache
 def app_shell(request, path=""):
-    response = render(request, "dashboard/app.html", {"asset_version": asset_version()})
+    response = render(
+        request,
+        "dashboard/app.html",
+        {"asset_version": asset_version(), "ui_scripts": UI_SCRIPTS},
+    )
     response["Content-Security-Policy"] = UI_CSP
     response["X-Content-Type-Options"] = "nosniff"
     response["Referrer-Policy"] = "same-origin"

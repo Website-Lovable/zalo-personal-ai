@@ -12,6 +12,7 @@
   <noscript>Cần bật JavaScript để dùng giao diện quản trị.</noscript>
   <div id="app" aria-live="polite"></div>
   <div id="toasts" class="toasts" role="status"></div>
-  <script src="{% static 'dashboard/app.js' %}?v={{ asset_version }}" defer></script>
+  {% for script in ui_scripts %}<script src="{% static script %}?v={{ asset_version }}" defer></script>
+  {% endfor %}
 </body>
 </html>

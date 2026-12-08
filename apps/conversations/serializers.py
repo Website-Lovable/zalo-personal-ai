@@ -8,6 +8,19 @@ from .models import Conversation, Message, PendingOwnerSend
 class ConversationSerializer(TenantScopedSerializer):
     contact_name = serializers.CharField(source="contact.display_name", read_only=True)
     assigned_to_name = serializers.CharField(source="assigned_to.username", read_only=True)
+    # Filled from annotations of the list query (None when the object was loaded otherwise).
+    last_message = serializers.SerializerMethodField()
+
+    def get_last_message(self, obj) -> dict | None:
+        direction = getattr(obj, "last_direction", None)
+        if direction is None:
+            return None
+        return {
+            "text": getattr(obj, "last_text", "") or "",
+            "direction": direction,
+            "is_ai_generated": bool(getattr(obj, "last_is_ai", False)),
+            "message_type": getattr(obj, "last_type", "") or "",
+        }
 
     class Meta:
         model = Conversation
@@ -29,6 +42,7 @@ class ConversationSerializer(TenantScopedSerializer):
             "data_origin",
             "created_at",
             "updated_at",
+            "last_message",
         ]
         read_only_fields = [
             "id",
@@ -71,13 +85,22 @@ class MessageSerializer(serializers.ModelSerializer):
 
 
 class PendingOwnerSendSerializer(serializers.ModelSerializer):
+    # Who the owner must send it to, and what the customer wrote: without these the owner
+    # cannot tell which Zalo chat the draft belongs in.
+    contact_name = serializers.CharField(
+        source="conversation.contact.display_name", read_only=True, default=""
+    )
+    customer_text = serializers.CharField(source="reply_to.content", read_only=True, default="")
+
     class Meta:
         model = PendingOwnerSend
         fields = [
             "id",
             "channel",
             "conversation",
+            "contact_name",
             "reply_to",
+            "customer_text",
             "draft_text",
             "status",
             "handled_by",
