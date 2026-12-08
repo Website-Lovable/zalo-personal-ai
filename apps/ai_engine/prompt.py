@@ -137,6 +137,7 @@ REPLY_SCHEMA = {
         "poem": POEM_SCHEMA,
         "image": IMAGE_SCHEMA,
         "song": SONG_SCHEMA,
+        "web_query": {"type": "string"},
     },
     "required": [
         "reply",
@@ -151,6 +152,7 @@ REPLY_SCHEMA = {
         "poem",
         "image",
         "song",
+        "web_query",
     ],
     "additionalProperties": False,
 }
@@ -397,7 +399,7 @@ def _section(title: str, rules: list[str]) -> str:
 def _rules_block(
     profile: OwnerProfile | None, control: AIControl, tenant=None, channel=None
 ) -> str:
-    """The rules of bộ não V5.4 (brain.py), grouped by the parts of docs/BO_NAO_ZALO_AI.md."""
+    """The rules of bộ não V5.5 (brain.py), grouped by the parts of docs/BO_NAO_ZALO_AI.md."""
     avoid = (
         ", ".join(map(str, profile.topics_to_avoid)) if profile and profile.topics_to_avoid else ""
     )
@@ -463,6 +465,11 @@ def _rules_block(
         _section("Phần 2. Who is writing", brain.CLASSIFY_RULES),
         _section("Phần 3. Each turn", brain.THINKING_RULES),
         _section("Bổ sung V5.3. Expert work on every request", brain.EXPERT_RULES),
+        *(
+            [_section("Bổ sung V5.5. Looking public facts up on the web", brain.WEB_RULES)]
+            if settings.AI_WEB_SEARCH_ENABLED
+            else []
+        ),
         _section("Phần 4. Identity and pronouns", identity),
         _section("Phần 5. Time and pacing", brain.TIME_RULES),
         _section("Phần 6. Format and writing", brain.FORMAT_RULES),
@@ -544,7 +551,10 @@ def build_stable_prompt(tenant, channel=None) -> str:
         "for one Zalo sticker sent after the text, e.g. 'haha', 'chúc ngủ ngon', 'cố lên', or "
         "'' for none), confidence, needs_human, handoff_reason, "
         "detected_intents (short English tags such as greeting, question, price, complaint, "
-        "booking, handoff), lead, image, song.\n" + LEAD_RULE + IMAGE_RULE + MUSIC_RULE
+        "booking, handoff), lead, image, song, web_query ('' unless a web lookup is needed).\n"
+        + LEAD_RULE
+        + IMAGE_RULE
+        + MUSIC_RULE
     )
 
 

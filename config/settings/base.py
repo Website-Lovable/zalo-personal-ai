@@ -607,6 +607,13 @@ AI_IMAGE_DAILY_LIMIT_PER_TENANT = int(env("AI_IMAGE_DAILY_LIMIT_PER_TENANT", "30
 AI_IMAGE_DAILY_LIMIT_PER_CONTACT = int(env("AI_IMAGE_DAILY_LIMIT_PER_CONTACT", "3"))
 # How many of the contact's own photos one design may hold (bộ não V5.3).
 AI_IMAGE_MAX_PHOTOS = int(env("AI_IMAGE_MAX_PHOTOS", "4"))
+
+# Bộ não V5.5: the AI looks public facts up on the web itself (apps/ai_engine/websearch.py).
+AI_WEB_SEARCH_ENABLED = env("AI_WEB_SEARCH_ENABLED", "true").lower() in ("1", "true", "yes")
+AI_WEB_SEARCH_MAX_USES = int(env("AI_WEB_SEARCH_MAX_USES", "3"))
+AI_WEB_SEARCH_DAILY_LIMIT = int(env("AI_WEB_SEARCH_DAILY_LIMIT", "40"))
+AI_WEB_SEARCH_CACHE_SECONDS = int(env("AI_WEB_SEARCH_CACHE_SECONDS", str(24 * 3600)))
+AI_WEB_SEARCH_MAX_QUERY_CHARS = int(env("AI_WEB_SEARCH_MAX_QUERY_CHARS", "200"))
 # Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
 AI_IMAGE_FONT_BOLD = env(
     "AI_IMAGE_FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"

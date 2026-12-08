@@ -1,7 +1,7 @@
-# Bộ não Zalo AI V5.4 — sổ tay quy tắc trả lời chính thức
+# Bộ não Zalo AI V5.5 — sổ tay quy tắc trả lời chính thức
 
-> **Bản đang dùng: V5.4 (08/12/2026)** = V5.0 bên dưới + Bổ sung V5.1, V5.2, V5.3, V5.4 (cuối file). Bản chính
-> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.4.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
+> **Bản đang dùng: V5.5 (08/12/2026)** = V5.0 bên dưới + Bổ sung V5.1, V5.2, V5.3, V5.4, V5.5 (cuối file). Bản chính
+> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.5.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
 > mới nhất (`BRAIN_VERSION` trong `apps/ai_engine/brain.py`).
 
 > **Hiệu lực từ 07/12/2026.** Theo yêu cầu của anh Nguyễn Thế Sơn, bản V5.0 dưới đây **thay thế hoàn
@@ -2820,6 +2820,19 @@ Ghi chú: thông tin Học viện AI (địa chỉ, chủ tịch, giám đốc k
 Cài đặt › Trợ lý AI › "Kiến thức riêng" thì AI dùng được; chưa có thì AI nói chưa có thông tin chính
 thức (vẫn xưng đúng "con/bố").
 
+## Bổ sung V5.5 (08/12/2026): AI tự tìm thông tin công khai trên mạng
+
+Anh Sơn (08/12): "em là ZALO AI toàn năng ... các thông tin này em phải tự tìm kiếm trên hệ thống mạng
+xã hội để ra đáp án chứ" — khi được hỏi "Học viện AI ở đâu, ai là chủ tịch, ai là giám đốc kinh doanh",
+AI không được trả lời "chưa có dữ liệu" hay đòi anh gửi thông tin, mà phải tự tìm.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.5-1 | Khách hỏi thông tin công khai mà hồ sơ chủ, bộ nhớ, lịch sử chat không có (tổ chức, trường, công ty ở đâu, ai lãnh đạo, chức danh người của công chúng, sản phẩm, sự kiện, giờ mở cửa, tin mới): AI ghi câu tìm vào trường `web_query`, app tìm trên mạng (công cụ web search của Claude, tối đa 3 lượt tìm) rồi AI viết lại câu trả lời từ kết quả | code `apps/ai_engine/websearch.py`, `pipeline.generate_draft` + prompt |
+| V5.5-2 | Chỉ dùng điều trang web nói rõ, có nguồn; ưu tiên trang chính thức, đăng ký doanh nghiệp, báo uy tín; nguồn mâu thuẫn hay không thấy thì nói thật "chưa tìm thấy thông tin đáng tin cậy", không đoán tên, địa chỉ, con số; tên ngắn hay trùng ("Học viện AI" có nhiều tổ chức) thì nói rõ thông tin thuộc tổ chức nào, không gộp, không trình bày tổ chức khác như tổ chức được hỏi; thông tin trong hồ sơ chủ thắng thông tin trên mạng | prompt tìm kiếm (`RESEARCH_SYSTEM`) + prompt trả lời |
+| V5.5-3 | Không bao giờ đưa điều riêng tư vào câu tìm: tên người nhà, khách, số điện thoại, địa chỉ riêng, sức khoẻ, tiền bạc; code còn che số và email trước khi tìm | prompt + code `websearch.clean_query` |
+| V5.5-4 | Giới hạn chi phí: kết quả lưu 24 giờ (hỏi lại không tìm lại), mỗi tenant tối đa 40 lần tìm/ngày (`AI_WEB_SEARCH_DAILY_LIMIT`), tắt được bằng `AI_WEB_SEARCH_ENABLED=false` | code + `.env` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -2953,6 +2966,9 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.4-1 Nhận ra người nhà khi khách gọi "con", khi câu trước đã xưng "con", khi tên lưu là danh xưng gia đình | code `prompt.family_pairing` | (code, test_brain_v54.py) |
 | V5.4-2 Giữ cặp xưng hô suốt cuộc trò chuyện, kể cả câu hỏi công việc | prompt, mọi kênh | `the pairing holds for the whole chat`, `A knowledge or business question from family is still family` |
 | V5.4-3 Không nói về người đang chat như người thứ ba | prompt, mọi kênh | `never speak of them in the third person to their face` |
+| V5.5-1 Tự tìm thông tin công khai trên mạng | code `websearch` + prompt | `look it up yourself`, `put a short search query in 'web_query'` |
+| V5.5-2 Chỉ dùng điều trang web nói, không bịa, không nhầm tổ chức trùng tên | prompt | `answer from its result only`, `never invent a name, address or number`, `another organisation with a similar name` |
+| V5.5-3 Không đưa điều riêng tư vào câu tìm | prompt + code | `Never put anything private in 'web_query'` |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

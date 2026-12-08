@@ -9,7 +9,7 @@ import pytest
 from django.test import override_settings
 from django.utils import timezone
 
-from apps.ai_engine import pipeline, style
+from apps.ai_engine import brain, pipeline, style
 from apps.ai_engine.llm import LLMError
 from apps.ai_engine.models import AIReplyLog
 from apps.ai_engine.prompt import (
@@ -53,7 +53,7 @@ def _conv(channel, relationship="customer", *messages):
 def test_prompt_is_grouped_by_v5_parts(tenant_a):
     text = build_stable_prompt(tenant_a)
     for title in (
-        "### Phần 1. Root principles (bộ não Zalo AI V5.4)",
+        f"### Phần 1. Root principles (bộ não Zalo AI {brain.BRAIN_VERSION})",
         "### Phần 2. Who is writing",
         "### Phần 3. Each turn",
         "### Phần 4. Identity and pronouns",

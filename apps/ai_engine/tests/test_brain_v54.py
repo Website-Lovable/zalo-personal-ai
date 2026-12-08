@@ -106,6 +106,6 @@ def test_hold_rule_reaches_every_channel(tenant_a, speak_as):
     assert "A knowledge or business question from family is still family" in prompt
 
 
-def test_brain_version_is_v54(tenant_a):
-    assert brain.BRAIN_VERSION == "V5.4"
-    assert "bộ não Zalo AI V5.4" in build_stable_prompt(tenant_a)
+def test_brain_version_is_v54_or_later(tenant_a):
+    assert brain.BRAIN_VERSION >= "V5.4"
+    assert f"bộ não Zalo AI {brain.BRAIN_VERSION}" in build_stable_prompt(tenant_a)

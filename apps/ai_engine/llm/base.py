@@ -43,6 +43,22 @@ class LLMResult:
         return self.stop_reason == "refusal"
 
 
+@dataclass(frozen=True)
+class WebSource:
+    url: str
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class WebAnswer:
+    """What a web lookup found: a short answer and the pages it came from."""
+
+    text: str
+    sources: tuple[WebSource, ...] = ()
+    searches: int = 0
+    result: LLMResult | None = None
+
+
 class LLMError(Exception):
     pass
 
@@ -69,3 +85,10 @@ class LLMProvider(ABC):
         ``json_schema`` asks for a JSON object matching the schema (``LLMResult.text`` is
         then the JSON document). ``effort`` = low | medium | high (provider hint).
         """
+
+    def search_web(
+        self, question: str, *, system: str, max_uses: int = 3, max_tokens: int = 2048
+    ) -> WebAnswer:
+        """Answer ``question`` from a live web search (bộ não V5.5). Providers without a
+        web search tool raise ``LLMError``."""
+        raise LLMError(f"{self.name or 'provider'} has no web search")

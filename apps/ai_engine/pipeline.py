@@ -31,7 +31,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import media, poetry, safety, speech, style
+from . import media, poetry, safety, speech, style, websearch
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -274,6 +274,30 @@ def _known_amounts(conversation: Conversation, profile, pending: list[Message]) 
     return "\n".join([known, *texts, *calculations(texts)])
 
 
+def _reply(conversation: Conversation, prompt, volatile: str, purpose: str):
+    result = get_llm_provider("main").generate(
+        prompt.messages,
+        system=volatile,
+        cacheable_system=prompt.stable,
+        max_tokens=settings.LLM_REPLY_MAX_TOKENS,
+        json_schema=REPLY_SCHEMA,
+        effort=settings.LLM_EFFORT_REPLY,
+    )
+    record_usage(conversation.tenant, result, purpose=purpose)
+    return result
+
+
+def _web_query(text: str) -> str:
+    """The lookup the model asked for in 'web_query' ('' for none)."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return " ".join(str(data.get("web_query") or "").split())
+
+
 def generate_draft(conversation: Conversation, decision: checker.Decision, now=None) -> Draft:
     """Steps [5]-[8] plus the post-LLM authority check. Tightens ``decision`` in place.
 
@@ -296,18 +320,24 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if not prompt.messages:
         decision.tighten(checker.ESCALATE, "nothing_to_answer")
         return Draft()
-    result = get_llm_provider("main").generate(
-        prompt.messages,
-        system=prompt.volatile,
-        cacheable_system=prompt.stable,
-        max_tokens=settings.LLM_REPLY_MAX_TOKENS,
-        json_schema=REPLY_SCHEMA,
-        effort=settings.LLM_EFFORT_REPLY,
-    )
-    record_usage(conversation.tenant, result, purpose="reply")
+    result = _reply(conversation, prompt, prompt.volatile, "reply")
     if result.refused:
         decision.tighten(checker.ESCALATE, "model_refused")
         return Draft(model=result.model)
+    query = _web_query(result.text)
+    if query and websearch.enabled():
+        # Bộ não V5.5: the model asked for a public fact; look it up and write the reply again.
+        found = websearch.lookup(conversation.tenant, query)
+        decision.reasons.append(
+            "web_search_failed"
+            if found is None
+            else ("web_search_cached" if found["cached"] else "web_search")
+        )
+        volatile = prompt.volatile + "\n\n" + websearch.prompt_block(found)
+        result = _reply(conversation, prompt, volatile, "reply_web")
+        if result.refused:
+            decision.tighten(checker.ESCALATE, "model_refused")
+            return Draft(model=result.model)
     text, confidence, needs_human, intents = _parse_reply(result.text)
     _remember_photos(prompt, context.recent, result.text)
     asked = [m.content for m in context.recent if m.direction == Message.Direction.INBOUND]

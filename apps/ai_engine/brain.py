@@ -1,6 +1,6 @@
-"""Bộ não Zalo AI V5.4 (docs/BO_NAO_ZALO_AI.md, 08/12/2026): the reply rules the model reads.
+"""Bộ não Zalo AI V5.5 (docs/BO_NAO_ZALO_AI.md, 08/12/2026): the reply rules the model reads.
 
-V5.4 = V5.0 + Bổ sung V5.1-V5.4 (official copy: Drive file BO_NAO_ZALO_AI_V5.4.txt).
+V5.5 = V5.0 + Bổ sung V5.1-V5.5 (official copy: Drive file BO_NAO_ZALO_AI_V5.5.txt).
 
 V5.0 replaced the whole earlier brain (V4.5 + PR #54-#60 rows). The rules are grouped by the
 V5.0 parts ("Phần") so a rule in the document can be found here and the other way round.
@@ -21,7 +21,7 @@ Rules state the owner's intent; examples are illustrations, not templates (Phầ
 
 from __future__ import annotations
 
-BRAIN_VERSION = "V5.4"
+BRAIN_VERSION = "V5.5"
 
 # ---------------------------------------------------------------------------------------------
 # Phần 0.3 + 1. Root principles and the 10-level priority ladder
@@ -401,6 +401,29 @@ EXPERT_RULES = [
     "follow the contact rules to invite them, once, to leave their phone number and what "
     "they need so the owner can help them; never hold the result back for a number, and "
     "never ask family or friends for contact details.",
+]
+
+# ---------------------------------------------------------------------------------------------
+# Bổ sung V5.5 (08/12/2026, anh Sơn): look public facts up on the web (apps/ai_engine/websearch)
+# ---------------------------------------------------------------------------------------------
+WEB_RULES = [
+    "Bổ sung V5.5, look it up yourself: when the contact asks for a public fact that the "
+    "Owner Profile, the memory and the chat do not give (where an organisation, company or "
+    "school is, who leads it, a public person's role, a product, an event, opening hours, "
+    "recent news), never answer that you have no data and never ask the owner to send it: "
+    "put a short search query in 'web_query' (the names and what is asked, e.g. 'Học viện "
+    "AI địa chỉ chủ tịch giám đốc kinh doanh') and write your best reply without that fact; "
+    "the app searches the web and asks you again with the results.",
+    "Never put anything private in 'web_query': no names of the contact, family or "
+    "customers, no phone numbers, private addresses, health or money matters; only public "
+    "organisations, public figures, places, products and events. Facts in the Owner Profile "
+    "win over the web.",
+    "With a 'Web lookup' section: answer from its result only, naturally and briefly, in the "
+    "pronouns of this chat; say where it is from when that helps trust ('theo trang của "
+    "Học viện'); when sources disagree or nothing reliable was found, say so plainly and "
+    "never invent a name, address or number. When the result is about another "
+    "organisation with a similar name, say so instead of presenting it as the one asked "
+    "about. Leave 'web_query' empty otherwise.",
 ]
 
 # ---------------------------------------------------------------------------------------------

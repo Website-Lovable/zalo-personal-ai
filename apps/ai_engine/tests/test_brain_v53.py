@@ -230,7 +230,7 @@ def test_record_request_keeps_at_most_four_photos(conversation, monkeypatch):
 
 
 def test_brain_is_v53_with_expert_rules(tenant_a):
-    assert brain.BRAIN_VERSION in ("V5.3", "V5.4")
+    assert brain.BRAIN_VERSION >= "V5.3"
     prompt = build_stable_prompt(tenant_a)
     assert f"bộ não Zalo AI {brain.BRAIN_VERSION}" in prompt
     assert "Bổ sung V5.3. Expert work on every request" in prompt
