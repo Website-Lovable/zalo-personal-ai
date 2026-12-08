@@ -193,7 +193,13 @@ def transcribe_pending(conversation) -> int:
     """Transcribe the contact's voice messages after the last reply. Returns how many."""
     from apps.conversations.models import Message
 
+    from . import skills
+
     if not enabled():
+        return 0
+    left = skills.remaining(conversation.tenant_id, skills.VOICE)
+    cap = settings.STT_MAX_PER_REPLY if left is None else min(left, settings.STT_MAX_PER_REPLY)
+    if cap <= 0:
         return 0
     last_out = (
         Message.objects.filter(conversation=conversation, direction=Message.Direction.OUTBOUND)
@@ -209,7 +215,8 @@ def transcribe_pending(conversation) -> int:
     if last_out is not None:
         voices = voices.filter(id__gt=last_out)
     done = 0
-    for message in voices.order_by("id")[: settings.STT_MAX_PER_REPLY]:
+    for message in voices.order_by("id")[:cap]:
         if transcribe_message(message):
             done += 1
+    skills.record_use(conversation.tenant_id, skills.VOICE, done)
     return done

@@ -31,7 +31,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import media, poetry, safety, speech, style, websearch
+from . import media, poetry, safety, skills, speech, style, websearch
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -234,9 +234,20 @@ def watch_videos(pending: list[Message]) -> list:
     clips = [m for m in pending if m.message_type == Message.MessageType.VIDEO]
     if not clips or not settings.AI_VIDEO_ENABLED:
         return []
+    tenant_id = clips[-1].tenant_id
+    left = skills.remaining(tenant_id, skills.VIDEO)
+    take = (
+        settings.AI_VIDEO_MAX_PER_TURN
+        if left is None
+        else min(left, settings.AI_VIDEO_MAX_PER_TURN)
+    )
+    if take <= 0:
+        return []
     from . import video
 
-    return [video.watch(m.attachment) for m in clips[-settings.AI_VIDEO_MAX_PER_TURN :]]
+    views = [video.watch(m.attachment) for m in clips[-take:]]
+    skills.record_use(tenant_id, skills.VIDEO, sum(1 for v in views if v.seen))
+    return views
 
 
 def _remember_photos(prompt, recent: list[Message], result_text: str) -> None:
@@ -325,12 +336,14 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         decision.tighten(checker.ESCALATE, "model_refused")
         return Draft(model=result.model)
     query = _web_query(result.text)
-    if query and websearch.enabled():
+    if query and websearch.enabled() and skills.allowed(conversation.tenant, skills.WEB_SEARCH):
         # Bộ não V5.5: the model asked for a public fact; look it up and write the reply again.
         tenant = conversation.tenant
         found = websearch.lookup(
             tenant, query, websearch.owner_context(tenant), contact=conversation.contact
         )
+        if found is not None and not found["cached"]:
+            skills.record_use(tenant, skills.WEB_SEARCH)
         decision.reasons.append(
             "web_search_failed"
             if found is None
@@ -448,6 +461,70 @@ def preview(conversation: Conversation) -> tuple[checker.Decision, Draft]:
     if decision.skip or decision.action == checker.NO_REPLY:
         return decision, Draft()
     return decision, generate_draft(conversation, decision)
+
+
+class _DiscardPreview(Exception):
+    """Raised inside preview_text's transaction so the test records are never kept."""
+
+
+def preview_text(tenant, channel, text: str, relationship: str = "unknown", name: str = ""):
+    """Thử AI: what would the AI answer a new contact who sends ``text`` on ``channel``?
+
+    Builds a throw-away contact + conversation + message inside a transaction that is always
+    rolled back, so nothing is stored or sent (LLM token usage of the test is not counted
+    either). Returns ``(decision, draft, would_answer)``; ``would_answer`` is False when the
+    checks before the model would keep the AI silent (emergency stop, channel off...), in
+    which case the draft shows what it would say once they are lifted.
+    Raises ``LLMError`` when the provider fails.
+    """
+    from uuid import uuid4
+
+    from apps.contacts.models import Contact
+    from common.models import DataOrigin
+
+    result = {}
+    tag = uuid4().hex[:12]
+    now = timezone.now()
+    try:
+        with transaction.atomic():
+            contact = Contact.objects.create(
+                tenant=tenant,
+                channel=channel,
+                zalo_user_id=f"preview-{tag}",
+                display_name=(name or "").strip() or "Khách thử",
+                relationship_type=relationship,
+                has_messaged_first=True,
+                data_origin=DataOrigin.DEMO,
+            )
+            conversation = Conversation.objects.create(
+                tenant=tenant,
+                channel=channel,
+                contact=contact,
+                last_message_at=now,
+                data_origin=DataOrigin.DEMO,
+            )
+            message = Message.objects.create(
+                tenant=tenant,
+                conversation=conversation,
+                direction=Message.Direction.INBOUND,
+                content=text,
+                idempotency_key=f"preview:{tag}",
+                data_origin=DataOrigin.DEMO,
+            )
+            conversation = Conversation.objects.select_related("contact", "channel", "tenant").get(
+                pk=conversation.pk
+            )
+            decision = checker.check_before_llm(message, conversation, now=now)
+            would_answer = not decision.skip and decision.action != checker.NO_REPLY
+            drafting = decision if would_answer else checker.Decision(action=checker.AUTO)
+            draft = generate_draft(conversation, drafting, now=now)
+            if not would_answer:
+                decision.reasons += [r for r in drafting.reasons if r not in decision.reasons]
+            result = {"decision": decision, "draft": draft, "would_answer": would_answer}
+            raise _DiscardPreview
+    except _DiscardPreview:
+        pass
+    return result["decision"], result["draft"], result["would_answer"]
 
 
 def process_inbound_message(message_id: int) -> AIReplyLog | None:

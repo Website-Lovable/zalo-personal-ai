@@ -11,8 +11,10 @@ from apps.accounts.urls import auth_urlpatterns
 from apps.ai_engine.views import (
     AIControlView,
     AIReplyLogViewSet,
+    AISkillsView,
     CommunicationStyleView,
     EmergencyStopView,
+    OperatorAISkillsView,
     OwnerProfileView,
     PreviewView,
     ResumeView,
@@ -115,6 +117,12 @@ urlpatterns = [
     path("api/ai/emergency-stop/", EmergencyStopView.as_view(), name="ai-emergency-stop"),
     path("api/ai/resume/", ResumeView.as_view(), name="ai-resume"),
     path("api/ai/preview/", PreviewView.as_view(), name="ai-preview"),
+    path("api/ai/skills/", AISkillsView.as_view(), name="ai-skills"),
+    path(
+        "api/operator/tenants/<int:pk>/skills/",
+        OperatorAISkillsView.as_view(),
+        name="operator-tenant-skills",
+    ),
     path("landing/", landing, name="landing"),
     path("api/dashboard/onboarding/", OnboardingView.as_view(), name="dashboard-onboarding"),
     path("api/dashboard/stats/", StatsView.as_view(), name="dashboard-stats"),

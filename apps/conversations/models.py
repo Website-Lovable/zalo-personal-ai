@@ -131,3 +131,17 @@ class PendingOwnerSend(TenantScopedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ConversationNote(TenantScopedModel):
+    """Internal note on a conversation, seen only by the tenant's staff (never sent, never
+    shown to the AI)."""
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="notes")
+    author = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    body = models.TextField(max_length=2000)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]

@@ -378,6 +378,13 @@ def _consultant_rules(name: str, owner: str, *, leads: bool = False) -> list[str
     return rules
 
 
+def _skill_on(tenant, skill: str) -> bool:
+    """The tenant's switch for a paid skill (apps/ai_engine/skills.py), .env ceiling included."""
+    from . import skills
+
+    return skills.switched_on(tenant, skill)
+
+
 def _crs_on(tenant) -> bool:
     """Leads from this tenant reach the owner through the CRS connector."""
     if tenant is None:
@@ -385,7 +392,11 @@ def _crs_on(tenant) -> bool:
     from apps.integrations.crs import services as crs
     from apps.integrations.crs.models import CRSSettings
 
-    return crs.enabled() and CRSSettings.objects.for_tenant(tenant).filter(enabled=True).exists()
+    return (
+        crs.enabled()
+        and _skill_on(tenant, "crs_leads")
+        and CRSSettings.objects.for_tenant(tenant).filter(enabled=True).exists()
+    )
 
 
 def speaks_as(channel) -> str:
@@ -473,7 +484,7 @@ def _rules_block(
         _section("Bổ sung V5.3. Expert work on every request", brain.EXPERT_RULES),
         *(
             [_section("Bổ sung V5.5-V5.6. Looking public facts up on the web", brain.WEB_RULES)]
-            if settings.AI_WEB_SEARCH_ENABLED
+            if _skill_on(tenant, "web_search")
             else []
         ),
         _section("Phần 4. Identity and pronouns", identity),
@@ -1082,11 +1093,15 @@ def attach_images(turns: list[LLMMessage], recent: list[Message]) -> list[LLMMes
     photos = burst[-settings.AI_VISION_MAX_IMAGES :]
     earlier = burst[0] not in pending_inbound(recent)
     images = []
-    if settings.AI_VISION_ENABLED:
+    from . import skills
+
+    tenant_id = photos[-1].tenant_id
+    if skills.allowed(tenant_id, skills.VISION):
         for m in photos:
             image = media.load_photo(m)
             if image is not None:
                 images.append(image)
+        skills.record_use(tenant_id, skills.VISION, len(images))
     where = "sent earlier and now asks about" if earlier else "sent"
     if len(images) == len(photos):
         note = (

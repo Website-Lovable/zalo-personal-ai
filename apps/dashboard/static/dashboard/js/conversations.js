@@ -142,7 +142,8 @@ async function renderInboxChat(id, opts = {}) {
 function chatView(id, conv, msgs, contact) {
   const list = h("div", { class: "messages" }, msgs.results.length ? msgs.results.map((m) => h("div", { class: "bubble " + (m.direction === "inbound" ? "in" : "out") },
     m.content,
-    h("div", { class: "meta", text: fmtTime(m.created_at) + (m.direction === "outbound" ? (m.is_ai_generated ? (m.was_approved ? " · AI, đã duyệt" : " · AI tự gửi") : " · Nhân viên") : "") }))) : empty("Chưa có tin nhắn."));
+    h("div", { class: "meta" }, fmtTime(m.created_at) + (m.direction === "outbound" ? (m.is_ai_generated ? (m.was_approved ? " · AI, đã duyệt" : " · AI tự gửi") : " · Nhân viên") : ""),
+      m.direction === "outbound" && m.is_ai_generated ? h("button", { type: "button", class: "link-btn why-btn", text: "Vì sao?", "aria-label": "Vì sao AI trả lời tin này", onclick: () => showWhy(m.id) }) : null))) : empty("Chưa có tin nhắn."));
   const act = async (path, body, msg) => {
     try { await api(`/api/conversations/${id}/${path}`, { method: path ? "POST" : "PATCH", body }); toast(msg); renderInboxChat(id); renderInboxList(); }
     catch (e) { toast(e.message, "error"); }
@@ -183,7 +184,47 @@ function chatView(id, conv, msgs, contact) {
       h("div", { class: "row" }, chip(label("relationship", contact.relationship_type)), chip(label("reply_permission", contact.reply_permission)), chip(label("consent", contact.consent_status), contact.has_consent ? "ok" : "")),
       conv.assigned_to ? h("div", { class: "row small muted" }, h("span", { text: "Phụ trách: " }), h("strong", { text: conv.assigned_to_name || conv.assigned_to })) : null,
       conv.human_takeover ? h("div", { class: "banner warn small", text: "Đang có người tiếp quản" + (conv.takeover_until ? " đến " + fmtTime(conv.takeover_until) : "") + ". AI không trả lời." }) : null,
-      controls),
+      controls,
+      notesPanel(id)),
     list,
     composer);
+}
+
+// Internal notes: for the team only, never sent to the contact, never read by the AI.
+function notesPanel(id) {
+  const box = h("div", { class: "stack-tight" }, loading());
+  const load = async () => {
+    let data;
+    try { data = await api(`/api/conversations/${id}/notes/?page_size=50`); } catch (e) { box.replaceChildren(errorBox(e)); return; }
+    summary.textContent = "Ghi chú nội bộ (" + data.count + ")";
+    const row = (n) => h("div", { class: "note card flat" },
+      h("div", { class: "note-body", text: n.body }),
+      h("div", { class: "row small muted" }, h("span", { class: "grow", text: (n.author_name || "—") + " · " + fmtTime(n.created_at) }),
+        can("staff") && (n.author === state.me.id || can("admin")) ? h("button", { type: "button", class: "link-btn", text: "Xóa", "aria-label": "Xóa ghi chú", onclick: async () => {
+          if (!await askConfirm("Xóa ghi chú này?")) return;
+          try { await api(`/api/conversations/${id}/notes/${n.id}/`, { method: "DELETE" }); load(); } catch (e) { toast(e.message, "error"); }
+        } }) : null));
+    const listBox = h("div", { class: "stack-tight" }, data.results.map(row));
+    box.replaceChildren(data.results.length ? listBox : h("p", { class: "muted small", text: "Chưa có ghi chú. Ghi chú chỉ người trong nhóm thấy, không gửi cho khách, AI không đọc." }),
+      moreButton(listBox, data.next, row) || "");
+  };
+  const summary = h("summary", { text: "Ghi chú nội bộ" });
+  let form = null;
+  if (can("staff")) {
+    const input = h("textarea", { rows: 2, maxlength: "2000", placeholder: "Ví dụ: Khách hẹn gọi lại sáng thứ 2", "aria-label": "Ghi chú nội bộ mới" });
+    const add = h("button", { type: "submit", class: "btn small", text: "Thêm ghi chú" });
+    form = h("form", { class: "stack-tight" }, input, add);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!input.value.trim()) return;
+      add.disabled = true;
+      try { await api(`/api/conversations/${id}/notes/`, { method: "POST", body: { body: input.value } }); input.value = ""; state.dirty = false; load(); }
+      catch (err) { toast(err.message, "error"); }
+      add.disabled = false;
+    });
+  }
+  const panel = h("details", { class: "notes-panel" }, summary, h("div", { class: "stack-tight" }, box, form));
+  let loaded = false;
+  panel.addEventListener("toggle", () => { if (panel.open && !loaded) { loaded = true; load(); } });
+  return panel;
 }
