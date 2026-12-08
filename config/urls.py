@@ -27,6 +27,13 @@ from apps.channels.webhooks import (
 )
 from apps.contacts.views import ContactGroupViewSet, ContactViewSet
 from apps.conversations.views import ConversationViewSet, PendingOwnerSendViewSet
+from apps.dashboard.customers import (
+    DesignImageViewSet,
+    LeadViewSet,
+    SearchView,
+    SongViewSet,
+    ValueView,
+)
 from apps.dashboard.views import (
     ActivityView,
     AnalyticsExportView,
@@ -65,6 +72,10 @@ router.register("integrations/aiva/exchanges", ExchangeLogViewSet, basename="aiv
 router.register("personal-channels", PersonalChannelViewSet, basename="personal-channel")
 router.register("groups", ZaloGroupViewSet, basename="zalo-group")
 router.register("group-drafts", GroupReplyDraftViewSet, basename="group-draft")
+# V6.0 phase 3: customers & value
+router.register("leads", LeadViewSet, basename="lead")
+router.register("library/images", DesignImageViewSet, basename="library-image")
+router.register("library/songs", SongViewSet, basename="library-song")
 
 
 def healthz(request):
@@ -126,6 +137,8 @@ urlpatterns = [
         name="dashboard-analytics-export",
     ),
     path("api/dashboard/activity/", ActivityView.as_view(), name="dashboard-activity"),
+    path("api/dashboard/value/", ValueView.as_view(), name="dashboard-value"),
+    path("api/search/", SearchView.as_view(), name="search"),
     path("api/notifications/ticket/", NotificationTicketView.as_view(), name="notification-ticket"),
     # Mobile-first admin UI (Phase 4): one static page, client-side routes under /app/.
     path("", RedirectView.as_view(url="/app/", permanent=False)),

@@ -166,6 +166,8 @@ def make_and_send(song_id: int) -> Song | None:
         logger.exception("song %s could not be recorded", song.pk)
         return _done(song, Song.Status.FAILED, f"service:{exc.__class__.__name__}")
     song.provider, song.model = recording.provider, recording.model
+    if recording.audio and len(recording.audio) <= settings.MUSIC_LIBRARY_MAX_BYTES:
+        song.audio = recording.audio  # kept for the dashboard library
     try:
         message_id = get_adapter().send_file(
             conversation.channel,

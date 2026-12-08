@@ -53,15 +53,21 @@ class ContactSerializer(TenantScopedSerializer):
 
 
 class ContactGroupSerializer(TenantScopedSerializer):
+    member_count = serializers.SerializerMethodField()
+
     class Meta:
         model = ContactGroup
         fields = [
             "id",
             "name",
             "contacts",
+            "member_count",
             "default_permission",
             "data_origin",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_member_count(self, obj) -> int:
+        return len(obj.contacts.all())  # prefetched by the viewset

@@ -218,6 +218,8 @@ def make_and_send(design_id: int) -> DesignImage | None:
         logger.exception("design %s could not be drawn", design.pk)
         return _done(design, DesignImage.Status.FAILED, f"render:{exc.__class__.__name__}")
     design.provider, design.model = provider, model
+    if len(jpeg) <= settings.DESIGN_LIBRARY_MAX_BYTES:
+        design.image = jpeg  # kept for the dashboard library
     try:
         message_id = adapter.send_image(
             conversation.channel, conversation.contact.zalo_user_id, jpeg, width, height

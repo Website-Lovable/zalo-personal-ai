@@ -702,3 +702,20 @@ CLUSTER_STATE_DIR = env("CLUSTER_STATE_DIR", "/cluster")
 CLUSTER_RESTORE_TIMEOUT_SECONDS = int(env("CLUSTER_RESTORE_TIMEOUT_SECONDS", "900"))
 if CLUSTER_ENABLED and CLUSTER_RENEW_SECONDS * 3 > CLUSTER_LEASE_SECONDS:
     raise ImproperlyConfigured("CLUSTER_LEASE_SECONDS must be at least 3x CLUSTER_RENEW_SECONDS")
+
+# --- V6.0 phase 3: customers & value -------------------------------------------------
+# Copies of AI-made pictures/songs kept for the dashboard library (bigger ones are not kept).
+DESIGN_LIBRARY_MAX_BYTES = int(env("DESIGN_LIBRARY_MAX_BYTES", str(2 * 1024 * 1024)))
+MUSIC_LIBRARY_MAX_BYTES = int(env("MUSIC_LIBRARY_MAX_BYTES", str(8 * 1024 * 1024)))
+# "Giá trị tháng này": minutes a person would spend on one reply the AI sent for them. An
+# assumption shown next to the estimate, never a measured number.
+VALUE_MINUTES_PER_AI_REPLY = float(env("VALUE_MINUTES_PER_AI_REPLY", "2"))
+# Weekly value email to each tenant owner, Monday 08:00 (TIME_ZONE). Off: no email at all.
+WEEKLY_VALUE_EMAIL_ENABLED = env_bool("WEEKLY_VALUE_EMAIL_ENABLED", True)
+if WEEKLY_VALUE_EMAIL_ENABLED:
+    from celery.schedules import crontab
+
+    CELERY_BEAT_SCHEDULE["dashboard-weekly-value-email"] = {
+        "task": "apps.dashboard.tasks.send_weekly_value_emails",
+        "schedule": crontab(minute=0, hour=8, day_of_week=1),
+    }
