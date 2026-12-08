@@ -67,32 +67,6 @@ class ConversationViewSet(TenantScopedViewSet):
             qs = qs.filter(self.VIEWS[view])
         return qs
 
-    # ?view= quick filters of the inbox (one at a time).
-    VIEWS = {
-        "hot": Q(is_hot_lead=True),
-        "takeover": Q(human_takeover=True),
-        "ai_off": Q(ai_enabled=False),
-        "unanswered": Q(last_direction=Message.Direction.INBOUND),
-    }
-
-    def get_queryset(self):
-        qs = super().get_queryset()
-        # The newest message of each conversation, so the inbox can show a preview line
-        # and tell which ones still wait for an answer.
-        last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-created_at", "-id")
-        qs = qs.annotate(
-            last_text=Subquery(last.annotate(t=Substr("content", 1, 160)).values("t")[:1]),
-            last_direction=Subquery(last.values("direction")[:1]),
-            last_is_ai=Subquery(last.values("is_ai_generated")[:1]),
-            last_type=Subquery(last.values("message_type")[:1]),
-        )
-        view = self.request.query_params.get("view", "")
-        if view == "mine":
-            qs = qs.filter(assigned_to=self.request.user)
-        elif view in self.VIEWS:
-            qs = qs.filter(self.VIEWS[view])
-        return qs
-
     @extend_schema(responses=MessageSerializer(many=True))
     @action(detail=True, methods=["get"])
     def messages(self, request, pk=None):
