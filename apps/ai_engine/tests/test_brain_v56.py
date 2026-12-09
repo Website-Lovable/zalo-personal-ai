@@ -33,7 +33,7 @@ def _clean_cache():
 
 def test_version_and_owner_first_rule(tenant_a):
     prompt = build_stable_prompt(tenant_a)
-    assert brain.BRAIN_VERSION == "V5.6"
+    assert brain.BRAIN_VERSION >= "V5.6"
     assert "the owner's own knowledge comes first" in prompt
     assert "search the web only for a public fact they do not give" in prompt
 

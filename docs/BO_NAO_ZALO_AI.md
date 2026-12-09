@@ -2859,6 +2859,19 @@ Không đổi quy tắc trả lời nào; chỉ thêm công tắc để mỗi t�
 | V6.0-2 | "Thử AI" soạn câu trả lời cho một tin thử trong giao dịch luôn hủy: không lưu, không gửi | code `pipeline.preview_text` |
 | V6.0-3 | Ghi chú nội bộ trên hội thoại chỉ cho nhân viên đọc, không bao giờ đưa vào prompt | code `ConversationNote` |
 
+## Bổ sung V5.7 (09/12/2026): khi gọi AI bị lỗi
+
+Sự cố 09/12 09:40: khách Phan Quỳnh nhắn "Anh làm lĩnh vực sản xuất, đào tạo cho 20 người", AI
+không trả lời mà đẩy sang "Cần người xử lý" với nhãn "Lỗi gọi AI", độ tin cậy 0%. Nguyên nhân thật:
+tài khoản Anthropic hết số dư (API trả 400 "credit balance is too low"); code cũ chỉ ghi "Anthropic
+API error 400" nên không ai biết phải nạp tiền. Bản Drive: BO_NAO_ZALO_AI_V5.7.txt.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.7-1 | Ghi rõ lý do lỗi gọi AI (hết tiền API, khóa sai, sai mô hình, quá tải, mất kết nối); màn hình hiện đúng nhãn, vd "Hết tiền API Claude" | code `anthropic_provider.api_error` + `core.js` |
+| V5.7-2 | Lỗi tạm thời (mạng, hết giờ chờ, 5xx/529, 429) tự thử lại sau 10 s và 30 s (`AI_LLM_RETRY_DELAYS`) rồi mới chuyển cho người; khách nhắn thêm trong lúc chờ thì lượt mới trả lời gộp | code `pipeline._run` |
+| V5.7-3 | Lỗi không tự hết (hết tiền, sai khóa, yêu cầu sai) không thử lại; chuyển người ngay và email chủ đúng việc cần làm (vd nạp tiền tại console.anthropic.com) | code `pipeline._llm_fallback` + `common.tasks.notify_llm_down` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3000,6 +3013,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
 | V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
 | V6.0-1..3 Công tắc kỹ năng theo tài khoản, Thử AI không lưu, ghi chú nội bộ không vào prompt | code `skills`, `pipeline.preview_text` | (code, test_v60_ai_control.py) |
+| V5.7-1..3 Lỗi gọi AI: ghi rõ lý do, tự thử lại lỗi tạm thời, báo chủ khi hết tiền API | code `api_error`, `pipeline._run` | (code, test_llm_errors.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

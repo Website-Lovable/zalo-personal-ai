@@ -106,9 +106,30 @@ def _send_alert_email(subject: str, body: str, settings) -> None:
         pass
 
 
+LLM_DOWN_ADVICE = {
+    "billing": (
+        "[Zalo AI] Hết tiền API Claude - AI ngừng trả lời khách",
+        "Tài khoản Anthropic (Claude API) đã hết số dư, mọi tin mới đều không trả lời được. "
+        "Nạp tiền hoặc bật tự nạp tại https://console.anthropic.com/settings/billing",
+    ),
+    "auth": (
+        "[Zalo AI] Khóa API Claude không dùng được",
+        "ANTHROPIC_API_KEY trong .env sai, hết hạn hoặc bị thu hồi. Tạo khóa mới tại "
+        "https://console.anthropic.com/settings/keys rồi khởi động lại máy chủ.",
+    ),
+    "other": (
+        "[Zalo AI] AI tạm thời không trả lời được",
+        "AI đã thử lại nhưng vẫn lỗi. Vui lòng kiểm tra API key hoặc liên hệ hỗ trợ.",
+    ),
+}
+
+
 @shared_task
-def notify_llm_down(tenant_id: int, error: str) -> None:
-    """Send a one-per-hour email to the tenant's owners when LLM calls fail."""
+def notify_llm_down(tenant_id: int, error: str, kind: str = "other") -> None:
+    """Send a one-per-hour email to the tenant's owners when LLM calls fail.
+
+    ``kind`` = billing means the Anthropic credit is used up: every reply fails until the
+    owner tops up, so the mail says exactly that (09/12/2026)."""
     from django.conf import settings
     from django.core.mail import send_mail
 
@@ -128,12 +149,12 @@ def notify_llm_down(tenant_id: int, error: str) -> None:
     if not owners:
         return
     try:
+        subject, advice = LLM_DOWN_ADVICE.get(kind, LLM_DOWN_ADVICE["other"])
         send_mail(
-            "[Zalo AI] AI tạm thời không trả lời được",
+            subject,
             (
-                f"Lỗi LLM: {error[:300]}\n\n"
-                "AI đã gửi tin nhắn 'đợi em kiểm tra' thay cho khách. "
-                "Vui lòng kiểm tra lại API key hoặc liên hệ hỗ trợ.\n"
+                f"Lỗi LLM: {error[:300]}\n\n{advice}\n\n"
+                "Tin của khách đang nằm ở Việc cần làm › Cần người xử lý.\n"
             ),
             settings.DEFAULT_FROM_EMAIL,
             owners,
