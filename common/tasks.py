@@ -127,14 +127,25 @@ def notify_llm_down(tenant_id: int, error: str) -> None:
     )
     if not owners:
         return
+    from apps.ai_engine.llm import is_billing_error
+
+    if is_billing_error(error):
+        subject = "[Zalo AI] AI ngừng trả lời: tài khoản Anthropic hết tiền"
+        advice = (
+            "Tài khoản Anthropic API đã hết tín dụng nên AI không trả lời được khách nào "
+            "cho tới khi nạp thêm. Nạp tại console.anthropic.com > Plans & Billing "
+            "(nên bật tự nạp), rồi xử lý các tin đang chờ ở mục Việc cần làm.\n"
+        )
+    else:
+        subject = "[Zalo AI] AI tạm thời không trả lời được"
+        advice = (
+            "AI đã gửi tin nhắn 'đợi em kiểm tra' thay cho khách. "
+            "Vui lòng kiểm tra lại API key hoặc liên hệ hỗ trợ.\n"
+        )
     try:
         send_mail(
-            "[Zalo AI] AI tạm thời không trả lời được",
-            (
-                f"Lỗi LLM: {error[:300]}\n\n"
-                "AI đã gửi tin nhắn 'đợi em kiểm tra' thay cho khách. "
-                "Vui lòng kiểm tra lại API key hoặc liên hệ hỗ trợ.\n"
-            ),
+            subject,
+            f"Lỗi LLM: {error[:300]}\n\n{advice}",
             settings.DEFAULT_FROM_EMAIL,
             owners,
             fail_silently=True,

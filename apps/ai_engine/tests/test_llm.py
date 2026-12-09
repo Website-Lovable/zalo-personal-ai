@@ -6,10 +6,12 @@ import pytest
 from django.test import override_settings
 
 from apps.ai_engine.llm import (
+    LLMBillingError,
     LLMError,
     LLMMessage,
     MockProvider,
     get_llm_provider,
+    is_billing_error,
     record_usage,
 )
 from apps.ai_engine.llm.anthropic_provider import AnthropicProvider
@@ -105,8 +107,32 @@ def test_anthropic_provider_maps_errors(status):
         )
 
     provider = AnthropicProvider(None, "m", client=_anthropic_with(handler))
-    with pytest.raises(LLMError):
+    with pytest.raises(LLMError) as caught:
         provider.generate([LLMMessage("user", "x")])
+    expected = "Anthropic rate limit" if status == 429 else f"Anthropic API error {status}: nope"
+    assert str(caught.value) == expected
+    assert not isinstance(caught.value, LLMBillingError)
+
+
+def test_anthropic_provider_flags_empty_credit_balance():
+    """09/12/2026: the account ran out of credit and the log only said "error 400"."""
+    message = (
+        "Your credit balance is too low to access the Anthropic API. "
+        "Please go to Plans & Billing to upgrade or purchase credits."
+    )
+
+    def handler(request):
+        return httpx2.Response(
+            400,
+            json={"type": "error", "error": {"type": "invalid_request_error", "message": message}},
+        )
+
+    provider = AnthropicProvider(None, "m", client=_anthropic_with(handler))
+    with pytest.raises(LLMBillingError) as caught:
+        provider.generate([LLMMessage("user", "x")])
+    assert "credit balance is too low" in str(caught.value)
+    assert is_billing_error(str(caught.value))
+    assert not is_billing_error("Anthropic API error 500: nope")
 
 
 def test_anthropic_provider_connection_error():

@@ -16,6 +16,7 @@ from typing import Any
 import anthropic
 
 from .base import (
+    LLMBillingError,
     LLMError,
     LLMMessage,
     LLMProvider,
@@ -23,7 +24,21 @@ from .base import (
     LLMUsageInfo,
     WebAnswer,
     WebSource,
+    is_billing_error,
 )
+
+
+def _status_error(exc: anthropic.APIStatusError) -> LLMError:
+    """Keep the API's own reason: on 09/12/2026 a bare "Anthropic API error 400" hid an
+    empty credit balance, so nobody knew the AI had stopped for good."""
+    body = exc.body if isinstance(exc.body, dict) else {}
+    detail = body.get("error") if isinstance(body.get("error"), dict) else {}
+    reason = " ".join(str(detail.get("message") or "").split())
+    text = f"Anthropic API error {exc.status_code}"
+    if reason:
+        text += f": {reason[:200]}"
+    return LLMBillingError(text) if is_billing_error(reason) else LLMError(text)
+
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Server-side web search with dynamic filtering (Claude 4.6 and later).
@@ -127,7 +142,7 @@ class AnthropicProvider(LLMProvider):
         except anthropic.RateLimitError as exc:
             raise LLMError("Anthropic rate limit") from exc
         except anthropic.APIStatusError as exc:
-            raise LLMError(f"Anthropic API error {exc.status_code}") from exc
+            raise _status_error(exc) from exc
         except anthropic.APIConnectionError as exc:  # includes timeouts
             raise LLMError("Anthropic connection error") from exc
 
@@ -207,7 +222,7 @@ class AnthropicProvider(LLMProvider):
         except anthropic.RateLimitError as exc:
             raise LLMError("Anthropic rate limit") from exc
         except anthropic.APIStatusError as exc:
-            raise LLMError(f"Anthropic API error {exc.status_code}") from exc
+            raise _status_error(exc) from exc
         except anthropic.APIConnectionError as exc:
             raise LLMError("Anthropic connection error") from exc
 

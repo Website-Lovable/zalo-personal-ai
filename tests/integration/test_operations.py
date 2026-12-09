@@ -127,3 +127,22 @@ def test_json_log_formatter():
     data = json.loads(JSONFormatter().format(record))
     assert data["message"] == "Lỗi gửi" and data["level"] == "ERROR" and data["status"] == 500
     assert "ValueError" in data["exc"]
+
+
+@pytest.mark.parametrize(
+    "error, subject_part",
+    [
+        ("Anthropic API error 400: Your credit balance is too low", "hết tiền"),
+        ("Anthropic connection error", "tạm thời"),
+    ],
+)
+def test_llm_down_email_names_empty_credit(mailoutbox, error, subject_part):
+    from common.tasks import notify_llm_down
+    from tests.factories import UserFactory
+
+    owner = UserFactory(email="owner@example.com")
+    cache.clear()
+    notify_llm_down(owner.tenant_id, error)
+    assert len(mailoutbox) == 1
+    assert subject_part in mailoutbox[0].subject
+    assert error in mailoutbox[0].body

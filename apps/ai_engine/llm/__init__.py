@@ -2,10 +2,20 @@ from __future__ import annotations
 
 from django.conf import settings
 
-from .base import LLMError, LLMImage, LLMMessage, LLMProvider, LLMResult, LLMUsageInfo
+from .base import (
+    LLMBillingError,
+    LLMError,
+    LLMImage,
+    LLMMessage,
+    LLMProvider,
+    LLMResult,
+    LLMUsageInfo,
+    is_billing_error,
+)
 from .mock_provider import MockProvider
 
 __all__ = [
+    "LLMBillingError",
     "LLMError",
     "LLMImage",
     "LLMMessage",
@@ -14,6 +24,7 @@ __all__ = [
     "LLMUsageInfo",
     "MockProvider",
     "get_llm_provider",
+    "is_billing_error",
     "record_usage",
 ]
 

@@ -63,6 +63,23 @@ class LLMError(Exception):
     pass
 
 
+class LLMBillingError(LLMError):
+    """The provider refused the call because the account has no credit left.
+
+    Not transient: every call fails until the owner tops up, so it is reported loudly."""
+
+
+# Lower-case phrases of the provider's "out of credit" refusal (Anthropic answers 400
+# "Your credit balance is too low ... Plans & Billing"; seen 09/12/2026).
+BILLING_MARKERS = ("credit balance", "plans & billing")
+
+
+def is_billing_error(error: str) -> bool:
+    """True when an LLM error text says the API account has run out of credit."""
+    text = (error or "").lower()
+    return any(marker in text for marker in BILLING_MARKERS)
+
+
 class LLMProvider(ABC):
     name: str = ""
 

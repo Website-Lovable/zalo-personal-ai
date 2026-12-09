@@ -32,7 +32,7 @@ from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
 from . import media, poetry, safety, speech, style, websearch
-from .llm import LLMError, get_llm_provider, record_usage
+from .llm import LLMError, get_llm_provider, is_billing_error, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
     LEAD_FIELDS,
@@ -522,6 +522,9 @@ def _llm_fallback(
     from django.conf import settings
 
     decision.tighten(checker.ESCALATE, "llm_error")
+    if is_billing_error(error):
+        # The account is out of credit: no reply works until the owner tops up.
+        decision.reasons.append("llm_billing")
 
     tier2 = _tier2_reply(message) if settings.LLM_FALLBACK_TIER2_ENABLED else ""
     tier3_msg = settings.LLM_FALLBACK_TIER3_MSG

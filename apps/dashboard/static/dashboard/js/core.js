@@ -31,7 +31,7 @@ const L = {
   reason: (r) => {
     const map = {
       handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
-      llm_error: "Lỗi gọi AI", send_failed: "Gửi thất bại", aiva_outreach: "Sales AI đề xuất", group_default: "Theo nhóm",
+      llm_error: "Lỗi gọi AI", llm_billing: "Hết tiền API AI (cần nạp)", send_failed: "Gửi thất bại", aiva_outreach: "Sales AI đề xuất", group_default: "Theo nhóm",
       contact_default: "Theo cài đặt liên hệ", nothing_to_answer: "Không có gì để trả lời", model_refused: "AI từ chối trả lời",
     };
     if (map[r]) return map[r];

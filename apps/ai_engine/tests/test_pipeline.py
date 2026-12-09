@@ -2,7 +2,7 @@ import pytest
 from django.test import override_settings
 
 from apps.ai_engine import pipeline
-from apps.ai_engine.llm import LLMError, LLMResult
+from apps.ai_engine.llm import LLMBillingError, LLMError, LLMResult
 from apps.ai_engine.models import AIControl, AIReplyLog, CommunicationStyle, OwnerProfile
 from apps.ai_engine.prompt import build_messages, build_prompt
 from apps.channels.providers.base import SendResult
@@ -153,6 +153,18 @@ def test_llm_error_fallback_disabled_escalates(llm, inbound):
     run = pipeline.process_inbound_message(inbound().pk)
     assert run.outcome == Outcome.FAILED and "llm_error" in run.reasons
     assert run.approval is not None
+
+
+@override_settings(LLM_FALLBACK_TIER2_ENABLED=False, LLM_FALLBACK_TIER3_MSG="")
+def test_llm_billing_error_is_named(llm, inbound):
+    """Out of API credit: the approval card says so instead of a bare "Lỗi gọi AI"."""
+    llm.error = LLMBillingError(
+        "Anthropic API error 400: Your credit balance is too low to access the Anthropic API."
+    )
+    run = pipeline.process_inbound_message(inbound().pk)
+    assert run.outcome == Outcome.FAILED
+    assert {"llm_error", "llm_billing"} <= set(run.reasons)
+    assert "credit balance" in run.error
 
 
 def test_refusal_and_non_json(llm, inbound):
