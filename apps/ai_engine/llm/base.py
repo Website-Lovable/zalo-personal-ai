@@ -60,7 +60,19 @@ class WebAnswer:
 
 
 class LLMError(Exception):
-    pass
+    """A failed model call.
+
+    ``kind`` says why, so the owner sees a plain reason instead of "Lỗi gọi AI":
+    billing (API credit used up), auth (bad key), model (unknown model id), bad_request,
+    rate_limit, overloaded (5xx / 529), connection (network, timeout), other.
+    ``retryable`` is True when the same call may work a little later (09/12/2026: the
+    pipeline retries those before it hands the message to a person).
+    """
+
+    def __init__(self, message: str = "", *, kind: str = "other", retryable: bool = False):
+        super().__init__(message)
+        self.kind = kind
+        self.retryable = retryable
 
 
 class LLMProvider(ABC):

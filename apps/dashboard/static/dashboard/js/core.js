@@ -28,6 +28,7 @@ const L = {
   channel_speak_as: { "": "Theo Cài đặt › Trợ lý AI", owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi", consultant: "Trợ lý tư vấn khách (xưng tên trợ lý)" },
   handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
   handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
+  llm_error: { billing: "Hết tiền API Claude", auth: "Khóa API Claude sai", model: "Sai tên mô hình AI", bad_request: "AI từ chối yêu cầu", rate_limit: "AI quá tải (giới hạn)", overloaded: "AI quá tải", connection: "Mất kết nối tới AI", other: "Lỗi gọi AI" },
   reason: (r) => {
     const map = {
       handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
@@ -36,6 +37,8 @@ const L = {
     };
     if (map[r]) return map[r];
     if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + r.split(":").pop();
+    if (r.startsWith("llm_error:")) return label("llm_error", r.slice(10));
+    if (r.startsWith("llm_retried:")) return "Đã thử gọi AI lại " + r.slice(12) + " lần";
     if (r.startsWith("rule:")) return "Quy tắc #" + r.split(":")[1];
     if (r.startsWith("handoff:")) return "Lý do: " + label("handoff", r.slice(8));
     if (r.startsWith("ignored_handoff:")) return "Bỏ qua đề nghị chuyển: " + label("handoff", r.slice(16));

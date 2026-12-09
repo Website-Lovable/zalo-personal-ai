@@ -34,6 +34,46 @@ _MAX_RESUMES = 2
 _FALLBACK_MODEL_PREFIXES = ("claude-sonnet-5-5", "claude-opus-5", "claude-fable-5")
 
 
+_BILLING_WORDS = ("credit balance", "billing", "purchase credits", "spend limit")
+
+
+def _api_message(exc: Exception) -> str:
+    """The API's own explanation (``error.message`` of the body), else the SDK message."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and error.get("message"):
+            return " ".join(str(error["message"]).split())
+    return " ".join(str(getattr(exc, "message", "") or exc).split())
+
+
+def api_error(exc: Exception) -> LLMError:
+    """Turn an SDK exception into an ``LLMError`` that keeps the real reason.
+
+    Before 09/12/2026 only "Anthropic API error 400" was kept, so an empty credit balance
+    looked like a code bug ("Lỗi gọi AI") and nobody knew to top up.
+    """
+    if isinstance(exc, anthropic.APIConnectionError):  # includes timeouts
+        return LLMError("Anthropic connection error", kind="connection", retryable=True)
+    status = getattr(exc, "status_code", None)
+    message = _api_message(exc)[:300]
+    text = f"Anthropic API error {status}: {message}" if status else f"Anthropic error: {message}"
+    lowered = message.lower()
+    if any(word in lowered for word in _BILLING_WORDS):
+        return LLMError(text, kind="billing")
+    if status in (401, 403):
+        return LLMError(text, kind="auth")
+    if status == 404:
+        return LLMError(text, kind="model")
+    if status == 429:
+        return LLMError(text, kind="rate_limit", retryable=True)
+    if status in (408, 409) or (status and status >= 500):
+        return LLMError(text, kind="overloaded", retryable=True)
+    if status == 400:
+        return LLMError(text, kind="bad_request")
+    return LLMError(text)
+
+
 class AnthropicProvider(LLMProvider):
     name = "anthropic"
 
@@ -50,7 +90,10 @@ class AnthropicProvider(LLMProvider):
     ):
         if client is None:
             if not api_key:
-                raise LLMError("ANTHROPIC_API_KEY is not set (use LLM_PROVIDER=mock until Phase 3)")
+                raise LLMError(
+                    "ANTHROPIC_API_KEY is not set (use LLM_PROVIDER=mock until Phase 3)",
+                    kind="auth",
+                )
             kwargs: dict[str, Any] = {
                 "api_key": api_key,
                 "max_retries": max_retries,
@@ -124,12 +167,8 @@ class AnthropicProvider(LLMProvider):
                 )
             else:
                 response = self.client.messages.create(**params)
-        except anthropic.RateLimitError as exc:
-            raise LLMError("Anthropic rate limit") from exc
-        except anthropic.APIStatusError as exc:
-            raise LLMError(f"Anthropic API error {exc.status_code}") from exc
-        except anthropic.APIConnectionError as exc:  # includes timeouts
-            raise LLMError("Anthropic connection error") from exc
+        except anthropic.APIError as exc:
+            raise api_error(exc) from exc
 
         text = "".join(block.text for block in response.content if block.type == "text")
         usage = response.usage
@@ -204,12 +243,8 @@ class AnthropicProvider(LLMProvider):
                 if stop != "pause_turn":
                     break
                 messages.append({"role": "assistant", "content": response.content})
-        except anthropic.RateLimitError as exc:
-            raise LLMError("Anthropic rate limit") from exc
-        except anthropic.APIStatusError as exc:
-            raise LLMError(f"Anthropic API error {exc.status_code}") from exc
-        except anthropic.APIConnectionError as exc:
-            raise LLMError("Anthropic connection error") from exc
+        except anthropic.APIError as exc:
+            raise api_error(exc) from exc
 
         text = "".join(b.text for b in blocks if b.type == "text").strip()
         sources: dict[str, WebSource] = {}
