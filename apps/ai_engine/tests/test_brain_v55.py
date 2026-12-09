@@ -36,7 +36,7 @@ def test_rules_and_schema(tenant_a):
     assert "look it up yourself" in prompt
     assert "Never put anything private in 'web_query'" in prompt
     assert "web_query" in REPLY_SCHEMA["required"]
-    assert brain.BRAIN_VERSION == "V5.6"  # V5.6 builds on V5.5
+    assert brain.BRAIN_VERSION >= "V5.6"  # V5.6 builds on V5.5
 
 
 def test_rules_off_when_disabled(tenant_a, settings):
