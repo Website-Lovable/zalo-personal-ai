@@ -243,6 +243,8 @@ def test_own_assistant_name_is_not_ai_meta():
     intro = f"Tôi là {name}, rất vui được trò chuyện cùng Anh/Chị."
     assert "ai_meta" in safety.check_output(intro, max_chars=300).flags
     assert "ai_meta" not in safety.check_output(intro, max_chars=300, own_names=[name]).flags
+    v58 = f"Dạ em là {name}, rất vui được trò chuyện cùng anh/chị. Anh/chị cần em hỗ trợ gì ạ?"
+    assert safety.check_output(v58, max_chars=300, own_names=[name]).flags == []
     spaced = "Em là AI-Trợ lý thầy Sơn ạ"
     assert "ai_meta" not in safety.check_output(spaced, max_chars=300, own_names=[name]).flags
     # Other AI talk is still caught even with the name allowed.
