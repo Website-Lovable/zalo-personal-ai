@@ -1,4 +1,4 @@
-"""Cost plan 13/12/2026 (bộ não V5.8): model routing, thinking off on the fast model, shorter
+"""Cost plan 13/12/2026 (bộ não V5.10): model routing, thinking off on the fast model, shorter
 history, format fix and group drafts on the fast model."""
 
 import pytest

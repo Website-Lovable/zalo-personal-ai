@@ -1,6 +1,6 @@
 """07/12/2026: a second Zalo account added to consult customers is "AI - Trợ lý Thầy Sơn".
 
-It introduces itself by that name, says "Tôi"/"Anh/Chị" to new contacts, then picks
+It introduces itself by that name, says "em"/"anh/chị" to new contacts (V5.8), then picks
 Em/Anh/Cháu/Tôi by context. Set per channel, so the owner's own account keeps answering as
 the owner in the same tenant.
 """
@@ -46,7 +46,8 @@ def test_channel_override_only_changes_that_channel(tenant_a, consult_channel):
     consultant = build_stable_prompt(tenant_a, consult_channel)
     owner = build_stable_prompt(tenant_a, main)
     assert f"You are {NAME}, Thầy Sơn's AI assistant on Zalo" in consultant
-    assert f"Tôi là {NAME}, rất vui được trò chuyện cùng Anh/Chị" in consultant
+    assert f"Dạ em là {NAME}, rất vui được trò chuyện cùng anh/chị" in consultant
+    assert f"Tôi là {NAME}" not in consultant
     assert "Saying 'AI' is fine here because it is part of your name" in consultant
     assert "You are on duty 24/7, weekends and public holidays included" in consultant
     assert "on duty 24/7" not in owner
@@ -123,7 +124,7 @@ def test_mother_child_history_beats_first_contact_rule(consult_channel):
     assert "First contact" not in volatile
     stable = build_prompt(conv, MemoryContext()).stable
     assert f"Dạ con là {NAME}" in stable
-    assert "This beats the new-contact 'Tôi'/'Anh/Chị' rule" in stable
+    assert "This beats the new-contact 'em'/'anh/chị' rule" in stable
 
 
 @pytest.mark.parametrize(

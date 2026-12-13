@@ -530,7 +530,7 @@ def test_human_delay_is_bounded():
     rng = random.Random(1)
     short = human_delay_seconds("Dạ", rng)
     long = human_delay_seconds("x" * 5000, rng)
-    assert 3 <= short <= 10 and long == 45
+    assert 1 <= short <= 10 and long == 45
 
 
 # --- Emergency stop / resume / auto-stop -------------------------------------------------

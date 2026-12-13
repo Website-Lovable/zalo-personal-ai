@@ -4,16 +4,17 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
 from apps.ai_engine import control
 from common.audit import log_action
 from common.tenancy import TenantScopedViewSet, get_request_tenant
 
-from .models import Conversation, Message, PendingOwnerSend
+from .models import Conversation, ConversationNote, Message, PendingOwnerSend
 from .serializers import (
+    ConversationNoteSerializer,
     ConversationSerializer,
     MessageSerializer,
     PendingOwnerSendSerializer,
@@ -37,6 +38,8 @@ class ConversationViewSet(TenantScopedViewSet):
     # ?search= on the contact's name or Zalo id (server side, so it scales past one page).
     search_fields = ["contact__display_name", "contact__zalo_user_id"]
     audit_prefix = "conversation"
+    # Internal notes: every member reads them, staff and above write (checked in the action).
+    action_roles = {"notes": "viewer", "delete_note": "staff"}
 
     # ?view= quick filters of the inbox (one at a time).
     VIEWS = {
@@ -122,6 +125,47 @@ class ConversationViewSet(TenantScopedViewSet):
             request=request,
         )
         return Response(self.get_serializer(conversation).data)
+
+    @extend_schema(request=ConversationNoteSerializer, responses=ConversationNoteSerializer)
+    @action(detail=True, methods=["get", "post"])
+    def notes(self, request, pk=None):
+        """Internal notes on the conversation: for the team only, never sent, never read by AI."""
+        conversation = self.get_object()
+        tenant = self.get_tenant()
+        if request.method == "GET":
+            qs = ConversationNote.objects.for_tenant(tenant).filter(conversation=conversation)
+            page = self.paginate_queryset(qs.select_related("author"))
+            return self.get_paginated_response(ConversationNoteSerializer(page, many=True).data)
+        if not role_at_least(request.user.role, "staff"):
+            raise PermissionDenied("Bạn không có quyền thêm ghi chú.")
+        serializer = ConversationNoteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        note = serializer.save(
+            tenant=tenant,
+            conversation=conversation,
+            author=request.user,
+            data_origin=conversation.data_origin,
+        )
+        log_action("conversation.note_added", obj=note, request=request)
+        return Response(ConversationNoteSerializer(note).data, status=201)
+
+    @extend_schema(request=None, responses=None)
+    @action(detail=True, methods=["delete"], url_path=r"notes/(?P<note_id>\d+)")
+    def delete_note(self, request, pk=None, note_id=None):
+        """Delete a note: its author, or an admin."""
+        conversation = self.get_object()
+        note = (
+            ConversationNote.objects.for_tenant(self.get_tenant())
+            .filter(conversation=conversation, pk=note_id)
+            .first()
+        )
+        if note is None:
+            raise NotFound("Không tìm thấy ghi chú.")
+        if note.author_id != request.user.pk and not role_at_least(request.user.role, "admin"):
+            raise PermissionDenied("Chỉ người viết hoặc quản trị viên được xóa ghi chú.")
+        log_action("conversation.note_deleted", obj=note, request=request)
+        note.delete()
+        return Response(status=204)
 
     @extend_schema(request=None, responses=ConversationSerializer)
     @action(detail=True, methods=["post"])

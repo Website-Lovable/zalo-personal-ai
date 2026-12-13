@@ -72,6 +72,7 @@ def test_card_is_drawn_and_sent_after_the_text(
     assert jpeg[:2] == b"\xff\xd8" and (width, height) == (1080, 1350)
     design = DesignImage.objects.get()
     assert design.status == "sent" and design.provider == "template"
+    assert bytes(design.image) == jpeg  # copy kept for the dashboard library
     assert design.tenant_id == run.tenant_id and design.reply_log_id == run.pk
     picture = Message.objects.get(message_type="image")
     assert picture.pk > text.pk  # the picture follows the text

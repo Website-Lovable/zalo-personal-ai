@@ -34,6 +34,14 @@ is_active() {
     wget -q -T 3 -O - "$STATUS_URL" 2>/dev/null | grep -q '"leader": true'
 }
 
+# Tell the app's health page (Sức khỏe hệ thống) about this backup. Best effort: an older
+# database without the ops_systemheartbeat table just ignores it.
+record_beat() {
+    OK=$1; FILE=$2
+    SIZE=$( [ -n "$FILE" ] && du -k "$BACKUP_DIR/$FILE" 2>/dev/null | cut -f1 || echo 0)
+    psql --no-password -q -c "INSERT INTO ops_systemheartbeat (name, at, ok, detail) VALUES ('backup', now(), $OK, json_build_object('file', '$FILE', 'kb', '${SIZE:-0}', 'node', '${NODE:-single}', 'where', 'BACKUP_DIR')::jsonb) ON CONFLICT (name) DO UPDATE SET at = EXCLUDED.at, ok = EXCLUDED.ok, detail = EXCLUDED.detail;" >/dev/null 2>&1 || true
+}
+
 backup_now() {
     TIMESTAMP=$(date -u +"%Y%m%d_%H%M%S")
     if [ -n "$NODE" ]; then NAME="zalo_ai_${NODE}_${TIMESTAMP}"; else NAME="zalo_ai_${TIMESTAMP}"; fi
@@ -43,9 +51,11 @@ backup_now() {
     if pg_dump --no-password | gzip > "$TMP"; then
         mv "$TMP" "$BACKUP_DIR/$NAME.sql.gz"
         echo "[backup] done: $NAME.sql.gz ($(du -sh "$BACKUP_DIR/$NAME.sql.gz" | cut -f1))"
+        record_beat true "$NAME.sql.gz"
     else
         rm -f "$TMP"
         echo "[backup] ERROR: pg_dump failed"
+        record_beat false ""
         return 1
     fi
     # Keep only the newest $KEEP files of THIS machine (or unnamed ones on one machine).

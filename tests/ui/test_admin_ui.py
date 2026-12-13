@@ -127,11 +127,11 @@ def test_inbox_shows_list_and_chat_side_by_side_and_filters(ui, shop):
     assert "selected" in row.get_attribute("class")
     assert "Học phí khóa AI bao nhiêu?" in row.inner_text()
     # A reply being typed survives opening another conversation and coming back.
-    page.fill("#inbox-chat textarea", "Bản nháp đang gõ")
+    page.fill("#inbox-chat .composer textarea", "Bản nháp đang gõ")
     page.locator(f".inbox-row[data-id='{convs[2].id}']").click()
     page.wait_for_url(f"**#/conversations/{convs[2].id}")
     page.locator(f".inbox-row[data-id='{convs[0].id}']").click()
-    expect(page.locator("#inbox-chat textarea")).to_have_value("Bản nháp đang gõ")
+    expect(page.locator("#inbox-chat .composer textarea")).to_have_value("Bản nháp đang gõ")
     # "Chưa trả lời" hides the conversation whose last message is the AI's answer.
     page.get_by_role("button", name="Chưa trả lời").click()
     expect(page.locator(f".inbox-row[data-id='{convs[2].id}']")).to_have_count(0)

@@ -160,7 +160,8 @@ class NotificationTicketView(APIView):
 
 # The UI is a static single page that talks to the JWT API; no data is rendered server-side.
 UI_CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; "
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data: blob: https:; media-src 'self' blob:; "
     "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
@@ -175,14 +176,19 @@ UI_PAGES = (
     "conversations",
     "owner-sends",
     "contacts",
+    "customers",
     "channels",
     "groups",
     "analytics",
     "settings",
+    "ai-settings",
     "account",
     "operator",
     "kpi",
     "staff",
+    "health",
+    "start",
+    "glossary",
     "public",
 )
 UI_SCRIPTS = tuple(f"dashboard/js/{name}.js" for name in UI_PAGES) + ("dashboard/app.js",)

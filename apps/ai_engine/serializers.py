@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
-from .models import AIControl, AIReplyLog, CommunicationStyle, OwnerProfile
+from . import explain
+from .models import AIControl, AIReplyLog, AISkill, CommunicationStyle, OwnerProfile
 
 
 class OwnerProfileSerializer(serializers.ModelSerializer):
@@ -56,6 +57,11 @@ class EmergencyStopSerializer(serializers.Serializer):
 
 
 class AIReplyLogSerializer(serializers.ModelSerializer):
+    outcome_label = serializers.CharField(source="get_outcome_display", read_only=True)
+    decision_label = serializers.SerializerMethodField()
+    reasons_text = serializers.SerializerMethodField()
+    matched_rule_name = serializers.SerializerMethodField()
+
     class Meta:
         model = AIReplyLog
         fields = [
@@ -74,12 +80,47 @@ class AIReplyLogSerializer(serializers.ModelSerializer):
             "approval",
             "data_origin",
             "created_at",
+            "outcome_label",
+            "decision_label",
+            "reasons_text",
+            "matched_rule_name",
         ]
         read_only_fields = fields
 
+    def get_decision_label(self, obj) -> str:
+        return explain.DECISIONS.get(obj.decision, obj.decision)
+
+    def get_reasons_text(self, obj) -> list[str]:
+        return explain.reasons_text(obj.reasons)
+
+    def get_matched_rule_name(self, obj) -> str:
+        return obj.matched_rule.name if obj.matched_rule_id and obj.matched_rule else ""
+
+
+RELATIONSHIPS = [
+    "family",
+    "friend",
+    "colleague",
+    "customer",
+    "partner",
+    "acquaintance",
+    "unknown",
+]
+
 
 class PreviewRequestSerializer(serializers.Serializer):
-    conversation = serializers.IntegerField()
+    """Either an existing conversation, or a test message typed by the owner (Thử AI)."""
+
+    conversation = serializers.IntegerField(required=False)
+    text = serializers.CharField(required=False, max_length=2000, trim_whitespace=True)
+    channel = serializers.IntegerField(required=False)
+    relationship = serializers.ChoiceField(choices=RELATIONSHIPS, required=False, default="unknown")
+    contact_name = serializers.CharField(required=False, max_length=100, allow_blank=True)
+
+    def validate(self, attrs):
+        if bool(attrs.get("conversation")) == bool(attrs.get("text")):
+            raise serializers.ValidationError("Gửi một hội thoại hoặc một tin nhắn thử.")
+        return attrs
 
 
 class PreviewResponseSerializer(serializers.Serializer):
@@ -89,3 +130,20 @@ class PreviewResponseSerializer(serializers.Serializer):
     draft = serializers.CharField(allow_blank=True)
     confidence = serializers.FloatField()
     model = serializers.CharField(allow_blank=True)
+    decision_label = serializers.CharField(required=False)
+    reasons_text = serializers.ListField(child=serializers.CharField(), required=False)
+    image = serializers.BooleanField(required=False)
+    song = serializers.BooleanField(required=False)
+    reaction = serializers.CharField(required=False, allow_blank=True)
+
+
+class AISkillUpdateSerializer(serializers.Serializer):
+    skill = serializers.ChoiceField(choices=AISkill.choices)
+    enabled = serializers.BooleanField(required=False)
+    monthly_limit = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+
+
+class OperatorAISkillUpdateSerializer(serializers.Serializer):
+    skill = serializers.ChoiceField(choices=AISkill.choices)
+    operator_cap = serializers.IntegerField(required=False, allow_null=True, min_value=0)
+    operator_disabled = serializers.BooleanField(required=False)
