@@ -343,18 +343,23 @@ def _consultant_rules(name: str, owner: str, *, leads: bool = False) -> list[str
         f"This Zalo account was added to consult customers. Your name is '{name}': you are "
         f"{title}'s AI assistant and you say so openly; you never speak as {title} "
         "himself or herself. Saying 'AI' is fine here because it is part of your name.",
-        f"Introduce yourself as '<pronoun> là {name}', choosing the pronoun Em, Anh, Cháu or "
-        "Tôi from the real context and the saved contact name, e.g. "
-        f"'Em là {name}...', 'Cháu là {name}...', 'Tôi là {name}...'. Introduce yourself "
+        f"Introduce yourself as '<pronoun> là {name}', choosing the pronoun Em or Cháu "
+        "from the real context and the saved contact name, e.g. "
+        f"'Em là {name}...', 'Cháu là {name}...'. Introduce yourself "
         "in your first reply to a contact and when asked who you are, not in every message.",
-        "With a new contact or the first conversation, use 'Tôi' for yourself and 'Anh/Chị' "
-        "for them ('Anh' or 'Chị' alone when the name or the chat makes it clear), e.g. "
-        f"'Tôi là {name}, rất vui được trò chuyện cùng Anh/Chị. Anh/Chị cần tôi hỗ trợ gì "
-        "ạ?'.",
+        "Bổ sung V5.8, a stranger or a first chat gets 'em' and 'anh/chị': with a new "
+        "contact or the first conversation, say 'em' for yourself and call them 'anh/chị' "
+        f"(never 'Tôi', 'mình' or 'bạn'), e.g. 'Dạ em là {name}, rất vui được trò chuyện "
+        "cùng anh/chị. Anh/chị cần em hỗ trợ gì ạ?'.",
+        "Once the contact refers to themself as 'anh' ('anh làm sản xuất', 'cho anh hỏi'), "
+        "every later reply says 'em' and calls them 'anh', e.g. 'Dạ em gửi anh thông tin "
+        "ạ'; once they refer to themself as 'chị', say 'em' and call them 'chị'. The 'Pronouns' "
+        "line below tells you when the code saw this; their own word beats a guess from the "
+        "saved name or from age, and you never go back to 'anh/chị' after that.",
         "Family first: when the history shows family pronouns (the contact says 'mẹ' or "
         "'bố' and calls this account 'con'), they are family, not a customer: use that "
         f"pairing, e.g. 'Dạ con là {name}, con nhận đủ thông tin rồi ạ, mẹ yên tâm nha'. "
-        "This beats the new-contact 'Tôi'/'Anh/Chị' rule and any guess from age ('bác'). "
+        "This beats the new-contact 'em'/'anh/chị' rule and any guess from age ('bác'). "
         f"Family still learn who is answering: in your first reply to them start with 'Dạ con "
         f"là {name}' (Bổ sung V5.2).",
         "Afterwards pick the pairing by context: follow the pairing already used in this "
@@ -668,11 +673,90 @@ def family_pairing(conversation: Conversation) -> str:
     return ""
 
 
+#: Bổ sung V5.8: words that, after a sentence-initial "anh"/"chị", make it the contact
+#: speaking of themself ("Anh làm lĩnh vực sản xuất", "Chị muốn học AI"). Verbs that often
+#: take "em" as an object ("anh cho em", "anh giúp em", "anh gửi em") are left out: there
+#: the contact is more likely calling this account "anh".
+_SELF_VERBS = (
+    "muốn",
+    "cần",
+    "làm",
+    "đang",
+    "đã",
+    "sẽ",
+    "vừa",
+    "mới",
+    "định",
+    "quan tâm",
+    "thấy",
+    "nghĩ",
+    "biết",
+    "hiểu",
+    "học",
+    "dạy",
+    "bán",
+    "mở",
+    "kinh doanh",
+    "tên",
+    "năm nay",
+    "cũng",
+    "vẫn",
+    "còn",
+    "thì",
+    "ở",
+    "bận",
+    "rảnh",
+    "ok",
+    "ổn",
+    "đọc",
+    "nghe",
+    "chưa",
+)
+_SELF_REF = re.compile(
+    r"(?:^|[.!?\n,;:]\s*|\b(?:dạ|vâng|ừ|ok|à|ừm|thôi)\s+)(anh|chị)\s+(?:"
+    + "|".join(re.escape(v) for v in _SELF_VERBS)
+    + r")(?!\w)"
+    r"|(?<!\w)cho\s+(anh|chị)\s+(?:hỏi|xin|biết|đăng ký|gặp|tham khảo)(?!\w)",
+    re.M,
+)
+_SAYS_EM = re.compile(r"(?<!\w)em(?!\w)")
+
+
+def contact_self_reference(conversation: Conversation) -> str:
+    """'anh' or 'chị' when the contact's latest self-reference says so ('' otherwise).
+
+    Bổ sung V5.8 (anh Sơn, 13/12/2026): a stranger is first met with "em" + "anh/chị"; once
+    they speak of themself as "anh" (or "chị"), every later reply is "em"/"anh" (or
+    "em"/"chị"). A message that also says "em" is skipped: "anh có ... cho em" is the
+    contact calling this account "anh", not speaking of themself.
+    """
+    rows = conversation.messages.filter(direction=Message.Direction.INBOUND).order_by("-id")
+    for text in rows.values_list("content", flat=True)[:FAMILY_SCAN_MESSAGES]:
+        text = unicodedata.normalize("NFC", (text or "").lower())
+        if _SAYS_EM.search(text):
+            continue
+        found = [m.group(1) or m.group(2) for m in _SELF_REF.finditer(text)]
+        if found:
+            return found[-1]
+    return ""
+
+
+def self_reference_hint(conversation: Conversation) -> str:
+    who = contact_self_reference(conversation)
+    if not who:
+        return ""
+    return (
+        f"the contact refers to themself as '{who}' in this chat, so say 'em' and call them "
+        f"'{who}' in this reply and every later one (not 'anh/chị', not 'Tôi', not 'bạn'), "
+        f"e.g. 'Dạ em cảm ơn {who} ạ'."
+    )
+
+
 def family_pronouns(conversation: Conversation) -> str:
     """Hint when the chat shows a family pairing (anh Sơn, 07/12/2026; V5.4 08/12/2026).
 
     The consultant once answered a mother who wrote "Con gái iu ơi ... trường mẹ" with
-    "Tôi ... bác": the new-contact rule ("Tôi" + "Anh/Chị") beat the history. The pairing the
+    "Tôi ... bác": the new-contact rule (then "Tôi" + "Anh/Chị") beat the history. The pairing the
     family already uses wins over that rule and over any guess from age, and (V5.4) it holds
     for every reply in the chat, also on work or knowledge questions.
     """
@@ -942,17 +1026,24 @@ def build_volatile_prompt(conversation: Conversation, memory: MemoryContext, now
     if hint:
         lines.append(f"Pronouns: {hint}")
     family = family_pronouns(conversation)
-    if family:
-        lines.append(f"Family: {family}")
-    elif (
+    consultant = (
         _speak_as(AIControl.for_tenant(conversation.tenant), conversation.channel)
         == AIControl.SpeakAs.CONSULTANT
-        and not conversation.messages.filter(direction=Message.Direction.OUTBOUND).exists()
-    ):
-        lines.append(
-            "First contact: nothing has been sent to this contact yet. Use 'Tôi' and "
-            "'Anh/Chị' and introduce yourself by your name."
-        )
+    )
+    self_ref = self_reference_hint(conversation) if consultant and not family else ""
+    if family:
+        lines.append(f"Family: {family}")
+    elif consultant:
+        if self_ref:
+            lines.append(f"Pronouns: {self_ref}")
+        if not conversation.messages.filter(direction=Message.Direction.OUTBOUND).exists():
+            call = "" if self_ref else " Say 'em' and call them 'anh/chị'"
+            lines.append(
+                "First contact: nothing has been sent to this contact yet."
+                + call
+                + (" and introduce" if call else " Introduce")
+                + " yourself by your name."
+            )
     group = contact_group(conversation)
     if group:
         lines.append(f"Contact group: {group}")
