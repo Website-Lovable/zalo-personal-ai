@@ -404,6 +404,10 @@ LLM_FALLBACK_TIER3_MSG = env(
     "LLM_FALLBACK_TIER3_MSG",
     "Anh/chị đợi em kiểm tra rồi trả lời sau ạ 🙏",
 )
+# Seconds to wait before each new try when a model call fails for a passing reason (network,
+# overload, rate limit). The SDK already retries twice within seconds; these cover outages of
+# up to a minute. Billing/key/bad-request errors are not retried. Empty = no extra tries.
+AI_LLM_RETRY_DELAYS = env("AI_LLM_RETRY_DELAYS", "10,30")
 # Hours to suppress duplicate LLM-down alerts for the same tenant.
 LLM_ALERT_COOLDOWN_HOURS = int(env("LLM_ALERT_COOLDOWN_HOURS", "1"))
 

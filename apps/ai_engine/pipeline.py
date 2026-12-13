@@ -11,9 +11,11 @@ Runs in a Celery worker after the natural reply delay. Idempotent per inbound me
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import random
+import time
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -505,12 +507,23 @@ def _tier2_reply(message: Message) -> str:
     return ""
 
 
+def _llm_retry_delays() -> list[int]:
+    """Seconds to wait before each new try of a failed model call (AI_LLM_RETRY_DELAYS)."""
+    delays = []
+    for part in str(settings.AI_LLM_RETRY_DELAYS or "").split(","):
+        part = part.strip()
+        if part.isdigit():
+            delays.append(int(part))
+    return delays
+
+
 def _llm_fallback(
     run: AIReplyLog,
     message: Message,
     conversation: Conversation,
     decision: checker.Decision,
     error: str,
+    kind: str = "other",
 ) -> AIReplyLog:
     """3-tier fallback when generate_draft() raises LLMError.
 
@@ -522,6 +535,8 @@ def _llm_fallback(
     from django.conf import settings
 
     decision.tighten(checker.ESCALATE, "llm_error")
+    # Why, in a word the owner's screen can explain (billing = API credit used up).
+    decision.tighten(checker.ESCALATE, f"llm_error:{kind}")
 
     tier2 = _tier2_reply(message) if settings.LLM_FALLBACK_TIER2_ENABLED else ""
     tier3_msg = settings.LLM_FALLBACK_TIER3_MSG
@@ -538,7 +553,7 @@ def _llm_fallback(
                 dispatch_reply(conversation, reply_text, is_ai_generated=True)
                 from common.tasks import notify_llm_down
 
-                notify_llm_down.delay(conversation.tenant_id, error)
+                notify_llm_down.delay(conversation.tenant_id, error, kind)
                 return _finish(
                     run,
                     Outcome.SENT,
@@ -557,7 +572,7 @@ def _llm_fallback(
     # Tier-3 email even when we couldn't send to contact.
     from common.tasks import notify_llm_down
 
-    notify_llm_down.delay(conversation.tenant_id, error)
+    notify_llm_down.delay(conversation.tenant_id, error, kind)
 
     approval = _create_approval(conversation, message, tier3_msg or "", 0.0, decision)
     return _finish(run, Outcome.FAILED, decision, error=error[:500], approval=approval)
@@ -587,11 +602,32 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     if decision.action == checker.NO_REPLY:
         return _finish(run, Outcome.NOT_REPLIED, decision)
 
-    try:
-        drafted = generate_draft(conversation, decision, now)
-    except LLMError as exc:
-        logger.warning("LLM failed for message %s: %s", message.pk, exc)
-        return _llm_fallback(run, message, conversation, decision, str(exc))
+    delays = _llm_retry_delays()
+    for attempt in range(len(delays) + 1):
+        trial = copy.deepcopy(decision)
+        try:
+            drafted = generate_draft(conversation, trial, now)
+            break
+        except LLMError as exc:
+            kind = getattr(exc, "kind", "other")
+            logger.warning(
+                "LLM failed for message %s (attempt %s, %s): %s", message.pk, attempt + 1, kind, exc
+            )
+            if not getattr(exc, "retryable", False) or attempt == len(delays):
+                if attempt:
+                    decision.reasons.append(f"llm_retried:{attempt}")
+                return _llm_fallback(run, message, conversation, decision, str(exc), kind)
+        # A short outage (network, overload, rate limit): wait and try again before a person
+        # has to step in (anh Sơn 09/12/2026, Phan Quỳnh went to "Cần người xử lý").
+        time.sleep(delays[attempt])
+        if Message.objects.filter(
+            conversation=conversation, direction=Message.Direction.INBOUND, id__gt=message.id
+        ).exists():
+            # A newer message arrived meanwhile; its own run answers the whole burst.
+            return _finish(run, Outcome.SKIPPED, reasons=["superseded"])
+    decision = trial
+    if attempt:
+        decision.reasons.append(f"llm_retried:{attempt}")
     if drafted.lead:
         _capture_lead(conversation, message, drafted.lead)
     draft, confidence = drafted.draft, drafted.confidence

@@ -21,7 +21,7 @@ Rules state the owner's intent; examples are illustrations, not templates (Phầ
 
 from __future__ import annotations
 
-BRAIN_VERSION = "V5.6"
+BRAIN_VERSION = "V5.7"
 
 # ---------------------------------------------------------------------------------------------
 # Phần 0.3 + 1. Root principles and the 10-level priority ladder
