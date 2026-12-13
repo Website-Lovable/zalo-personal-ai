@@ -272,9 +272,18 @@ LLM_MODEL_FAST = env("LLM_MODEL_FAST", "claude-haiku-5-5")
 LLM_TIMEOUT_SECONDS = int(env("LLM_TIMEOUT_SECONDS", "60"))
 # Re-run a request declined by Anthropic's safety classifiers on a fallback model.
 LLM_REFUSAL_FALLBACK = env_bool("LLM_REFUSAL_FALLBACK", True)
-LLM_EFFORT_REPLY = env("LLM_EFFORT_REPLY", "medium")
+# Cost plan 13/12/2026: chat replies on the main model run at effort low (was medium).
+LLM_EFFORT_REPLY = env("LLM_EFFORT_REPLY", "low")
 LLM_EFFORT_FAST = env("LLM_EFFORT_FAST", "low")
-LLM_REPLY_MAX_TOKENS = int(env("LLM_REPLY_MAX_TOKENS", "8000"))
+# Ceiling only (unused tokens are not billed); enough for a poem or song with its JSON.
+LLM_REPLY_MAX_TOKENS = int(env("LLM_REPLY_MAX_TOKENS", "4000"))
+# Model routing (apps/ai_engine/routing.py): simple chat turns go to LLM_MODEL_FAST.
+AI_MODEL_ROUTING_ENABLED = env_bool("AI_MODEL_ROUTING_ENABLED", True)
+# A pending message longer than this always goes to the main model.
+AI_ROUTING_MAX_SIMPLE_CHARS = int(env("AI_ROUTING_MAX_SIMPLE_CHARS", "300"))
+LLM_FAST_REPLY_MAX_TOKENS = int(env("LLM_FAST_REPLY_MAX_TOKENS", "2000"))
+# Haiku 5.5 accepts thinking "disabled" at effort high or below: no thinking tokens billed.
+LLM_FAST_REPLY_THINKING_OFF = env_bool("LLM_FAST_REPLY_THINKING_OFF", True)
 
 # --- AI engine (Phase 3) --------------------------------------------------------------
 # Platform-wide switch. false = no AI drafts or replies for any tenant (inbound still stored).
@@ -292,6 +301,9 @@ AI_MAX_AUTO_REPLIES_PER_CONVERSATION_10MIN = int(
 AI_MAX_REPLY_CHARS = int(env("AI_MAX_REPLY_CHARS", "1500"))
 # Messages kept verbatim in the prompt (short-term memory window).
 AI_SHORT_TERM_WINDOW = int(env("AI_SHORT_TERM_WINDOW", "30"))
+# Of those, the latest N go into the reply prompt as turns; older ones are covered by the
+# rolling summary and long-term memory (cost plan 13/12/2026). 0 = all of the window.
+AI_PROMPT_HISTORY_MESSAGES = int(env("AI_PROMPT_HISTORY_MESSAGES", "16"))
 AI_SHORT_TERM_TTL_HOURS = int(env("AI_SHORT_TERM_TTL_HOURS", "24"))
 # Summarize / extract long-term facts every N new messages in a conversation.
 AI_MEMORY_UPDATE_EVERY = int(env("AI_MEMORY_UPDATE_EVERY", "6"))

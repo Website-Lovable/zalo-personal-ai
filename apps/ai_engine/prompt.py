@@ -1156,7 +1156,10 @@ def attach_videos(turns: list[LLMMessage], views: list) -> list[LLMMessage]:
 def build_prompt(
     conversation: Conversation, memory: MemoryContext, now=None, videos: list | None = None
 ) -> BuiltPrompt:
-    messages = attach_images(build_messages(memory.recent), memory.recent)
+    keep = settings.AI_PROMPT_HISTORY_MESSAGES
+    # Only the latest turns go in verbatim; the rolling summary covers the rest (cost plan).
+    history = memory.recent[-keep:] if keep > 0 else memory.recent
+    messages = attach_images(build_messages(history), memory.recent)
     return BuiltPrompt(
         stable=build_stable_prompt(conversation.tenant, conversation.channel),
         volatile=build_volatile_prompt(conversation, memory, now),

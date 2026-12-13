@@ -3,7 +3,7 @@
 Enabled with LLM_PROVIDER=anthropic and ANTHROPIC_API_KEY in the server's .env.
 - Stable system prefix (owner profile/style/rules) is sent with ``cache_control``.
 - ``json_schema`` uses structured outputs (``output_config.format``).
-- ``effort`` maps to ``output_config.effort``.
+- ``effort`` maps to ``output_config.effort``; ``thinking="disabled"`` turns thinking off.
 - On models that support it, the server-side refusal fallback is on by default
   (``LLM_REFUSAL_FALLBACK``): a request declined by the safety classifiers is re-run on a
   fallback model chosen by the API instead of failing.
@@ -142,6 +142,7 @@ class AnthropicProvider(LLMProvider):
         cacheable_system: str | None = None,
         json_schema: dict | None = None,
         effort: str | None = None,
+        thinking: str | None = None,
     ) -> LLMResult:
         model_id = model or self.default_model
         params: dict[str, Any] = {
@@ -159,6 +160,9 @@ class AnthropicProvider(LLMProvider):
             output_config["effort"] = effort
         if output_config:
             params["output_config"] = output_config
+        if thinking:
+            # Haiku 5.5 accepts "disabled" at effort high or below (cost plan 13/12/2026).
+            params["thinking"] = {"type": thinking}
         use_fallback = self.refusal_fallback and model_id.startswith(_FALLBACK_MODEL_PREFIXES)
         try:
             if use_fallback:

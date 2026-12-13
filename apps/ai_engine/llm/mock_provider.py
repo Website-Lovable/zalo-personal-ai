@@ -65,6 +65,7 @@ class MockProvider(LLMProvider):
         cacheable_system: str | None = None,
         json_schema: dict | None = None,
         effort: str | None = None,
+        thinking: str | None = None,
     ) -> LLMResult:
         self.calls.append(
             {
@@ -75,6 +76,7 @@ class MockProvider(LLMProvider):
                 "cacheable_system": cacheable_system,
                 "json_schema": json_schema,
                 "effort": effort,
+                "thinking": thinking,
             }
         )
         reply = self._reply_text(messages)
