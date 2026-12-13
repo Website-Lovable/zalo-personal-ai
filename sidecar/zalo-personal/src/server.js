@@ -237,6 +237,8 @@ async function main() {
       log,
     }),
     log,
+    presenceMs: Number(process.env.ZALO_PERSONAL_PRESENCE_SECONDS ?? 120) * 1000,
+    sessionSaveMs: Number(process.env.ZALO_PERSONAL_SESSION_SAVE_SECONDS ?? 1800) * 1000,
   });
   const statusUrl = process.env.ZALO_PERSONAL_CLUSTER_STATUS_URL ?? "";
   const fence = statusUrl ? makeFence({ statusUrl, manager, log }) : null;

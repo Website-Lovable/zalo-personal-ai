@@ -64,10 +64,13 @@ def parse_request(llm_text: str) -> dict:
 
 def enabled_for(conversation) -> bool:
     """A recording can be sent here: feature on, a service configured, personal Zalo."""
+    from apps.ai_engine import skills
+
     return (
         bool(settings.AI_MUSIC_ENABLED)
         and get_music_service() is not None
         and conversation.channel.is_personal
+        and skills.allowed(conversation.tenant_id, skills.MUSIC)
     )
 
 
@@ -116,6 +119,10 @@ def record_request(run, conversation, request: dict) -> Song | None:
     )
     if status != Song.Status.PENDING:
         log_action("music.song_refused", obj=song, changes={"status": status, "error": error})
+    else:
+        from apps.ai_engine import skills
+
+        skills.record_use(conversation.tenant_id, skills.MUSIC)
     return song
 
 
@@ -166,6 +173,8 @@ def make_and_send(song_id: int) -> Song | None:
         logger.exception("song %s could not be recorded", song.pk)
         return _done(song, Song.Status.FAILED, f"service:{exc.__class__.__name__}")
     song.provider, song.model = recording.provider, recording.model
+    if recording.audio and len(recording.audio) <= settings.MUSIC_LIBRARY_MAX_BYTES:
+        song.audio = recording.audio  # kept for the dashboard library
     try:
         message_id = get_adapter().send_file(
             conversation.channel,

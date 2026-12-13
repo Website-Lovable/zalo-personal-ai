@@ -1,5 +1,7 @@
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 
 from apps.integrations.aiva import events as aiva_events
 from apps.integrations.aiva.outbox import enqueue_event
@@ -71,4 +73,51 @@ class ContactGroupViewSet(TenantScopedViewSet):
     queryset = ContactGroup.objects.prefetch_related("contacts")
     serializer_class = ContactGroupSerializer
     filterset_fields = ["default_permission", "data_origin"]
+    search_fields = ["name"]
     audit_prefix = "contact_group"
+
+    @extend_schema(
+        request=inline_serializer(
+            "ContactGroupMembers",
+            {
+                "add": serializers.ListField(child=serializers.IntegerField(), required=False),
+                "remove": serializers.ListField(child=serializers.IntegerField(), required=False),
+            },
+        ),
+        responses=ContactSerializer(many=True),
+    )
+    @action(detail=True, methods=["get", "post"])
+    def members(self, request, pk=None):
+        """GET: the group's contacts (paginated, ?q=). POST {add: [ids], remove: [ids]}:
+        change membership without sending the whole list. Ids of another tenant are refused."""
+        group = self.get_object()
+        tenant = self.get_tenant()
+        if request.method == "POST":
+            add = _ids(request.data.get("add"))
+            remove = _ids(request.data.get("remove"))
+            found = set(
+                Contact.objects.for_tenant(tenant)
+                .filter(pk__in=add | remove)
+                .values_list("pk", flat=True)
+            )
+            if (add | remove) - found:
+                raise ValidationError({"contacts": "Có liên hệ không tồn tại."})
+            if add:
+                group.contacts.add(*add)
+            if remove:
+                group.contacts.remove(*remove)
+            self._audit("members_changed", group, {"add": sorted(add), "remove": sorted(remove)})
+        qs = group.contacts.filter(tenant=tenant).select_related("channel").order_by("display_name")
+        search = (request.query_params.get("q") or "").strip()  # ?search= filters the groups
+        if search:
+            qs = qs.filter(display_name__icontains=search)
+        page = self.paginate_queryset(qs)
+        return self.get_paginated_response(ContactSerializer(page, many=True).data)
+
+
+def _ids(value) -> set[int]:
+    if value in (None, ""):
+        return set()
+    if not isinstance(value, list) or not all(isinstance(v, int) for v in value):
+        raise ValidationError({"contacts": "Cần danh sách số id."})
+    return set(value)

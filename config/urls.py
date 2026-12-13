@@ -11,8 +11,10 @@ from apps.accounts.urls import auth_urlpatterns
 from apps.ai_engine.views import (
     AIControlView,
     AIReplyLogViewSet,
+    AISkillsView,
     CommunicationStyleView,
     EmergencyStopView,
+    OperatorAISkillsView,
     OwnerProfileView,
     PreviewView,
     ResumeView,
@@ -27,6 +29,13 @@ from apps.channels.webhooks import (
 )
 from apps.contacts.views import ContactGroupViewSet, ContactViewSet
 from apps.conversations.views import ConversationViewSet, PendingOwnerSendViewSet
+from apps.dashboard.customers import (
+    DesignImageViewSet,
+    LeadViewSet,
+    SearchView,
+    SongViewSet,
+    ValueView,
+)
 from apps.dashboard.views import (
     ActivityView,
     AnalyticsExportView,
@@ -65,6 +74,10 @@ router.register("integrations/aiva/exchanges", ExchangeLogViewSet, basename="aiv
 router.register("personal-channels", PersonalChannelViewSet, basename="personal-channel")
 router.register("groups", ZaloGroupViewSet, basename="zalo-group")
 router.register("group-drafts", GroupReplyDraftViewSet, basename="group-draft")
+# V6.0 phase 3: customers & value
+router.register("leads", LeadViewSet, basename="lead")
+router.register("library/images", DesignImageViewSet, basename="library-image")
+router.register("library/songs", SongViewSet, basename="library-song")
 
 
 def healthz(request):
@@ -109,12 +122,19 @@ urlpatterns = [
     path("api/auth/", include(auth_urlpatterns)),
     path("api/billing/", include("apps.billing.urls")),
     path("api/kpi/", include("apps.kpi.urls")),
+    path("api/ops/", include("apps.ops.urls")),
     path("api/ai/profile/", OwnerProfileView.as_view(), name="ai-profile"),
     path("api/ai/style/", CommunicationStyleView.as_view(), name="ai-style"),
     path("api/ai/control/", AIControlView.as_view(), name="ai-control"),
     path("api/ai/emergency-stop/", EmergencyStopView.as_view(), name="ai-emergency-stop"),
     path("api/ai/resume/", ResumeView.as_view(), name="ai-resume"),
     path("api/ai/preview/", PreviewView.as_view(), name="ai-preview"),
+    path("api/ai/skills/", AISkillsView.as_view(), name="ai-skills"),
+    path(
+        "api/operator/tenants/<int:pk>/skills/",
+        OperatorAISkillsView.as_view(),
+        name="operator-tenant-skills",
+    ),
     path("landing/", landing, name="landing"),
     path("api/dashboard/onboarding/", OnboardingView.as_view(), name="dashboard-onboarding"),
     path("api/dashboard/stats/", StatsView.as_view(), name="dashboard-stats"),
@@ -125,6 +145,8 @@ urlpatterns = [
         name="dashboard-analytics-export",
     ),
     path("api/dashboard/activity/", ActivityView.as_view(), name="dashboard-activity"),
+    path("api/dashboard/value/", ValueView.as_view(), name="dashboard-value"),
+    path("api/search/", SearchView.as_view(), name="search"),
     path("api/notifications/ticket/", NotificationTicketView.as_view(), name="notification-ticket"),
     # Mobile-first admin UI (Phase 4): one static page, client-side routes under /app/.
     path("", RedirectView.as_view(url="/app/", permanent=False)),

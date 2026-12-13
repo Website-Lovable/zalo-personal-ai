@@ -1,7 +1,7 @@
-# Bộ não Zalo AI V5.6 — sổ tay quy tắc trả lời chính thức
+# Bộ não Zalo AI V5.9 — sổ tay quy tắc trả lời chính thức
 
-> **Bản đang dùng: V5.6 (08/12/2026)** = V5.0 bên dưới + Bổ sung V5.1, V5.2, V5.3, V5.4, V5.5, V5.6 (cuối file). Bản chính
-> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.6.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
+> **Bản đang dùng: V5.9 (13/12/2026)** = V5.0 bên dưới + Bổ sung V5.1 đến V5.9 (cuối file). Bản chính
+> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.9.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
 > mới nhất (`BRAIN_VERSION` trong `apps/ai_engine/brain.py`).
 
 > **Hiệu lực từ 07/12/2026.** Theo yêu cầu của anh Nguyễn Thế Sơn, bản V5.0 dưới đây **thay thế hoàn
@@ -2847,6 +2847,18 @@ trước, bộ nhớ đệm, cuối cùng mới tìm web bằng mô hình rẻ. 
 | V5.6-3 | Tầng 3, tìm web bằng mô hình rẻ: việc tìm và đọc trang chạy trên Claude Haiku 5.5 (`AI_WEB_SEARCH_MODEL`), tối đa 2 lượt tìm, hết lượt thì trả lời từ kết quả đã có; câu trả lời cho khách vẫn do mô hình chính viết | code `websearch.lookup` + `.env` |
 | V5.6-4 | Trần chi phí: mỗi khách tối đa 5 lần tìm/ngày, mỗi tenant 40 lần/ngày và theo gói mỗi tháng (Basic 100, Pro 500, Enterprise 2.000); hết trần thì AI nói chưa có thông tin chắc chắn, không bịa | code `websearch._take_budget` + `.env` |
 
+## Bổ sung V6.0-GĐ2 (08/12/2026): công tắc kỹ năng AI theo từng tài khoản
+
+Không đổi quy tắc trả lời nào; chỉ thêm công tắc để mỗi tài khoản tự bật/tắt các kỹ năng tốn phí
+(Cài đặt › Trợ lý AI › Kỹ năng AI), trong trần do nhà cung cấp đặt (Operator Console) và trần
+`.env` của máy chủ. Kỹ năng tắt hoặc hết hạn mức tháng thì AI cư xử y như khi máy chủ tắt kỹ năng đó.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V6.0-1 | 7 kỹ năng có công tắc + hạn mức tháng riêng: xem ảnh, nghe tin thoại, xem video, tra cứu mạng, thiết kế ảnh, thu âm bài hát, gửi khách sang CRS. Tắt xem ảnh: AI nói không xem được ảnh và hỏi lại; tắt video: thả tim; tắt tin thoại: nhờ khách gõ chữ; tắt tra cứu: không có mục tra cứu trong prompt; tắt thiết kế/thu âm: chỉ gửi chữ (lời bài hát + hợp âm vẫn gửi); tắt CRS: không đẩy lead và không hứa gọi lại | code `apps/ai_engine/skills.py` |
+| V6.0-2 | "Thử AI" soạn câu trả lời cho một tin thử trong giao dịch luôn hủy: không lưu, không gửi | code `pipeline.preview_text` |
+| V6.0-3 | Ghi chú nội bộ trên hội thoại chỉ cho nhân viên đọc, không bao giờ đưa vào prompt | code `ConversationNote` |
+
 ## Bổ sung V5.7 (09/12/2026): khi gọi AI bị lỗi
 
 Sự cố 09/12 09:40: khách Phan Quỳnh nhắn "Anh làm lĩnh vực sản xuất, đào tạo cho 20 người", AI
@@ -2860,16 +2872,46 @@ API error 400" nên không ai biết phải nạp tiền. Bản Drive: BO_NAO_ZA
 | V5.7-2 | Lỗi tạm thời (mạng, hết giờ chờ, 5xx/529, 429) tự thử lại sau 10 s và 30 s (`AI_LLM_RETRY_DELAYS`) rồi mới chuyển cho người; khách nhắn thêm trong lúc chờ thì lượt mới trả lời gộp | code `pipeline._run` |
 | V5.7-3 | Lỗi không tự hết (hết tiền, sai khóa, yêu cầu sai) không thử lại; chuyển người ngay và email chủ đúng việc cần làm (vd nạp tiền tại console.anthropic.com) | code `pipeline._llm_fallback` + `common.tasks.notify_llm_down` |
 
-## Bổ sung V5.8 (13/12/2026): giảm chi phí API
+## Bổ sung V5.8 (13/12/2026): khách lạ xưng "em", gọi "anh/chị"
 
-Phương án tiết kiệm đã chốt 13/12 (tầng 3 và 4). Quy tắc trả lời không đổi, chỉ đổi model trả lời
+Anh Sơn (13/12): "Đối với người lạ, lần đầu chat zalo, thì xưng hô là em với anh/chị. Sau khi chat
+vài câu, thấy người dùng tự xưng hô là anh thì các tin nhắn tiếp theo sẽ xưng hô là em với anh, còn
+thấy người dùng tự xưng hô là chị thì các tin nhắn tiếp theo sẽ xưng hô là em với chị." Quy định này
+THAY quy định 07/12 (khách mới xưng "Tôi", gọi "Anh/Chị", "Tôi là AI - Trợ lý Thầy Sơn..."). Quy tắc
+gia đình (V5.4: lịch sử Mẹ/Con, Bố/Con... thắng) giữ nguyên. Bản Drive: BO_NAO_ZALO_AI_V5.8.txt.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.8-1 | Kênh tư vấn, khách lạ hoặc lần đầu chat: xưng "em", gọi "anh/chị", không dùng "Tôi", "mình", "bạn"; tự giới thiệu "Dạ em là AI - Trợ lý Thầy Sơn, rất vui được trò chuyện cùng anh/chị. Anh/chị cần em hỗ trợ gì ạ?" | prompt kênh tư vấn + dòng "First contact" |
+| V5.8-2 | Khách tự xưng "anh" ("Anh làm lĩnh vực sản xuất", "cho anh hỏi") thì từ đó mọi tin xưng "em" gọi "anh"; tự xưng "chị" thì "em"/"chị"; không quay lại "anh/chị". Code đọc tin của khách và bật dòng "Pronouns:"; tin có chữ "em" ("Anh ơi cho em hỏi") là khách gọi tài khoản này là anh, không tính | code `prompt.contact_self_reference` + prompt |
+| V5.8-3 | Câu mẫu tư vấn trong bộ não đổi "tôi"/"Anh Chị" thành "em"/"anh/chị"; bộ lọc không giữ câu "Em là AI - Trợ lý Thầy Sơn" | `brain.py`, `safety.check_output` |
+
+## Bổ sung V5.9 (13/12/2026): Zalo online 24/7, trả lời nhanh hơn
+
+Anh Sơn (13/12/2026): "Quy định số zalo ở trạng thái online trực tuyến 24/7. Hiện tại thời gian
+phản hồi tin nhắn là khá lâu." (V5.8 là bản xưng hô với khách lạ, làm song song; bản này lấy số
+tiếp theo.) Đo trên máy SONNGUYEN 14 ngày (79 tin AI tự gửi): AI soạn xong sau 3 giây, nhưng code
+cố tình chờ thêm: tin ngắn 16-56 giây, tin trên 80 ký tự (86% số tin) chờ 2-5 phút, trung vị cả
+lượt 169 giây. Từ 10/12 đến 13/12 không tài khoản nào online (phiên hết hạn khi khôi phục), nên
+3,5 ngày không gửi được tin nào. Bản Drive: BO_NAO_ZALO_AI_V5.9.txt.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.9-1 | Nhịp gửi Zalo cá nhân rút ngắn, tính từ lúc khách nhắn (thời gian AI soạn tính vào): tin ngắn 3-6 giây (cũ 5-10), tin dài 8-15 giây (cũ 2-5 phút), người lạ tối thiểu 5 giây (cũ 20), kênh tư vấn đang tư vấn trần 15 giây (cũ 45), sau khi soạn xong chờ tối thiểu 2 giây (cũ 5). "Đang soạn tin" vẫn hiện trước khi gửi; giới hạn chống spam (4 tin/phút, cách nhau 8 giây...) giữ nguyên | code `pipeline._personal_human_delay`, `config/settings/base.py` |
+| V5.9-2 | Tài khoản Zalo đã kết nối luôn hiện "đang hoạt động": cứ 2 phút báo Zalo đang online và giữ phiên (như Zalo Web để mở tab) (`ZALO_PERSONAL_PRESENCE_SECONDS`); chỉ là tín hiệu có mặt, không gửi tin cho ai | sidecar `sessions.presenceTick` |
+| V5.9-3 | Phiên đăng nhập được làm mới: 30 phút một lần sidecar gửi cookie mới về app để lưu (mã hoá); khởi động lại máy hay deploy thì khôi phục bằng cookie mới chứ không dùng cookie lúc quét QR mấy ngày trước (lý do kênh 4, 16, 17 báo hết phiên) (`ZALO_PERSONAL_SESSION_SAVE_SECONDS`) | sidecar `sessions.saveSession` + `control.handle_session_update` |
+| V5.9-4 | Nếu trong cài đặt Zalo trên điện thoại chủ tắt "Hiện trạng thái truy cập", người khác vẫn không thấy online; app không tự đổi cài đặt riêng tư này | (chủ tự bật trong Zalo) |
+
+## Bổ sung V5.10 (13/12/2026): giảm chi phí API
+
+(V5.8, V5.9 là bản xưng hô và online 24/7 làm song song; bản này lấy số tiếp theo.) Phương án tiết kiệm đã chốt 13/12 (tầng 3 và 4). Quy tắc trả lời không đổi, chỉ đổi model trả lời
 và lượng chữ gửi kèm. Đo thật 13/12 trên SONNGUYEN (28 tin mẫu): 20/28 tin đi Haiku, chi phí mỗi tin
 giảm khoảng 60%.
 
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
-| V5.8-1 | Câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet (`AI_MODEL_ROUTING_ENABLED`) | code `routing` + `.env` |
-| V5.8-2 | Gửi kèm 16 tin gần nhất (trước 30), phần cũ đã có tóm tắt; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` |
+| V5.10-1 | Câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet (`AI_MODEL_ROUTING_ENABLED`) | code `routing` + `.env` |
+| V5.10-2 | Gửi kèm 16 tin gần nhất (trước 30), phần cũ đã có tóm tắt; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
@@ -2898,7 +2940,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | 4.2.5-4.2.6 Không phủ nhận là AI, không dùng câu "chủ đang bận" trên kênh tư vấn | prompt | `Never deny being an AI on this account` |
 | 4.2.7 + 7.2.2 Xin gặp Thầy Sơn | prompt | `never accept or set a meeting for` |
 | 4.3 Thang xưng hô 5 bậc | prompt | `Pronoun ladder, highest first`, `keep exactly the pairing already used`, `Never mix pairings in one reply` |
-| 4.4-4.5 Người nhà đi trước, nhận ra người nhà | prompt + code gắn dòng `Family:` | `own child, even when the relationship below is unknown`, `This beats the new-contact 'Tôi'/'Anh/Chị' rule` |
+| 4.4-4.5 Người nhà đi trước, nhận ra người nhà | prompt + code gắn dòng `Family:` | `own child, even when the relationship below is unknown`, `This beats the new-contact 'em'/'anh/chị' rule` |
 | 4.5 Không nói nhắn nhầm | prompt | `'Mình không phải mẹ của con' is wrong` |
 | 4.7 Lượt cũ có thể sai | prompt | `summary can contain mistakes` |
 | 5.1.1-5.1.2 Trực 24/7 (kênh tư vấn) | prompt + code (giới hạn giờ gửi bỏ trên kênh tư vấn) | `You are on duty 24/7, weekends and public holidays included` |
@@ -3011,9 +3053,14 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.6-2 Đệm 7 ngày, giá/tin tức 6 giờ | code `websearch.cache_seconds` | (code, test_brain_v56.py) |
 | V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
 | V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
+| V6.0-1..3 Công tắc kỹ năng theo tài khoản, Thử AI không lưu, ghi chú nội bộ không vào prompt | code `skills`, `pipeline.preview_text` | (code, test_v60_ai_control.py) |
 | V5.7-1..3 Lỗi gọi AI: ghi rõ lý do, tự thử lại lỗi tạm thời, báo chủ khi hết tiền API | code `api_error`, `pipeline._run` | (code, test_llm_errors.py) |
-| V5.8-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
-| V5.8-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
+| V5.8-1 Khách lạ, lần đầu chat: xưng "em", gọi "anh/chị" | prompt kênh tư vấn | `a stranger or a first chat gets 'em' and 'anh/chị'`, `rất vui được trò chuyện cùng anh/chị` |
+| V5.8-2 Khách tự xưng anh/chị thì "em"/"anh" hoặc "em"/"chị" từ đó | prompt + code `prompt.contact_self_reference` | `Once the contact refers to themself as 'anh'`, `you never go back to 'anh/chị' after that` |
+| V5.8-3 Câu mẫu tư vấn dùng "em", bộ lọc cho qua "Em là AI - Trợ lý Thầy Sơn" | code `brain.py`, `safety` | (code, test_brain_v58.py) |
+| V5.9-1..3 Online 24/7 (ping có mặt + giữ phiên + lưu cookie mới), nhịp gửi 3-6 s / 8-15 s / người lạ 5 s | code `_personal_human_delay`, sidecar `presenceTick`/`saveSession` | (code, test_brain_v59.py, sidecar.test.js) |
+| V5.10-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
+| V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

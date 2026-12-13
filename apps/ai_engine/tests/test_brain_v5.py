@@ -6,6 +6,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from django.conf import settings
 from django.test import override_settings
 from django.utils import timezone
 
@@ -266,7 +267,9 @@ def test_consultant_delay_is_capped_mid_consultation(
         tenant_a, monkeypatch, django_capture_on_commit_callbacks, "customer", 2, 240
     )
     assert isinstance(run, AIReplyLog)
-    assert "consult_delay_cap" in run.reasons and delays == [45]
+    assert "consult_delay_cap" in run.reasons and delays == [
+        settings.AI_CONSULTANT_MAX_DELAY_SECONDS
+    ]
 
 
 def test_consultant_delay_not_capped_for_family_or_first_message(

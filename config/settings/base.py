@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.integrations.crs",
     "apps.billing",
     "apps.kpi",
+    "apps.ops",
 ]
 
 MIDDLEWARE = [
@@ -333,7 +334,7 @@ ZALO_PERSONAL_MAX_PER_HOUR = int(env("ZALO_PERSONAL_MAX_PER_HOUR", "40"))
 ZALO_PERSONAL_MAX_PER_DAY = int(env("ZALO_PERSONAL_MAX_PER_DAY", "150"))
 ZALO_PERSONAL_MAX_PER_CONTACT_PER_HOUR = int(env("ZALO_PERSONAL_MAX_PER_CONTACT_PER_HOUR", "10"))
 ZALO_PERSONAL_MIN_GAP_SECONDS = int(env("ZALO_PERSONAL_MIN_GAP_SECONDS", "8"))
-ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS = int(env("ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS", "5"))
+ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS = int(env("ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS", "2"))
 ZALO_PERSONAL_MAX_REPLY_DELAY_SECONDS = int(env("ZALO_PERSONAL_MAX_REPLY_DELAY_SECONDS", "45"))
 ZALO_PERSONAL_TYPING_CHARS_PER_SECOND = int(env("ZALO_PERSONAL_TYPING_CHARS_PER_SECOND", "6"))
 ZALO_PERSONAL_REPLY_WINDOW_HOURS = int(env("ZALO_PERSONAL_REPLY_WINDOW_HOURS", "24"))
@@ -516,6 +517,8 @@ ZALO_BOT_POLL_INTERVAL_SECONDS = int(env("ZALO_BOT_POLL_INTERVAL_SECONDS", "15")
 
 CELERY_BEAT_SCHEDULE = {
     "heartbeat": {"task": "common.tasks.heartbeat", "schedule": 60.0},
+    # Sức khỏe hệ thống (V6.0 GĐ4): "channel down" urgent alerts.
+    "ops-watch-channels": {"task": "apps.ops.tasks.watch_channels", "schedule": 300.0},
     "ai-expire-approvals": {
         "task": "apps.ai_engine.tasks.expire_approvals",
         "schedule": 300.0,
@@ -594,17 +597,20 @@ AI_POEM_CHECK_ENABLED = env("AI_POEM_CHECK_ENABLED", "true").lower() == "true"
 AI_FORMAT_CHECK_ENABLED = env_bool("AI_FORMAT_CHECK_ENABLED", True)
 # Bộ não V5.0 Phần 5.2.4: on a consultant channel, once a customer is in conversation the
 # randomised "human" delay is capped so a lead is not lost waiting minutes. 0 = no cap.
-AI_CONSULTANT_MAX_DELAY_SECONDS = int(env("AI_CONSULTANT_MAX_DELAY_SECONDS", "45"))
+AI_CONSULTANT_MAX_DELAY_SECONDS = int(env("AI_CONSULTANT_MAX_DELAY_SECONDS", "15"))
+# V5.9 (owner 13/12/2026 "thời gian phản hồi khá lâu"): ranges cut from 5-10 s / 2-5 min /
+# stranger 20 s to 3-6 s / 8-15 s / 5 s, measured from the contact's message (model time
+# counts towards it), and the floor after the draft from 5 s to 2 s.
 # Personal Zalo, V4.5 (bộ não mục 5.1 hàng 8): the reply goes out after a randomised delay
 # instead of a fixed second; "typing..." is shown before it for as long as the reply would
 # take to type. AI_PERSONAL_REPLY_AT_SECONDS > 0 is a legacy override that fixes the delay
 # (as V1/PR#28 did at 60s) and disables the ranges below.
 AI_PERSONAL_REPLY_AT_SECONDS = int(env("AI_PERSONAL_REPLY_AT_SECONDS", "0"))
-AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS", "5"))
-AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS", "10"))
-AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS", "120"))
-AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS", "300"))
-AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS", "20"))
+AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS", "3"))
+AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS", "6"))
+AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS", "8"))
+AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS", "15"))
+AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS", "5"))
 # A reply longer than this many characters is treated as "needed more thought".
 AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD = int(
     env("AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD", "80")
@@ -715,3 +721,20 @@ CLUSTER_STATE_DIR = env("CLUSTER_STATE_DIR", "/cluster")
 CLUSTER_RESTORE_TIMEOUT_SECONDS = int(env("CLUSTER_RESTORE_TIMEOUT_SECONDS", "900"))
 if CLUSTER_ENABLED and CLUSTER_RENEW_SECONDS * 3 > CLUSTER_LEASE_SECONDS:
     raise ImproperlyConfigured("CLUSTER_LEASE_SECONDS must be at least 3x CLUSTER_RENEW_SECONDS")
+
+# --- V6.0 phase 3: customers & value -------------------------------------------------
+# Copies of AI-made pictures/songs kept for the dashboard library (bigger ones are not kept).
+DESIGN_LIBRARY_MAX_BYTES = int(env("DESIGN_LIBRARY_MAX_BYTES", str(2 * 1024 * 1024)))
+MUSIC_LIBRARY_MAX_BYTES = int(env("MUSIC_LIBRARY_MAX_BYTES", str(8 * 1024 * 1024)))
+# "Giá trị tháng này": minutes a person would spend on one reply the AI sent for them. An
+# assumption shown next to the estimate, never a measured number.
+VALUE_MINUTES_PER_AI_REPLY = float(env("VALUE_MINUTES_PER_AI_REPLY", "2"))
+# Weekly value email to each tenant owner, Monday 08:00 (TIME_ZONE). Off: no email at all.
+WEEKLY_VALUE_EMAIL_ENABLED = env_bool("WEEKLY_VALUE_EMAIL_ENABLED", True)
+if WEEKLY_VALUE_EMAIL_ENABLED:
+    from celery.schedules import crontab
+
+    CELERY_BEAT_SCHEDULE["dashboard-weekly-value-email"] = {
+        "task": "apps.dashboard.tasks.send_weekly_value_emails",
+        "schedule": crontab(minute=0, hour=8, day_of_week=1),
+    }

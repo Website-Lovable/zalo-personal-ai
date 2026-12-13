@@ -35,8 +35,10 @@ def requeue_stalled_replies(now=None) -> int:
     from .tasks import retry_auto_reply
 
     now = now or timezone.now()
+    # V5.9 cut the human delay to seconds; keep the old 5 min floor so a send waiting out a
+    # guard refusal or an LLM retry (10 s, 30 s) is not requeued while its own task is due.
     longest = max(
-        settings.AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS, settings.AI_PERSONAL_REPLY_AT_SECONDS
+        settings.AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS, settings.AI_PERSONAL_REPLY_AT_SECONDS, 300
     )
     stalled_before = now - timedelta(seconds=longest + 60)
     runs = AIReplyLog.objects.filter(

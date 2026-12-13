@@ -107,5 +107,5 @@ def test_hold_rule_reaches_every_channel(tenant_a, speak_as):
 
 
 def test_brain_version_is_v54_or_later(tenant_a):
-    assert brain.BRAIN_VERSION >= "V5.4"
+    assert brain.version_at_least("V5.4")
     assert f"bộ não Zalo AI {brain.BRAIN_VERSION}" in build_stable_prompt(tenant_a)
