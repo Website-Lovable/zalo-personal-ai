@@ -62,13 +62,102 @@ export class SessionManager {
    * @param {(key: string, event: object) => Promise<void>} deps.emit  posts an event to Django
    * @param {(...args: unknown[]) => void} [deps.log]
    */
-  constructor({ createZalo, emit, log = () => {} }) {
+  constructor({ createZalo, emit, log = () => {}, presenceMs = 0, sessionSaveMs = 0 }) {
     this.createZalo = createZalo;
     this.emit = emit;
     this.log = log;
+    // Owner's rule 13/12/2026 (bộ não V5.9): a connected account shows "online" 24/7 and its
+    // login is kept fresh. ``presenceMs`` > 0 pings Zalo's presence + keepalive endpoints on
+    // that interval (what Zalo Web does while its tab is open); ``sessionSaveMs`` > 0 sends
+    // the refreshed cookies back to Django so a restore after a restart does not use the
+    // cookies captured at QR time days ago (they expire: ch 4/16/17 on 09/12). 0 = off.
+    this.presenceMs = presenceMs;
+    this.sessionSaveMs = sessionSaveMs;
     this.logins = new Map();
     this.sessions = new Map();
     this.groupAllowlists = new Map(); // key -> Set(groupId)
+  }
+
+  // One presence beat: show the account as online and keep the web login alive. Never stops
+  // the session itself: a dead login is noticed by the listener closing or by a send.
+  async presenceTick(key) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { ok: false, error: "no_session" };
+    const result = { ok: true, online: false, keepalive: false };
+    try {
+      if (typeof entry.api.updateActiveStatus === "function") {
+        await entry.api.updateActiveStatus(true);
+        result.online = true;
+      }
+    } catch (error) {
+      result.ok = false;
+      this.log("presence ping failed", key, error?.name ?? "error");
+    }
+    try {
+      if (typeof entry.api.keepAlive === "function") {
+        await entry.api.keepAlive();
+        result.keepalive = true;
+      }
+    } catch (error) {
+      result.ok = false;
+      this.log("keepalive failed", key, error?.name ?? "error");
+    }
+    entry.lastPresenceAt = Date.now();
+    return result;
+  }
+
+  // Current login (cookies + imei + user agent) as the JSON Django stores encrypted.
+  exportSession(key) {
+    const entry = this.sessions.get(key);
+    if (!entry || typeof entry.api.getContext !== "function") return "";
+    try {
+      const ctx = entry.api.getContext();
+      const jar = ctx?.cookie;
+      const cookies = typeof jar?.toJSON === "function" ? jar.toJSON()?.cookies : null;
+      if (!Array.isArray(cookies) || !cookies.length || !ctx.imei || !ctx.userAgent) return "";
+      // creation/lastAccessed change on every request: drop them so "changed" means a cookie
+      // value or expiry really changed (otherwise every save would look new).
+      const cleaned = cookies.map(({ creation, lastAccessed, ...rest }) => rest);
+      return JSON.stringify({ cookie: cleaned, imei: ctx.imei, userAgent: ctx.userAgent });
+    } catch {
+      return "";
+    }
+  }
+
+  // Push the refreshed login to Django when it changed since the last push.
+  async saveSession(key) {
+    const entry = this.sessions.get(key);
+    if (!entry) return false;
+    const session = this.exportSession(key);
+    if (!session || session === entry.savedSession) return false;
+    entry.savedSession = session;
+    await this.emit(key, {
+      type: "session_updated",
+      account_id: entry.accountId,
+      session,
+    }).catch(() => {});
+    return true;
+  }
+
+  startTimers(key, entry) {
+    const timers = [];
+    if (this.presenceMs > 0) {
+      this.presenceTick(key).catch(() => {});
+      timers.push(setInterval(() => this.presenceTick(key).catch(() => {}), this.presenceMs));
+    }
+    if (this.sessionSaveMs > 0) {
+      // First save a minute after attach (cookies set by the first API calls), then on the
+      // interval: cheap, and only sent when something changed.
+      timers.push(setTimeout(() => this.saveSession(key).catch(() => {}), 60_000));
+      timers.push(setInterval(() => this.saveSession(key).catch(() => {}), this.sessionSaveMs));
+    }
+    for (const timer of timers) timer.unref?.();
+    entry.timers = timers;
+  }
+
+  clearTimers(entry) {
+    for (const timer of entry?.timers ?? []) clearInterval(timer);
+    if (entry) entry.timers = [];
   }
 
   // Django pushes this down whenever the owner turns a group on or off. Replaces the whole
@@ -275,6 +364,7 @@ export class SessionManager {
     });
     listener.on("closed", (code) => {
       if (this.sessions.get(key) !== entry) return;
+      this.clearTimers(entry);
       this.sessions.delete(key);
       const kind = classifyClose(code);
       if (kind) {
@@ -287,6 +377,7 @@ export class SessionManager {
     });
     listener.on("error", (error) => this.log("listener error", key, error?.name ?? "error"));
     listener.start();
+    this.startTimers(key, entry);
   }
 
   async send(key, threadId, text) {
@@ -541,6 +632,7 @@ export class SessionManager {
   stop(key) {
     const entry = this.sessions.get(key);
     if (!entry) return false;
+    this.clearTimers(entry);
     this.sessions.delete(key);
     try {
       entry.api.listener.stop();

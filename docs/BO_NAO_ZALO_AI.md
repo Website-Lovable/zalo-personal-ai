@@ -1,7 +1,7 @@
-# Bộ não Zalo AI V5.8 — sổ tay quy tắc trả lời chính thức
+# Bộ não Zalo AI V5.9 — sổ tay quy tắc trả lời chính thức
 
-> **Bản đang dùng: V5.8 (13/12/2026)** = V5.0 bên dưới + Bổ sung V5.1 đến V5.8 (cuối file). Bản chính
-> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.8.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
+> **Bản đang dùng: V5.9 (13/12/2026)** = V5.0 bên dưới + Bổ sung V5.1 đến V5.9 (cuối file). Bản chính
+> thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.9.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
 > mới nhất (`BRAIN_VERSION` trong `apps/ai_engine/brain.py`).
 
 > **Hiệu lực từ 07/12/2026.** Theo yêu cầu của anh Nguyễn Thế Sơn, bản V5.0 dưới đây **thay thế hoàn
@@ -2886,6 +2886,22 @@ gia đình (V5.4: lịch sử Mẹ/Con, Bố/Con... thắng) giữ nguyên. Bả
 | V5.8-2 | Khách tự xưng "anh" ("Anh làm lĩnh vực sản xuất", "cho anh hỏi") thì từ đó mọi tin xưng "em" gọi "anh"; tự xưng "chị" thì "em"/"chị"; không quay lại "anh/chị". Code đọc tin của khách và bật dòng "Pronouns:"; tin có chữ "em" ("Anh ơi cho em hỏi") là khách gọi tài khoản này là anh, không tính | code `prompt.contact_self_reference` + prompt |
 | V5.8-3 | Câu mẫu tư vấn trong bộ não đổi "tôi"/"Anh Chị" thành "em"/"anh/chị"; bộ lọc không giữ câu "Em là AI - Trợ lý Thầy Sơn" | `brain.py`, `safety.check_output` |
 
+## Bổ sung V5.9 (13/12/2026): Zalo online 24/7, trả lời nhanh hơn
+
+Anh Sơn (13/12/2026): "Quy định số zalo ở trạng thái online trực tuyến 24/7. Hiện tại thời gian
+phản hồi tin nhắn là khá lâu." (V5.8 là bản xưng hô với khách lạ, làm song song; bản này lấy số
+tiếp theo.) Đo trên máy SONNGUYEN 14 ngày (79 tin AI tự gửi): AI soạn xong sau 3 giây, nhưng code
+cố tình chờ thêm: tin ngắn 16-56 giây, tin trên 80 ký tự (86% số tin) chờ 2-5 phút, trung vị cả
+lượt 169 giây. Từ 10/12 đến 13/12 không tài khoản nào online (phiên hết hạn khi khôi phục), nên
+3,5 ngày không gửi được tin nào. Bản Drive: BO_NAO_ZALO_AI_V5.9.txt.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.9-1 | Nhịp gửi Zalo cá nhân rút ngắn, tính từ lúc khách nhắn (thời gian AI soạn tính vào): tin ngắn 3-6 giây (cũ 5-10), tin dài 8-15 giây (cũ 2-5 phút), người lạ tối thiểu 5 giây (cũ 20), kênh tư vấn đang tư vấn trần 15 giây (cũ 45), sau khi soạn xong chờ tối thiểu 2 giây (cũ 5). "Đang soạn tin" vẫn hiện trước khi gửi; giới hạn chống spam (4 tin/phút, cách nhau 8 giây...) giữ nguyên | code `pipeline._personal_human_delay`, `config/settings/base.py` |
+| V5.9-2 | Tài khoản Zalo đã kết nối luôn hiện "đang hoạt động": cứ 2 phút báo Zalo đang online và giữ phiên (như Zalo Web để mở tab) (`ZALO_PERSONAL_PRESENCE_SECONDS`); chỉ là tín hiệu có mặt, không gửi tin cho ai | sidecar `sessions.presenceTick` |
+| V5.9-3 | Phiên đăng nhập được làm mới: 30 phút một lần sidecar gửi cookie mới về app để lưu (mã hoá); khởi động lại máy hay deploy thì khôi phục bằng cookie mới chứ không dùng cookie lúc quét QR mấy ngày trước (lý do kênh 4, 16, 17 báo hết phiên) (`ZALO_PERSONAL_SESSION_SAVE_SECONDS`) | sidecar `sessions.saveSession` + `control.handle_session_update` |
+| V5.9-4 | Nếu trong cài đặt Zalo trên điện thoại chủ tắt "Hiện trạng thái truy cập", người khác vẫn không thấy online; app không tự đổi cài đặt riêng tư này | (chủ tự bật trong Zalo) |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3031,6 +3047,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.8-1 Khách lạ, lần đầu chat: xưng "em", gọi "anh/chị" | prompt kênh tư vấn | `a stranger or a first chat gets 'em' and 'anh/chị'`, `rất vui được trò chuyện cùng anh/chị` |
 | V5.8-2 Khách tự xưng anh/chị thì "em"/"anh" hoặc "em"/"chị" từ đó | prompt + code `prompt.contact_self_reference` | `Once the contact refers to themself as 'anh'`, `you never go back to 'anh/chị' after that` |
 | V5.8-3 Câu mẫu tư vấn dùng "em", bộ lọc cho qua "Em là AI - Trợ lý Thầy Sơn" | code `brain.py`, `safety` | (code, test_brain_v58.py) |
+| V5.9-1..3 Online 24/7 (ping có mặt + giữ phiên + lưu cookie mới), nhịp gửi 3-6 s / 8-15 s / người lạ 5 s | code `_personal_human_delay`, sidecar `presenceTick`/`saveSession` | (code, test_brain_v59.py, sidecar.test.js) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
