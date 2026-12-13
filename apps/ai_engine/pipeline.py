@@ -31,7 +31,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import media, poetry, safety, speech, style, websearch
+from . import media, poetry, routing, safety, speech, style, websearch
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -274,16 +274,22 @@ def _known_amounts(conversation: Conversation, profile, pending: list[Message]) 
     return "\n".join([known, *texts, *calculations(texts)])
 
 
-def _reply(conversation: Conversation, prompt, volatile: str, purpose: str):
+def _reply(conversation: Conversation, prompt, volatile: str, purpose: str, route=None):
+    route = route or routing.main_route("default")
     result = get_llm_provider("main").generate(
         prompt.messages,
         system=volatile,
         cacheable_system=prompt.stable,
-        max_tokens=settings.LLM_REPLY_MAX_TOKENS,
+        max_tokens=route.max_tokens,
+        model=route.model,
         json_schema=REPLY_SCHEMA,
-        effort=settings.LLM_EFFORT_REPLY,
+        effort=route.effort,
+        thinking=route.thinking,
     )
     record_usage(conversation.tenant, result, purpose=purpose)
+    if route.kind == "fast" and (result.refused or result.stop_reason == "max_tokens"):
+        # The fast model has no server-side refusal fallback: answer on the main model.
+        return _reply(conversation, prompt, volatile, purpose, routing.main_route("fast_retry"))
     return result
 
 
@@ -320,7 +326,9 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     if not prompt.messages:
         decision.tighten(checker.ESCALATE, "nothing_to_answer")
         return Draft()
-    result = _reply(conversation, prompt, prompt.volatile, "reply")
+    route = routing.pick(conversation, prompt, pending, videos)
+    decision.reasons.append("model_fast" if route.kind == "fast" else f"model_main:{route.reason}")
+    result = _reply(conversation, prompt, prompt.volatile, "reply", route)
     if result.refused:
         decision.tighten(checker.ESCALATE, "model_refused")
         return Draft(model=result.model)
@@ -337,7 +345,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             else ("web_search_cached" if found["cached"] else "web_search")
         )
         volatile = prompt.volatile + "\n\n" + websearch.prompt_block(found)
-        result = _reply(conversation, prompt, volatile, "reply_web")
+        result = _reply(conversation, prompt, volatile, "reply_web", route)
         if result.refused:
             decision.tighten(checker.ESCALATE, "model_refused")
             return Draft(model=result.model)

@@ -2987,6 +2987,8 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.6-2 Đệm 7 ngày, giá/tin tức 6 giờ | code `websearch.cache_seconds` | (code, test_brain_v56.py) |
 | V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
 | V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
+| V5.7-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
+| V5.7-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

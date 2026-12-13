@@ -136,8 +136,11 @@ def polish(reply: str, result_text: str, request: str, provider, tenant) -> tupl
             [LLMMessage("user", ask)],
             system="Bạn biên tập tin nhắn Zalo tiếng Việt cho ngắn gọn, tự nhiên.",
             max_tokens=800,
+            # A short rewrite is simple work: fast model, thinking off (cost plan 13/12/2026).
+            model=settings.LLM_MODEL_FAST,
             json_schema=_FIX_SCHEMA,
-            effort=settings.LLM_EFFORT_REPLY,
+            effort=settings.LLM_EFFORT_FAST,
+            thinking="disabled" if settings.LLM_FAST_REPLY_THINKING_OFF else None,
         )
     except LLMError as exc:
         logger.info("format fix failed: %s", exc)

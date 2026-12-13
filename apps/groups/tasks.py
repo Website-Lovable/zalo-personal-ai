@@ -37,6 +37,8 @@ def generate_group_reply_draft(group_message_id: int) -> None:
                 )
             ],
             max_tokens=300,
+            # A short draft a person approves: the fast model is enough (cost plan 13/12/2026).
+            model=settings.LLM_MODEL_FAST,
             effort="low",
         )
     except LLMError as exc:

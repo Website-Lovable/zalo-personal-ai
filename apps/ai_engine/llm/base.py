@@ -77,6 +77,7 @@ class LLMProvider(ABC):
         cacheable_system: str | None = None,
         json_schema: dict | None = None,
         effort: str | None = None,
+        thinking: str | None = None,
     ) -> LLMResult:
         """Generate a reply.
 
@@ -84,6 +85,7 @@ class LLMProvider(ABC):
         providers that support prompt caching cache it, ``system`` holds the volatile part.
         ``json_schema`` asks for a JSON object matching the schema (``LLMResult.text`` is
         then the JSON document). ``effort`` = low | medium | high (provider hint).
+        ``thinking`` = "disabled" turns model thinking off where the model allows it.
         """
 
     def search_web(
