@@ -2847,6 +2847,30 @@ trước, bộ nhớ đệm, cuối cùng mới tìm web bằng mô hình rẻ. 
 | V5.6-3 | Tầng 3, tìm web bằng mô hình rẻ: việc tìm và đọc trang chạy trên Claude Haiku 5.5 (`AI_WEB_SEARCH_MODEL`), tối đa 2 lượt tìm, hết lượt thì trả lời từ kết quả đã có; câu trả lời cho khách vẫn do mô hình chính viết | code `websearch.lookup` + `.env` |
 | V5.6-4 | Trần chi phí: mỗi khách tối đa 5 lần tìm/ngày, mỗi tenant 40 lần/ngày và theo gói mỗi tháng (Basic 100, Pro 500, Enterprise 2.000); hết trần thì AI nói chưa có thông tin chắc chắn, không bịa | code `websearch._take_budget` + `.env` |
 
+## Bổ sung V5.7 (09/12/2026): khi gọi AI bị lỗi
+
+Sự cố 09/12 09:40: khách Phan Quỳnh nhắn "Anh làm lĩnh vực sản xuất, đào tạo cho 20 người", AI
+không trả lời mà đẩy sang "Cần người xử lý" với nhãn "Lỗi gọi AI", độ tin cậy 0%. Nguyên nhân thật:
+tài khoản Anthropic hết số dư (API trả 400 "credit balance is too low"); code cũ chỉ ghi "Anthropic
+API error 400" nên không ai biết phải nạp tiền. Bản Drive: BO_NAO_ZALO_AI_V5.7.txt.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.7-1 | Ghi rõ lý do lỗi gọi AI (hết tiền API, khóa sai, sai mô hình, quá tải, mất kết nối); màn hình hiện đúng nhãn, vd "Hết tiền API Claude" | code `anthropic_provider.api_error` + `core.js` |
+| V5.7-2 | Lỗi tạm thời (mạng, hết giờ chờ, 5xx/529, 429) tự thử lại sau 10 s và 30 s (`AI_LLM_RETRY_DELAYS`) rồi mới chuyển cho người; khách nhắn thêm trong lúc chờ thì lượt mới trả lời gộp | code `pipeline._run` |
+| V5.7-3 | Lỗi không tự hết (hết tiền, sai khóa, yêu cầu sai) không thử lại; chuyển người ngay và email chủ đúng việc cần làm (vd nạp tiền tại console.anthropic.com) | code `pipeline._llm_fallback` + `common.tasks.notify_llm_down` |
+
+## Bổ sung V5.8 (13/12/2026): giảm chi phí API
+
+Phương án tiết kiệm đã chốt 13/12 (tầng 3 và 4). Quy tắc trả lời không đổi, chỉ đổi model trả lời
+và lượng chữ gửi kèm. Đo thật 13/12 trên SONNGUYEN (28 tin mẫu): 20/28 tin đi Haiku, chi phí mỗi tin
+giảm khoảng 60%.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.8-1 | Câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet (`AI_MODEL_ROUTING_ENABLED`) | code `routing` + `.env` |
+| V5.8-2 | Gửi kèm 16 tin gần nhất (trước 30), phần cũ đã có tóm tắt; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -2987,8 +3011,9 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.6-2 Đệm 7 ngày, giá/tin tức 6 giờ | code `websearch.cache_seconds` | (code, test_brain_v56.py) |
 | V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
 | V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
-| V5.7-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
-| V5.7-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
+| V5.7-1..3 Lỗi gọi AI: ghi rõ lý do, tự thử lại lỗi tạm thời, báo chủ khi hết tiền API | code `api_error`, `pipeline._run` | (code, test_llm_errors.py) |
+| V5.8-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
+| V5.8-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
