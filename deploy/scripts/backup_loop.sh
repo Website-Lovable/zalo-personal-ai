@@ -12,12 +12,20 @@
 #   CLUSTER_STATE_DIR   — folder shared with the cluster guard: restore-request ->
 #                         restore-done / restore-failed
 #
+#   BACKUP_ROOT              — folder for the dumps inside the container (default /backups)
+#   BACKUP_WAIT_SECONDS      — how long to wait for the database before giving up (default 120)
+#
 #   sh backup_loop.sh once   -> one backup now (used before switching back), then exit
+#
+# A dump only counts when pg_dump itself succeeded and the gzip file is complete: before
+# 13/12/2026 `pg_dump | gzip` took gzip's exit code, so a restart while the database was still
+# starting wrote a 20-byte empty file, called it done, and pruned a good older backup.
 
 set -u
 
 KEEP=${BACKUP_KEEP:-14}
-BACKUP_DIR=/backups
+BACKUP_DIR=${BACKUP_ROOT:-/backups}
+WAIT=${BACKUP_WAIT_SECONDS:-120}
 NODE=${CLUSTER_NODE_NAME:-}
 STATUS_URL=${CLUSTER_STATUS_URL:-}
 STATE_DIR=${CLUSTER_STATE_DIR:-/cluster}
@@ -42,13 +50,42 @@ record_beat() {
     psql --no-password -q -c "INSERT INTO ops_systemheartbeat (name, at, ok, detail) VALUES ('backup', now(), $OK, json_build_object('file', '$FILE', 'kb', '${SIZE:-0}', 'node', '${NODE:-single}', 'where', 'BACKUP_DIR')::jsonb) ON CONFLICT (name) DO UPDATE SET at = EXCLUDED.at, ok = EXCLUDED.ok, detail = EXCLUDED.detail;" >/dev/null 2>&1 || true
 }
 
+wait_for_db() {
+    WAITED=0
+    until pg_isready -q >/dev/null 2>&1; do
+        [ "$WAITED" -ge "$WAIT" ] && return 1
+        sleep 2
+        WAITED=$((WAITED + 2))
+    done
+    return 0
+}
+
+# pg_dump into a gzip file; fails when pg_dump fails (its own exit code, not gzip's), when the
+# gzip file is broken, or when the dump lacks PostgreSQL's end marker.
+dump_to() {
+    OUT=$1
+    RC_FILE="$OUT.rc"
+    { pg_dump --no-password; echo $? > "$RC_FILE"; } | gzip > "$OUT" || { rm -f "$RC_FILE"; return 1; }
+    RC=$(cat "$RC_FILE" 2>/dev/null || echo 1)
+    rm -f "$RC_FILE"
+    [ "$RC" = "0" ] || return 1
+    gzip -t "$OUT" 2>/dev/null || return 1
+    gunzip -c "$OUT" | tail -n 5 | grep -q "PostgreSQL database dump complete" || return 1
+    return 0
+}
+
 backup_now() {
     TIMESTAMP=$(date -u +"%Y%m%d_%H%M%S")
     if [ -n "$NODE" ]; then NAME="zalo_ai_${NODE}_${TIMESTAMP}"; else NAME="zalo_ai_${TIMESTAMP}"; fi
     # Write to a temp name first: the other machine must never pick up a half-written file.
     TMP="$BACKUP_DIR/.${NAME}.partial"
     echo "[backup] $(date -u) — dumping to $NAME.sql.gz"
-    if pg_dump --no-password | gzip > "$TMP"; then
+    if ! wait_for_db; then
+        echo "[backup] ERROR: database not ready after ${WAIT}s, no backup taken"
+        record_beat false ""
+        return 1
+    fi
+    if dump_to "$TMP"; then
         mv "$TMP" "$BACKUP_DIR/$NAME.sql.gz"
         echo "[backup] done: $NAME.sql.gz ($(du -sh "$BACKUP_DIR/$NAME.sql.gz" | cut -f1))"
         record_beat true "$NAME.sql.gz"
@@ -86,7 +123,7 @@ restore_requested() {
     fi
     # Keep what this machine had, in case someone needs it back (not pruned automatically).
     SAFE="$BACKUP_DIR/pre_restore_${NODE:-local}_$(date -u +%Y%m%d_%H%M%S).sql.gz"
-    pg_dump --no-password | gzip > "$SAFE" || true
+    dump_to "$SAFE" || echo "[restore] warning: could not save the current data first"
     echo "[restore] $(date -u) — loading $NAME (previous data kept in $(basename "$SAFE"))"
     # One transaction: if anything fails, the database stays exactly as it was.
     if { echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"; gunzip -c "$FILE"; } \
