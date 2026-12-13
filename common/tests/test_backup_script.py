@@ -11,9 +11,12 @@ import pytest
 from django.conf import settings
 
 SCRIPT = Path(settings.BASE_DIR) / "deploy" / "scripts" / "backup_loop.sh"
-pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+SH = shutil.which("sh")
+pytestmark = pytest.mark.skipif(SH is None, reason="needs a POSIX shell")
 
-GOOD_DUMP = "-- PostgreSQL database dump\nCREATE TABLE t ();\n-- PostgreSQL database dump complete\n"
+GOOD_DUMP = (
+    "-- PostgreSQL database dump\nCREATE TABLE t ();\n-- PostgreSQL database dump complete\n"
+)
 
 
 def _tool(bin_dir: Path, name: str, body: str) -> None:
@@ -43,8 +46,8 @@ def _run(tmp_path: Path, *, dump_ok: bool, ready: bool = True, keep: int = 2):
         "BACKUP_WAIT_SECONDS": "4",
         "CLUSTER_STATE_DIR": str(tmp_path / "cluster"),
     }
-    result = subprocess.run(
-        ["sh", str(SCRIPT), "once"], env=env, capture_output=True, text=True, timeout=30
+    result = subprocess.run(  # noqa: S603 - the repo's own script, fixed arguments
+        [SH, str(SCRIPT), "once"], env=env, capture_output=True, text=True, timeout=30
     )
     return result, backups
 
