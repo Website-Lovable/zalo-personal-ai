@@ -783,3 +783,69 @@ test("designed image: sent as a Buffer attachment with size metadata, large body
   assert.equal(blocked.body.restriction, "blocked");
   assert.equal(manager.sessions.size, 0);
 });
+
+test("presence beat pings online status + keepalive, never stops the session", async () => {
+  const api = fakeApi();
+  const calls = [];
+  api.updateActiveStatus = async (active) => calls.push(["active", active]);
+  api.keepAlive = async () => calls.push(["keepalive"]);
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.presenceTick(KEY);
+  assert.deepEqual(result, { ok: true, online: true, keepalive: true });
+  assert.deepEqual(calls, [["active", true], ["keepalive"]]);
+
+  api.keepAlive = async () => {
+    throw new Error("Request failed with status code 401");
+  };
+  const failed = await manager.presenceTick(KEY);
+  assert.equal(failed.ok, false);
+  assert.equal(manager.state(KEY).live, true); // a failed beat does not drop the session
+  assert.deepEqual(await manager.presenceTick("other"), { ok: false, error: "no_session" });
+});
+
+test("refreshed login is sent to Django once per change", async () => {
+  const api = fakeApi();
+  let cookies = [{ key: "zpw_sek", value: "a", domain: "chat.zalo.me" }];
+  api.getContext = () => ({
+    imei: "imei-1",
+    userAgent: "UA",
+    cookie: { toJSON: () => ({ cookies }) },
+  });
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push([key, event]),
+  });
+  manager.attach(KEY, api, "acc-1");
+  assert.equal(await manager.saveSession(KEY), true);
+  assert.equal(await manager.saveSession(KEY), false); // unchanged: nothing sent
+  cookies = [{ key: "zpw_sek", value: "b", domain: "chat.zalo.me" }];
+  assert.equal(await manager.saveSession(KEY), true);
+  assert.equal(events.length, 2);
+  const [key, event] = events[1];
+  assert.equal(key, KEY);
+  assert.equal(event.type, "session_updated");
+  assert.equal(event.account_id, "acc-1");
+  assert.deepEqual(JSON.parse(event.session), { cookie: cookies, imei: "imei-1", userAgent: "UA" });
+});
+
+test("presence timers start on attach and stop with the session", async () => {
+  const api = fakeApi();
+  let beats = 0;
+  api.updateActiveStatus = async () => {
+    beats += 1;
+  };
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async () => {},
+    presenceMs: 20,
+  });
+  manager.attach(KEY, api, "acc-1");
+  await new Promise((r) => setTimeout(r, 70));
+  assert.ok(beats >= 2, `expected beats, got ${beats}`);
+  manager.stop(KEY);
+  const after = beats;
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(beats, after);
+});

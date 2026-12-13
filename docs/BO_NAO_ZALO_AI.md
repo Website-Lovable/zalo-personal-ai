@@ -1,6 +1,6 @@
-# Bộ não Zalo AI V5.6 — sổ tay quy tắc trả lời chính thức
+# Bộ não Zalo AI V5.9 — sổ tay quy tắc trả lời chính thức
 
-> **Bản đang dùng: V5.6 (08/12/2026)** = V5.0 bên dưới + Bổ sung V5.1, V5.2, V5.3, V5.4, V5.5, V5.6 (cuối file). Bản chính
+> **Bản đang dùng: V5.9 (13/12/2026)** = V5.0 bên dưới + Bổ sung V5.1 ... V5.7, V5.9 (cuối file; V5.8 xưng hô khách lạ làm song song). Bản chính
 > thức của anh Sơn: file `BO_NAO_ZALO_AI_V5.6.txt` trong thư mục Drive "CHATBOT ZALO". Code chỉ dùng bản
 > mới nhất (`BRAIN_VERSION` trong `apps/ai_engine/brain.py`).
 
@@ -2860,6 +2860,22 @@ API error 400" nên không ai biết phải nạp tiền. Bản Drive: BO_NAO_ZA
 | V5.7-2 | Lỗi tạm thời (mạng, hết giờ chờ, 5xx/529, 429) tự thử lại sau 10 s và 30 s (`AI_LLM_RETRY_DELAYS`) rồi mới chuyển cho người; khách nhắn thêm trong lúc chờ thì lượt mới trả lời gộp | code `pipeline._run` |
 | V5.7-3 | Lỗi không tự hết (hết tiền, sai khóa, yêu cầu sai) không thử lại; chuyển người ngay và email chủ đúng việc cần làm (vd nạp tiền tại console.anthropic.com) | code `pipeline._llm_fallback` + `common.tasks.notify_llm_down` |
 
+## Bổ sung V5.9 (13/12/2026): Zalo online 24/7, trả lời nhanh hơn
+
+Anh Sơn (13/12/2026): "Quy định số zalo ở trạng thái online trực tuyến 24/7. Hiện tại thời gian
+phản hồi tin nhắn là khá lâu." (V5.8 là bản xưng hô với khách lạ, làm song song; bản này lấy số
+tiếp theo.) Đo trên máy SONNGUYEN 14 ngày (79 tin AI tự gửi): AI soạn xong sau 3 giây, nhưng code
+cố tình chờ thêm: tin ngắn 16-56 giây, tin trên 80 ký tự (86% số tin) chờ 2-5 phút, trung vị cả
+lượt 169 giây. Từ 10/12 đến 13/12 không tài khoản nào online (phiên hết hạn khi khôi phục), nên
+3,5 ngày không gửi được tin nào. Bản Drive: BO_NAO_ZALO_AI_V5.9.txt.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.9-1 | Nhịp gửi Zalo cá nhân rút ngắn, tính từ lúc khách nhắn (thời gian AI soạn tính vào): tin ngắn 3-6 giây (cũ 5-10), tin dài 8-15 giây (cũ 2-5 phút), người lạ tối thiểu 5 giây (cũ 20), kênh tư vấn đang tư vấn trần 15 giây (cũ 45), sau khi soạn xong chờ tối thiểu 2 giây (cũ 5). "Đang soạn tin" vẫn hiện trước khi gửi; giới hạn chống spam (4 tin/phút, cách nhau 8 giây...) giữ nguyên | code `pipeline._personal_human_delay`, `config/settings/base.py` |
+| V5.9-2 | Tài khoản Zalo đã kết nối luôn hiện "đang hoạt động": cứ 2 phút báo Zalo đang online và giữ phiên (như Zalo Web để mở tab) (`ZALO_PERSONAL_PRESENCE_SECONDS`); chỉ là tín hiệu có mặt, không gửi tin cho ai | sidecar `sessions.presenceTick` |
+| V5.9-3 | Phiên đăng nhập được làm mới: 30 phút một lần sidecar gửi cookie mới về app để lưu (mã hoá); khởi động lại máy hay deploy thì khôi phục bằng cookie mới chứ không dùng cookie lúc quét QR mấy ngày trước (lý do kênh 4, 16, 17 báo hết phiên) (`ZALO_PERSONAL_SESSION_SAVE_SECONDS`) | sidecar `sessions.saveSession` + `control.handle_session_update` |
+| V5.9-4 | Nếu trong cài đặt Zalo trên điện thoại chủ tắt "Hiện trạng thái truy cập", người khác vẫn không thấy online; app không tự đổi cài đặt riêng tư này | (chủ tự bật trong Zalo) |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3001,6 +3017,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.6-3 Tìm bằng Haiku 5.5, tối đa 2 lượt | code + `.env` | (code, test_brain_v56.py) |
 | V5.6-4 Trần theo khách, theo ngày, theo gói tháng | code + `.env` | (code, test_brain_v56.py) |
 | V5.7-1..3 Lỗi gọi AI: ghi rõ lý do, tự thử lại lỗi tạm thời, báo chủ khi hết tiền API | code `api_error`, `pipeline._run` | (code, test_llm_errors.py) |
+| V5.9-1..3 Online 24/7 (ping có mặt + giữ phiên + lưu cookie mới), nhịp gửi 3-6 s / 8-15 s / người lạ 5 s | code `_personal_human_delay`, sidecar `presenceTick`/`saveSession` | (code, test_brain_v59.py, sidecar.test.js) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
