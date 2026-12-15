@@ -62,7 +62,17 @@ export class SessionManager {
    * @param {(key: string, event: object) => Promise<void>} deps.emit  posts an event to Django
    * @param {(...args: unknown[]) => void} [deps.log]
    */
-  constructor({ createZalo, emit, log = () => {}, presenceMs = 0, sessionSaveMs = 0 }) {
+  constructor({
+    createZalo,
+    emit,
+    log = () => {},
+    presenceMs = 0,
+    sessionSaveMs = 0,
+    probeMs = 0,
+    probeTimeoutMs = 20_000,
+    catchupMs = 0,
+    restartDelaysMs = [5_000, 15_000, 45_000],
+  }) {
     this.createZalo = createZalo;
     this.emit = emit;
     this.log = log;
@@ -73,6 +83,20 @@ export class SessionManager {
     // cookies captured at QR time days ago (they expire: ch 4/16/17 on 09/12). 0 = off.
     this.presenceMs = presenceMs;
     this.sessionSaveMs = sessionSaveMs;
+    // Bug 15/12/2026 ("AI chỉ trả lời khi mở Zalo trên điện thoại"): the Zalo socket can die
+    // without a close event (half-open TCP after a network blip, sleep, router or Zalo-side
+    // drop). The session then still looked "live" here and to Django's keep-alive, but no
+    // message ever arrived again; messages sent while a connection was down were lost too.
+    // ``probeMs`` > 0 asks Zalo for the latest 1-1 messages on that interval over the socket:
+    // no answer twice in a row on a socket that answered before = dead socket -> reopen it.
+    // The answer doubles as a catch-up: inbound messages newer than ``catchupMs`` ago that
+    // Django has not seen yet (Django de-duplicates by message id) are forwarded and answered.
+    this.probeMs = probeMs;
+    this.probeTimeoutMs = probeTimeoutMs;
+    this.catchupMs = catchupMs;
+    // An abnormal close (1006, network) first reopens the socket in place with the same
+    // login, so a short blip needs no full re-login; only after these tries Django is told.
+    this.restartDelaysMs = restartDelaysMs;
     this.logins = new Map();
     this.sessions = new Map();
     this.groupAllowlists = new Map(); // key -> Set(groupId)
@@ -150,6 +174,9 @@ export class SessionManager {
       // interval: cheap, and only sent when something changed.
       timers.push(setTimeout(() => this.saveSession(key).catch(() => {}), 60_000));
       timers.push(setInterval(() => this.saveSession(key).catch(() => {}), this.sessionSaveMs));
+    }
+    if (this.probeMs > 0) {
+      timers.push(setInterval(() => this.probe(key).catch(() => {}), this.probeMs));
     }
     for (const timer of timers) timer.unref?.();
     entry.timers = timers;
@@ -261,7 +288,14 @@ export class SessionManager {
   // Is there a live listener for this channel? Django asks this to notice a sidecar restart.
   state(key) {
     const entry = this.sessions.get(key);
-    return entry ? { live: true, account_id: entry.accountId } : { live: false };
+    if (!entry) return { live: false };
+    return {
+      live: true,
+      account_id: entry.accountId,
+      connected: this.socketOpen(entry),
+      last_alive_at: entry.lastAliveAt ? new Date(entry.lastAliveAt).toISOString() : null,
+      restarts: entry.restarts ?? 0,
+    };
   }
 
   async restore(key, session) {
@@ -278,7 +312,8 @@ export class SessionManager {
     try {
       const api = await this.createZalo().login(credentials);
       const accountId = String(api.getOwnId());
-      this.attach(key, api, accountId);
+      // Re-attached after a restart or a drop: answer what came in while nobody listened.
+      this.attach(key, api, accountId, { catchupFrom: Date.now() - this.catchupMs });
       return { ok: true, account_id: accountId };
     } catch (error) {
       return {
@@ -289,62 +324,106 @@ export class SessionManager {
     }
   }
 
-  attach(key, api, accountId) {
+  // One Zalo message -> one event for Django. ``catchup`` marks a message fetched after a
+  // (re)connect rather than pushed live; Django drops those older than the channel's login.
+  forward(key, entry, message, catchup = false) {
+    const data = message.data ?? {};
+    if (message.type === THREAD_GROUP) {
+      const allowed = this.groupAllowlists.get(key);
+      // Not bật trong Django: content never leaves this process, same boundary as before.
+      // Also logged (id only, never content): an empty/missing allowlist here after this
+      // process restarted and the owner never re-toggled bật/tắt looks identical to "not
+      // bật" from inside this file, and used to go completely silent either way.
+      if (!isGroupAllowed(allowed, message.threadId)) {
+        this.log("group message dropped: not on allowlist", key, message.threadId);
+        return;
+      }
+    } else if (message.type !== THREAD_USER) {
+      return;
+    }
+    // uid "-1" is Zalo's sentinel for an "@all" mention (see zca-js handleMentions), which
+    // addresses every member including this account, not a literal uid to match.
+    const mentionsMe = Array.isArray(data.mentions)
+      ? data.mentions.some((m) => {
+          const uid = String(m?.uid ?? "");
+          return uid === String(entry.accountId) || uid === "-1";
+        })
+      : false;
+    const quote = data.quote
+      ? {
+          msg_id: String(data.quote.cliMsgId ?? data.quote.globalMsgId ?? ""),
+          from_id: String(data.quote.ownerId ?? ""),
+          text: typeof data.quote.msg === "string" ? data.quote.msg.slice(0, 2000) : "",
+        }
+      : null;
+    return this.emit(key, {
+      type: "message",
+      event_id: `${key}:${data.msgId}`,
+      account_id: entry.accountId,
+      message: {
+        thread_id: String(message.threadId),
+        thread_type: threadTypeFor(message.type),
+        from_id: String(data.uidFrom ?? ""),
+        from_name: String(data.dName ?? ""),
+        msg_id: String(data.msgId ?? ""),
+        cli_msg_id: String(data.cliMsgId ?? ""),
+        text: typeof data.content === "string" ? data.content : null,
+        msg_type: String(data.msgType ?? ""),
+        attachment: attachmentOf(data.content),
+        ts: Number(data.ts) || null,
+        is_self: Boolean(message.isSelf),
+        ...(catchup ? { catchup: true } : {}),
+        ...(message.type === THREAD_GROUP
+          ? { mentions_me: mentionsMe, quote, replies_to_me: Boolean(quote?.from_id === entry.accountId) }
+          : {}),
+      },
+    }).catch(() => {});
+  }
+
+  attach(key, api, accountId, { catchupFrom = Date.now() } = {}) {
     this.stop(key);
-    const entry = { api, accountId };
+    const entry = {
+      api,
+      accountId,
+      catchupFrom,
+      restarts: 0,
+      probeAnswered: false,
+      missedProbes: 0,
+      pendingProbe: null,
+      lastAliveAt: 0,
+    };
     this.sessions.set(key, entry);
     const { listener } = api;
     listener.on("message", (message) => {
-      const data = message.data ?? {};
-      if (message.type === THREAD_GROUP) {
-        const allowed = this.groupAllowlists.get(key);
-        // Not bật trong Django: content never leaves this process, same boundary as before.
-        // Also logged (id only, never content): an empty/missing allowlist here after this
-        // process restarted and the owner never re-toggled bật/tắt looks identical to "not
-        // bật" from inside this file, and used to go completely silent either way.
-        if (!isGroupAllowed(allowed, message.threadId)) {
-          this.log("group message dropped: not on allowlist", key, message.threadId);
-          return;
-        }
-      } else if (message.type !== THREAD_USER) {
-        return;
+      entry.lastAliveAt = Date.now();
+      this.forward(key, entry, message);
+    });
+    // Answer to our probe (cmd 510): proof the socket still works, plus the latest 1-1
+    // messages. Only inbound/outbound 1-1 messages inside the catch-up window go on; Django
+    // drops what it already has (same msg id), so a message is never answered twice.
+    listener.on("old_messages", (messages, type) => {
+      if (type !== THREAD_USER) return;
+      entry.lastAliveAt = Date.now();
+      entry.probeAnswered = true;
+      entry.missedProbes = 0;
+      entry.restarts = 0;
+      entry.pendingProbe?.();
+      entry.pendingProbe = null;
+      const floor = Math.max(entry.catchupFrom ?? 0, Date.now() - this.catchupMs);
+      const fresh = (Array.isArray(messages) ? messages : [])
+        .filter((m) => m && m.type === THREAD_USER && Number(m.data?.ts) >= floor)
+        .sort((a, b) => Number(a.data.ts) - Number(b.data.ts));
+      if (fresh.length) this.log("catch-up", key, `${fresh.length} message(s)`);
+      for (const message of fresh) this.forward(key, entry, message, true);
+    });
+    // Socket (re)opened and ready: fetch what may have arrived while it was down.
+    listener.on("cipher_key", () => {
+      entry.lastAliveAt = Date.now();
+      entry.connectedAt = Date.now();
+      if (this.catchupMs > 0) {
+        const timer = setTimeout(() => this.probe(key).catch(() => {}), 2_000);
+        timer.unref?.();
       }
-      // uid "-1" is Zalo's sentinel for an "@all" mention (see zca-js handleMentions), which
-      // addresses every member including this account, not a literal uid to match.
-      const mentionsMe = Array.isArray(data.mentions)
-        ? data.mentions.some((m) => {
-            const uid = String(m?.uid ?? "");
-            return uid === String(accountId) || uid === "-1";
-          })
-        : false;
-      const quote = data.quote
-        ? {
-            msg_id: String(data.quote.cliMsgId ?? data.quote.globalMsgId ?? ""),
-            from_id: String(data.quote.ownerId ?? ""),
-            text: typeof data.quote.msg === "string" ? data.quote.msg.slice(0, 2000) : "",
-          }
-        : null;
-      this.emit(key, {
-        type: "message",
-        event_id: `${key}:${data.msgId}`,
-        account_id: accountId,
-        message: {
-          thread_id: String(message.threadId),
-          thread_type: threadTypeFor(message.type),
-          from_id: String(data.uidFrom ?? ""),
-          from_name: String(data.dName ?? ""),
-          msg_id: String(data.msgId ?? ""),
-          cli_msg_id: String(data.cliMsgId ?? ""),
-          text: typeof data.content === "string" ? data.content : null,
-          msg_type: String(data.msgType ?? ""),
-          attachment: attachmentOf(data.content),
-          ts: Number(data.ts) || null,
-          is_self: Boolean(message.isSelf),
-          ...(message.type === THREAD_GROUP
-            ? { mentions_me: mentionsMe, quote, replies_to_me: Boolean(quote?.from_id === accountId) }
-            : {}),
-        },
-      }).catch(() => {});
     });
     listener.on("group_event", (groupEvent) => {
       const allowed = this.groupAllowlists.get(key);
@@ -364,10 +443,34 @@ export class SessionManager {
     });
     listener.on("closed", (code) => {
       if (this.sessions.get(key) !== entry) return;
+      entry.pendingProbe = null;
+      // A dropped socket (not a manual stop, not another Zalo Web/PC taking over, not a kick):
+      // reopen it with the same login first. Only when that keeps failing does Django hear
+      // of it (it then logs in again from the stored cookies and alerts the owner if that
+      // fails too).
+      const kind = classifyClose(code);
+      // A socket that stayed up 10 minutes was healthy: a new drop starts a fresh count.
+      if (entry.connectedAt && Date.now() - entry.connectedAt > 10 * 60_000) entry.restarts = 0;
+      entry.connectedAt = 0;
+      if (kind === "disconnected" && entry.restarts < this.restartDelaysMs.length) {
+        const delay = this.restartDelaysMs[entry.restarts];
+        entry.restarts += 1;
+        this.log("listener closed, reopening", key, code, `try ${entry.restarts}`);
+        const timer = setTimeout(() => {
+          if (this.sessions.get(key) !== entry) return;
+          try {
+            listener.start();
+          } catch (error) {
+            this.log("listener reopen failed", key, error?.name ?? "error");
+          }
+        }, delay);
+        timer.unref?.();
+        return;
+      }
       this.clearTimers(entry);
       this.sessions.delete(key);
-      const kind = classifyClose(code);
       if (kind) {
+        this.log("listener closed", key, code, kind);
         this.emit(key, {
           type: "restriction",
           account_id: accountId,
@@ -378,6 +481,57 @@ export class SessionManager {
     listener.on("error", (error) => this.log("listener error", key, error?.name ?? "error"));
     listener.start();
     this.startTimers(key, entry);
+  }
+
+  socketOpen(entry) {
+    const ws = entry?.api?.listener?.ws;
+    // readyState 1 = OPEN (ws / WebSocket). No ``ws`` field at all = a fake/older listener.
+    return ws === undefined ? true : Boolean(ws && ws.readyState === 1);
+  }
+
+  // Liveness probe + catch-up. Returns "answered" | "silent" | "reopened" | "skipped".
+  async probe(key) {
+    const entry = this.sessions.get(key);
+    const listener = entry?.api?.listener;
+    if (!entry || typeof listener?.requestOldMessages !== "function") return "skipped";
+    if (!this.socketOpen(entry) || entry.pendingProbe) return "skipped";
+    const answered = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        entry.pendingProbe = null;
+        resolve(false);
+      }, this.probeTimeoutMs);
+      entry.pendingProbe = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      try {
+        listener.requestOldMessages(THREAD_USER, null);
+      } catch {
+        clearTimeout(timer);
+        entry.pendingProbe = null;
+        resolve(false);
+      }
+    });
+    if (answered) return "answered";
+    if (this.sessions.get(key) !== entry) return "skipped";
+    // Never answered on this socket yet: Zalo may simply not support it here; do not
+    // tear a working socket down over that.
+    if (!entry.probeAnswered) return "silent";
+    entry.missedProbes += 1;
+    if (entry.missedProbes < 2) return "silent";
+    this.log("socket silent, reopening", key);
+    entry.missedProbes = 0;
+    entry.probeAnswered = false;
+    const ws = listener.ws;
+    try {
+      // terminate(): a half-open socket would wait ~30 s for a close handshake that never
+      // comes. The close event then reopens the socket (see "closed" in attach).
+      if (ws && typeof ws.terminate === "function") ws.terminate();
+      else ws?.close?.(4000);
+    } catch {
+      // already gone
+    }
+    return "reopened";
   }
 
   async send(key, threadId, text) {
