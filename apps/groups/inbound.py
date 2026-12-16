@@ -89,7 +89,7 @@ def _handle_gift_programme(group, message) -> bool:
     if gift_services.is_stop_command(text):
         gift_services.stop_group(group, text)
         return True
-    if not gift_services.is_gift_request(text):
+    if not gift_services.is_gift_request(text, group):
         return False
     if not gift_services.program_enabled(group.tenant):
         return False

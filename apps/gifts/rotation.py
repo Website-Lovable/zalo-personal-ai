@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from .models import GiftItem, GiftPost
+from .models import GiftItem, GiftPostItem
 
 #: (Thứ Hai, Thứ Năm) của 4 tuần, lặp lại.
 ROTA = [
@@ -34,10 +34,22 @@ def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def departments_for(week: date) -> tuple[str, str]:
-    """Bộ phận của (Thứ Hai, Thứ Năm) tuần ``week``, theo vòng 4 tuần kể từ mốc cố định."""
+def departments_for(week: date, per_slot: int = 1) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Phòng ban của (Thứ Hai, Thứ Năm) tuần ``week``, theo vòng 4 tuần kể từ mốc cố định.
+
+    ``per_slot`` là số món mỗi lượt: 1 thì mỗi lượt đúng một phòng theo lịch xoay vòng; 2-3 thì
+    lấy thêm phòng của các tuần kế tiếp, nên trong cùng một tuần không phòng nào bị gọi hai lần.
+    """
     index = (week.toordinal() // 7) % len(ROTA)
-    return ROTA[index]
+    flat = [dep for pair in ROTA for dep in pair]
+    start = index * 2
+    order: list[str] = []
+    for step in range(len(flat)):
+        dep = flat[(start + step) % len(flat)]
+        if dep not in order:
+            order.append(dep)
+    per_slot = max(1, min(per_slot, len(order) // 2))
+    return tuple(order[0::2][:per_slot]), tuple(order[1::2][:per_slot])
 
 
 def pick_gift(tenant, department: str, exclude_ids=()) -> GiftItem | None:
@@ -48,9 +60,9 @@ def pick_gift(tenant, department: str, exclude_ids=()) -> GiftItem | None:
     """
     ready = [
         gift
-        for gift in GiftItem.objects.filter(tenant=tenant, approved=True, is_active=True).exclude(
-            file_url=""
-        )
+        for gift in GiftItem.objects.filter(
+            tenant=tenant, approved=True, is_active=True, posted_count=0
+        ).exclude(file_url="")
         if gift.pk not in set(exclude_ids)
     ]
     if not ready:
@@ -60,16 +72,13 @@ def pick_gift(tenant, department: str, exclude_ids=()) -> GiftItem | None:
     def score(gift: GiftItem) -> tuple[int, int, str]:
         haystack = f"{gift.department} {gift.topic} {gift.title}".lower()
         matches = sum(1 for hint in hints if hint in haystack)
-        # Chưa đăng lần nào đứng trước; cùng số lần đăng thì theo mã cho ổn định.
-        return (-matches, gift.posted_count, gift.code)
+        # Hợp phòng ban nhất đứng trước; cùng mức thì quà mới sản xuất trước, rồi đến mã quà.
+        produced = gift.produced_on.toordinal() if gift.produced_on else 0
+        return (-matches, -produced, gift.code)
 
     return sorted(ready, key=score)[0]
 
 
-def gifts_used_recently(tenant, weeks: int = 8) -> list[int]:
-    """Id quà đã lên lịch trong ``weeks`` tuần gần đây, để không lặp lại quá sớm."""
-    return list(
-        GiftPost.objects.filter(tenant=tenant)
-        .order_by("-week_start")[: weeks * 2]
-        .values_list("gift_id", flat=True)
-    )
+def gifts_already_scheduled(tenant) -> list[int]:
+    """Id mọi quà đã từng lên lịch - để không bao giờ gửi lại một món lần thứ hai."""
+    return list(GiftPostItem.objects.filter(tenant=tenant).values_list("gift_id", flat=True))

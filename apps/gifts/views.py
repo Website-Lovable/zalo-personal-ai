@@ -42,7 +42,7 @@ class GiftProgrammeView(APIView):
         next_week = this_week + timedelta(days=7)
         posts = GiftPost.objects.filter(
             tenant=tenant, week_start__in=[this_week, next_week]
-        ).select_related("gift")
+        ).prefetch_related("items__gift")
         requests = GiftRequest.objects.filter(tenant=tenant).select_related("group", "gift")[:20]
         return Response(
             {
@@ -97,20 +97,21 @@ class GiftProgrammeView(APIView):
 def weekly_approval(request, token: str):
     """Trang chủ bấm từ Zalo để duyệt cả 2 bài quà của tuần sau bằng một lần bấm."""
     post = get_object_or_404(
-        GiftPost.objects.select_related("gift", "tenant"), approval_token=token
+        GiftPost.objects.select_related("tenant").prefetch_related("items__gift"),
+        approval_token=token,
     )
     posts = list(
-        GiftPost.objects.filter(tenant=post.tenant, week_start=post.week_start).select_related(
-            "gift"
+        GiftPost.objects.filter(tenant=post.tenant, week_start=post.week_start).prefetch_related(
+            "items__gift"
         )
     )
     approved = False
     if request.method == "POST":
         services.approve_week(post.tenant, post.week_start, by_token=token)
         posts = list(
-            GiftPost.objects.filter(tenant=post.tenant, week_start=post.week_start).select_related(
-                "gift"
-            )
+            GiftPost.objects.filter(
+                tenant=post.tenant, week_start=post.week_start
+            ).prefetch_related("items__gift")
         )
         approved = True
     return render(

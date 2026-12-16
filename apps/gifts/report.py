@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from apps.groups.models import GroupStatus, ZaloGroup
 
-from .models import GiftPost, GiftRequest
+from .models import GiftItem, GiftPost, GiftPostItem, GiftRequest
 
 
 def weekly_numbers(tenant, now=None) -> dict:
@@ -22,7 +22,15 @@ def weekly_numbers(tenant, now=None) -> dict:
     groups = ZaloGroup.objects.filter(tenant=tenant, status=GroupStatus.ACTIVE, auto_send=True)
     members = sum(group.member_count for group in groups)
     posts = GiftPost.objects.filter(tenant=tenant, sent_at__gte=since)
+    gifts_sent = GiftPostItem.objects.filter(
+        tenant=tenant, post__status=GiftPost.Status.SENT, post__sent_at__gte=since
+    ).count()
+    gifts_left = GiftItem.objects.filter(
+        tenant=tenant, approved=True, is_active=True, posted_count=0
+    ).exclude(file_url="")
     return {
+        "gifts_sent": gifts_sent,
+        "gifts_left": gifts_left.count(),
         "groups": groups.count(),
         "members": members,
         "posts_sent": posts.filter(status=GiftPost.Status.SENT).count(),
@@ -54,8 +62,9 @@ def weekly_report_text(tenant, now=None) -> str:
     lines = [
         "📊 Báo cáo tuần chương trình Quà AI",
         f"• Nhóm đang chạy tự động: {n['groups']} (khoảng {n['members']} thành viên)",
-        f"• Bài quà đã đăng: {n['posts_sent']}"
+        f"• Lượt đăng: {n['posts_sent']}, số quà đã tặng: {n['gifts_sent']}"
         + (f", bỏ lượt: {n['posts_skipped']}" if n["posts_skipped"] else ""),
+        f"• Quà còn trong kho chưa tặng lần nào: {n['gifts_left']}",
         f"• Người xin quà: {n['asked']} · đã mời kết bạn: {n['invited']}"
         + f" · đã nhận quà: {n['delivered']}",
         f"• Người xin quà từ lần thứ hai: {n['repeat']}",

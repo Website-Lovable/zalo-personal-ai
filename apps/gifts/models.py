@@ -30,7 +30,13 @@ class GiftItem(TenantScopedModel):
     approval_note = models.CharField(max_length=200, blank=True)
     #: Turned off by hand without deleting history (a gift that went out of date).
     is_active = models.BooleanField(default=True)
-    #: How many times the gift has been posted, so the rota does not repeat one too soon.
+    #: Drive: file .html của quà và thư mục ngày nó được sản xuất ("Thứ 5_Ngày 17.12").
+    source_file_id = models.CharField(max_length=120, blank=True)
+    source_folder = models.CharField(max_length=160, blank=True)
+    #: Ngày thư mục nguồn (để biết quà mới hay cũ khi chọn).
+    produced_on = models.DateField(null=True, blank=True)
+    #: How many times the gift has been posted. >0 nghĩa là KHÓA: anh Sơn 16/12/2026 yêu cầu
+    #: "1 món quà không được gửi đi gửi lại 2 lần, bởi sẽ gây phản cảm khách hàng".
     posted_count = models.PositiveIntegerField(default=0)
     last_posted_at = models.DateTimeField(null=True, blank=True)
 
@@ -60,6 +66,11 @@ class GiftProgram(TenantScopedModel):
     posts_enabled = models.BooleanField(default=True)
     #: Mỗi tuần gửi chủ một link duyệt cho cả 2 bài; off = không soạn lịch, không nhắn.
     weekly_approval_enabled = models.BooleanField(default=True)
+    #: Khách trong nhóm kết bạn để nhận quà thì tự đồng ý (anh Sơn 16/12/2026: "mọi người sẽ
+    #: kết bạn zalo với em, thì em đồng ý kết bạn với họ để chăm sóc cho phù hợp").
+    auto_accept_friends = models.BooleanField(default=True)
+    #: Giai đoạn đầu gửi 2-3 quà cho 2-3 phòng ban mỗi lượt để thu hút; sau rút về 1.
+    gifts_per_slot = models.PositiveSmallIntegerField(default=2)
     stopped_reason = models.CharField(max_length=200, blank=True)
     last_approval_sent_at = models.DateTimeField(null=True, blank=True)
 
@@ -97,9 +108,6 @@ class GiftPost(TenantScopedModel):
     #: Monday of the week this post belongs to (local date), so a week has at most 2 rows.
     week_start = models.DateField()
     slot = models.CharField(max_length=3, choices=Slot.choices)
-    gift = models.ForeignKey(GiftItem, on_delete=models.PROTECT, related_name="posts")
-    department = models.CharField(max_length=120, blank=True)
-    post_text = models.TextField()
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     #: Unguessable id in the approval link; the link shows only the two posts, nothing personal.
     approval_token = models.CharField(max_length=43, unique=True)
@@ -119,7 +127,31 @@ class GiftPost(TenantScopedModel):
         ]
 
     def __str__(self):
-        return f"{self.week_start} {self.slot} {self.gift_id}"
+        return f"{self.week_start} {self.slot}"
+
+
+class GiftPostItem(TenantScopedModel):
+    """Một món quà trong một lượt gửi: mỗi món là MỘT tin riêng trong nhóm.
+
+    Tách riêng từng tin để người của phòng nào đọc tin của phòng đó, và để khi khách reply
+    chữ QUÀ ngay dưới một tin thì biết chính xác họ xin món nào.
+    """
+
+    post = models.ForeignKey(GiftPost, on_delete=models.CASCADE, related_name="items")
+    gift = models.ForeignKey(GiftItem, on_delete=models.PROTECT, related_name="post_items")
+    department = models.CharField(max_length=120, blank=True)
+    post_text = models.TextField()
+    order = models.PositiveSmallIntegerField(default=1)
+    posted_groups = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["post_id", "order"]
+        constraints = [
+            models.UniqueConstraint(fields=["post", "gift"], name="unique_gift_per_post")
+        ]
+
+    def __str__(self):
+        return f"{self.post_id}#{self.order} {self.gift_id}"
 
 
 class GiftRequest(TenantScopedModel):
@@ -141,6 +173,9 @@ class GiftRequest(TenantScopedModel):
     )
     post = models.ForeignKey(
         GiftPost, null=True, blank=True, on_delete=models.SET_NULL, related_name="requests"
+    )
+    item = models.ForeignKey(
+        "GiftPostItem", null=True, blank=True, on_delete=models.SET_NULL, related_name="requests"
     )
     gift = models.ForeignKey(GiftItem, on_delete=models.PROTECT, related_name="requests")
     zalo_uid = models.CharField(max_length=64)

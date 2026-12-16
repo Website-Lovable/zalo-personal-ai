@@ -18,7 +18,7 @@ from apps.accounts.models import Tenant
 from apps.groups.models import ZaloGroup
 
 from . import services
-from .models import GiftPost, GiftProgram, GiftRequest
+from .models import GiftPost, GiftPostItem, GiftProgram, GiftRequest
 from .report import weekly_report_text
 from .rotation import week_start
 
@@ -61,7 +61,10 @@ def prepare_weekly_approval() -> None:
             f"🎁 Quà AI tuần {week.strftime('%d/%m')} - anh duyệt giúp em cả 2 bài:",
         ]
         for post in posts:
-            lines.append(f"• {post.get_slot_display()} · {post.department} · {post.gift.title}")
+            for item in post.items.select_related("gift"):
+                lines.append(f"• {post.get_slot_display()} · {item.department} · {item.gift.title}")
+            if not post.items.exists():
+                lines.append(f"• {post.get_slot_display()}: {post.skip_reason or 'không có quà'}")
         lines.append("")
         lines.append(f"Bấm vào đây để duyệt cả hai: {approval_url(posts[0])}")
         lines.append("")
@@ -91,8 +94,11 @@ def post_gift_slot(slot: str) -> None:
             continue
         if post.status in (GiftPost.Status.SENT, GiftPost.Status.SKIPPED):
             continue
+        items = list(post.items.select_related("gift"))
         reason = ""
-        if not program.posts_enabled:
+        if not items:
+            reason = post.skip_reason or "Lượt này không có món quà nào."
+        elif not program.posts_enabled:
             reason = "Công tắc chung đang tắt."
         elif post.status != GiftPost.Status.APPROVED:
             reason = "Anh chưa bấm duyệt bài này."
@@ -104,8 +110,7 @@ def post_gift_slot(slot: str) -> None:
             post.save(update_fields=["status", "skip_reason", "updated_at"])
             services.notify_owner(
                 tenant,
-                f"Em KHÔNG đăng bài quà {post.get_slot_display()} ({post.gift.title}). "
-                f"Lý do: {reason}",
+                f"Em KHÔNG đăng quà {post.get_slot_display()}. Lý do: {reason}",
             )
             continue
         groups = services.eligible_groups(tenant)
@@ -114,17 +119,23 @@ def post_gift_slot(slot: str) -> None:
             post.skip_reason = "Không có nhóm nào đang bật tự động gửi."
             post.save(update_fields=["status", "skip_reason", "updated_at"])
             continue
-        # Giãn mỗi nhóm 1-3 phút để không gửi dồn một lúc (an toàn tài khoản Zalo).
-        for index, group in enumerate(groups):
-            countdown = 0 if index == 0 else index * random.randint(60, 180)  # noqa: S311 - send-timing jitter
-            post_gift_to_group.apply_async((post.pk, group.pk), countdown=countdown)
+        # Giãn mỗi tin 1-3 phút (mỗi nhóm, mỗi món) để không gửi dồn một lúc.
+        step = 0
+        for group in groups:
+            for item in items:
+                countdown = 0 if step == 0 else step * random.randint(60, 180)  # noqa: S311 - send-timing jitter
+                post_gift_to_group.apply_async((item.pk, group.pk), countdown=countdown)
+                step += 1
         post.status = GiftPost.Status.SENT
         post.sent_at = timezone.now()
-        post.posted_groups = 0
+        post.posted_groups = len(groups)
         post.save(update_fields=["status", "sent_at", "posted_groups", "updated_at"])
-        post.gift.posted_count = post.gift.posted_count + 1
-        post.gift.last_posted_at = timezone.now()
-        post.gift.save(update_fields=["posted_count", "last_posted_at", "updated_at"])
+        now_ts = timezone.now()
+        for item in items:
+            # Khoá món quà lại: đã gửi một lần thì không bao giờ chọn lại.
+            item.gift.posted_count = item.gift.posted_count + 1
+            item.gift.last_posted_at = now_ts
+            item.gift.save(update_fields=["posted_count", "last_posted_at", "updated_at"])
 
 
 @shared_task(ignore_result=True)
@@ -138,24 +149,23 @@ def post_gift_thursday() -> None:
 
 
 @shared_task(ignore_result=True)
-def post_gift_to_group(post_id: int, group_id: int) -> None:
-    post = GiftPost.objects.select_related("gift", "tenant").filter(pk=post_id).first()
+def post_gift_to_group(item_id: int, group_id: int) -> None:
+    item = GiftPostItem.objects.select_related("gift", "post", "tenant").filter(pk=item_id).first()
     group = ZaloGroup.objects.select_related("channel", "tenant").filter(pk=group_id).first()
-    if post is None or group is None:
+    if item is None or group is None:
         return
     if not group.is_active or not group.auto_send:
         return
     if not services.program_enabled(group.tenant):
         return
     try:
-        services.post_to_group(post, group)
+        services.post_item_to_group(item, group)
     except services.GiftFlowError as exc:
         logger.warning("Gift post failed for group %s: %s", group.pk, exc)
         services.notify_owner(
-            group.tenant, f"Em không đăng được bài quà vào nhóm “{group}”. Lý do: {exc}"
+            group.tenant,
+            f"Em không đăng được quà “{item.gift.title}” vào nhóm “{group}”. Lý do: {exc}",
         )
-        return
-    GiftPost.objects.filter(pk=post.pk).update(posted_groups=post.posted_groups + 1)
 
 
 @shared_task(ignore_result=True)
@@ -169,3 +179,33 @@ def deliver_pending_gift(request_id: int, thread_id: str) -> None:
     if request is None or request.status == GiftRequest.Status.DELIVERED:
         return
     services.deliver_gift(request, thread_id)
+
+
+@shared_task(ignore_result=True)
+def handle_friend_request(channel_id: int, zalo_uid: str) -> None:
+    """Khách gửi lời mời kết bạn -> đồng ý, để còn gửi quà riêng khi họ nhắn trước.
+
+    Chỉ đồng ý, KHÔNG nhắn gì: quy tắc "chỉ trả lời người nhắn trước" vẫn giữ nguyên.
+    """
+    from apps.channels.models import Channel
+
+    channel = Channel.objects.filter(pk=channel_id).select_related("tenant").first()
+    if channel is None or not zalo_uid:
+        return
+    program = GiftProgram.for_tenant(channel.tenant)
+    if not program.auto_accept_friends:
+        return
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        return
+    try:
+        accepted = get_adapter().accept_friend(channel, zalo_uid)
+    except (RestrictionDetected, SidecarError) as exc:
+        logger.warning("Accept friend %s failed: %s", zalo_uid, exc)
+        return
+    logger.info("Friend request from %s: %s", zalo_uid, "accepted" if accepted else "not accepted")

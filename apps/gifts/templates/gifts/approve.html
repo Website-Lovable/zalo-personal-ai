@@ -24,13 +24,17 @@
 <div class="wrap">
   <h1>Quà AI tuần {{ week_start|date:"d/m/Y" }}</h1>
   {% for post in posts %}
-    <div class="card">
-      <div class="slot">{{ post.get_slot_display }} · {{ post.department }}</div>
-      <div>{{ post.gift.code }} — {{ post.gift.title }}
-        {% if post.gift.file_url %}(<a href="{{ post.gift.file_url }}" target="_blank"
-          rel="noopener">xem file quà</a>){% endif %}</div>
-      <pre>{{ post.post_text }}</pre>
-    </div>
+    {% for item in post.items.all %}
+      <div class="card">
+        <div class="slot">{{ post.get_slot_display }} · {{ item.department }}</div>
+        <div>{{ item.gift.code }} — {{ item.gift.title }}
+          {% if item.gift.file_url %}(<a href="{{ item.gift.file_url }}" target="_blank"
+            rel="noopener">xem file quà</a>){% endif %}</div>
+        <pre>{{ item.post_text }}</pre>
+      </div>
+    {% empty %}
+      <div class="card">{{ post.get_slot_display }}: {{ post.skip_reason|default:"chưa có quà" }}</div>
+    {% endfor %}
   {% empty %}
     <div class="card">Tuần này chưa có lịch quà.</div>
   {% endfor %}

@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 
 import { classifyClose, classifyError } from "./classify.js";
 
+//: zca-js FriendEventType.REQUEST = 2 (lời mời kết bạn gửi tới tài khoản này).
+export const FRIEND_EVENT_REQUEST = 2;
+
 export const LoginState = {
   PENDING: "pending",
   SCANNED: "scanned",
@@ -441,6 +444,21 @@ export class SessionManager {
         event: "removed_from_group",
       }).catch(() => {});
     });
+    // Khách trong nhóm chủ động kết bạn để nhận quà: Django quyết có đồng ý hay không
+    // (chỉ mã người gửi rời khỏi máy, không có nội dung lời mời).
+    listener.on("friend", (friendEvent) => {
+      const type = Number(friendEvent?.type);
+      if (type !== FRIEND_EVENT_REQUEST || friendEvent?.isSelf) return;
+      const fromUid = String(friendEvent?.data?.fromUid ?? "");
+      if (!fromUid || fromUid === String(accountId)) return;
+      entry.lastAliveAt = Date.now();
+      this.emit(key, {
+        type: "friend_event",
+        account_id: accountId,
+        thread_id: fromUid,
+        event: "friend_request",
+      }).catch(() => {});
+    });
     listener.on("closed", (code) => {
       if (this.sessions.get(key) !== entry) return;
       entry.pendingProbe = null;
@@ -637,6 +655,20 @@ export class SessionManager {
       return {
         status: 200,
         body: { ok: false, error: String(error?.message ?? "list failed").slice(0, 200) },
+      };
+    }
+  }
+
+  async acceptFriend(key, userId) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      await entry.api.acceptFriendRequest(String(userId));
+      return { status: 200, body: { ok: true } };
+    } catch (error) {
+      return {
+        status: 200,
+        body: { ok: false, error: String(error?.message ?? "accept failed").slice(0, 200) },
       };
     }
   }

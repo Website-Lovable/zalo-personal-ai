@@ -164,6 +164,12 @@ export function createServer({ manager, secret, toleranceSeconds = 300, fence = 
           const result = await manager.listGroups(key);
           return reply(res, result.status, result.body);
         }
+        case "friendAccept": {
+          const userId = String(payload.user_id ?? "");
+          if (!userId) return reply(res, 400, { error: "missing_fields" });
+          const result = await manager.acceptFriend(key, userId);
+          return reply(res, result.status, result.body);
+        }
         case "typing": {
           const threadId = String(payload.thread_id ?? "");
           if (!threadId) return reply(res, 400, { error: "missing_fields" });
