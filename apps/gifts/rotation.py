@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from .models import GiftItem, GiftPostItem
 
-#: (Thứ Hai, Thứ Năm) của 4 tuần, lặp lại.
+#: Cặp phòng ban của 4 tuần, lặp lại (nguồn để rải cho 3 lượt mỗi tuần).
 ROTA = [
     ("Kinh doanh", "Kế toán"),
     ("Marketing", "Vận hành"),
@@ -34,11 +34,15 @@ def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def departments_for(week: date, per_slot: int = 1) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Phòng ban của (Thứ Hai, Thứ Năm) tuần ``week``, theo vòng 4 tuần kể từ mốc cố định.
+#: Mỗi tuần 3 lượt: 9h thứ Ba, thứ Năm, thứ Bảy.
+SLOTS_PER_WEEK = 3
 
-    ``per_slot`` là số món mỗi lượt: 1 thì mỗi lượt đúng một phòng theo lịch xoay vòng; 2-3 thì
-    lấy thêm phòng của các tuần kế tiếp, nên trong cùng một tuần không phòng nào bị gọi hai lần.
+
+def departments_for(week: date, per_slot: int = 1) -> tuple[tuple[str, ...], ...]:
+    """Phòng ban của 3 lượt (thứ Ba, thứ Năm, thứ Bảy) tuần ``week``, theo vòng xoay cố định.
+
+    ``per_slot`` là số món mỗi lượt, mặc định 1 theo yêu cầu của anh Sơn. Trong cùng một tuần
+    không phòng ban nào bị gọi hai lần; tuần sau vòng xoay dịch đi để phòng khác đến lượt.
     """
     index = (week.toordinal() // 7) % len(ROTA)
     flat = [dep for pair in ROTA for dep in pair]
@@ -48,8 +52,10 @@ def departments_for(week: date, per_slot: int = 1) -> tuple[tuple[str, ...], tup
         dep = flat[(start + step) % len(flat)]
         if dep not in order:
             order.append(dep)
-    per_slot = max(1, min(per_slot, len(order) // 2))
-    return tuple(order[0::2][:per_slot]), tuple(order[1::2][:per_slot])
+    per_slot = max(1, min(per_slot, len(order) // SLOTS_PER_WEEK))
+    return tuple(
+        tuple(order[slot * per_slot : (slot + 1) * per_slot]) for slot in range(SLOTS_PER_WEEK)
+    )
 
 
 def pick_gift(tenant, department: str, exclude_ids=()) -> GiftItem | None:

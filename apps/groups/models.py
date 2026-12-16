@@ -83,6 +83,9 @@ class GroupMessage(TenantScopedModel):
     group = models.ForeignKey(ZaloGroup, on_delete=models.CASCADE, related_name="messages")
     direction = models.CharField(max_length=10, choices=Direction.choices)
     zalo_msg_id = models.CharField(max_length=100, blank=True)
+    #: Mã tin do máy gửi đặt (``cliMsgId``). Zalo gửi tin trích dẫn kèm mã này chứ không phải
+    #: ``zalo_msg_id``, nên thiếu nó thì "reply dưới tin quà nào" không tra ra được món nào.
+    zalo_cli_msg_id = models.CharField(max_length=100, blank=True)
     from_zalo_uid = models.CharField(max_length=64, blank=True)
     from_name = models.CharField(max_length=255, blank=True)
     text = models.TextField(blank=True)

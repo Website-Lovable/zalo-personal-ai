@@ -596,7 +596,9 @@ export class SessionManager {
             propertyExt: undefined,
             uidFrom: String(quote.from_id ?? ""),
             msgId: quote.msg_id,
-            cliMsgId: quote.msg_id,
+            // Zalo trả về hai hệ mã cho cùng một tin: ``msgId`` (mã máy chủ) và ``cliMsgId``
+            // (mã máy gửi). Tin trích dẫn đến dưới dạng ``cliMsgId``, nên phải giữ đúng mã đó.
+            cliMsgId: quote.cli_msg_id || quote.msg_id,
             ts: Number(quote.ts) || Date.now(),
             ttl: 0,
           }
@@ -604,7 +606,14 @@ export class SessionManager {
     const attempt = async (withQuote) => {
       const body = withQuote && quoted ? { ...content, quote: quoted } : content;
       const response = await entry.api.sendMessage(body, threadId, THREAD_GROUP);
-      return { status: 200, body: { ok: true, message_id: String(response?.message?.msgId ?? "") } };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          message_id: String(response?.message?.msgId ?? ""),
+          cli_message_id: String(response?.message?.cliMsgId ?? ""),
+        },
+      };
     };
     const failure = (error) => {
       const restriction = classifyError(error);

@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from .models import GiftItem, GiftPost
 
-SLOT_LABEL = {GiftPost.Slot.MON: "Thứ Hai", GiftPost.Slot.THU: "Thứ Năm"}
+SLOT_LABEL = {
+    GiftPost.Slot.TUE: "Thứ Ba",
+    GiftPost.Slot.THU: "Thứ Năm",
+    GiftPost.Slot.SAT: "Thứ Bảy",
+}
+
+#: Thứ tự 3 lượt trong tuần.
+SLOT_ORDER = (GiftPost.Slot.TUE, GiftPost.Slot.THU, GiftPost.Slot.SAT)
 
 #: Ký tự đánh dấu chỗ ký tên; mỗi nhóm có cách xưng hô riêng nên chữ ký ghép lúc gửi.
 SIGNATURE_MARK = "{chu_ky}"
@@ -22,6 +29,7 @@ def build_post_text(
     slot: str,
     department: str,
     next_department: str = "",
+    next_slot: str = "",
     number: int = 1,
 ) -> str:
     """Bài đăng cho một lượt. Giữ chỗ chữ ký để ghép tên trợ lý của từng nhóm lúc gửi."""
@@ -43,8 +51,12 @@ def build_post_text(
         ),
     ]
     if next_department:
-        other = "Thứ Năm" if slot == GiftPost.Slot.MON else "Thứ Hai"
-        lines.append(f"{other} tới: quà cho phòng {next_department}.")
+        other = SLOT_LABEL.get(next_slot, "")
+        lines.append(
+            f"{other} tới: quà cho phòng {next_department}."
+            if other
+            else f"Lượt tới: quà cho phòng {next_department}."
+        )
     lines.append(f"— {SIGNATURE_MARK}")
     return "\n".join(lines)
 

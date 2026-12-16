@@ -36,8 +36,8 @@ async function viewGroups() {
 }
 
 
-// Chương trình "Quà AI 9h Thứ Hai - Thứ Năm": lịch 2 bài của tuần, lượt xin quà, công tắc chung.
-// Bài quà chỉ đăng khi anh đã duyệt (link duyệt gửi qua Zalo sáng thứ Sáu) — ở đây chỉ để xem
+// Chương trình "Quà AI 9h thứ Ba - thứ Năm - thứ Bảy": lịch 3 bài của tuần, lượt xin quà, công tắc chung.
+// Bài quà chỉ đăng khi anh đã duyệt (link duyệt gửi qua Zalo 15h chiều thứ Hai) — ở đây chỉ để xem
 // lại lịch, duyệt tay khi cần, và dừng cả chương trình trong một nút.
 function giftSection(programme) {
   if (!programme) return null;
@@ -70,7 +70,7 @@ function giftSection(programme) {
       h("div", { class: "grow small muted", text: `Lịch ${weekLabel} · mỗi lượt ${p.gifts_per_slot || 1} quà cho ${p.gifts_per_slot || 1} phòng ban` }),
       can("owner") ? giftsPerSlotPicker(p) : null,
       can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("plan", "Đã soạn lịch tuần sau."), text: "Soạn lịch tuần sau" }) : null,
-      can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("approve", "Đã duyệt cả hai bài."), text: "Duyệt cả hai bài" }) : null,
+      can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("approve", "Đã duyệt cả ba bài."), text: "Duyệt cả ba bài" }) : null,
       can("owner") ? h("button", { class: "btn small" + (p.posts_enabled ? " ghost danger-text" : " primary"), onclick: toggleProgramme, text: p.posts_enabled ? "Dừng chương trình quà" : "Bật lại chương trình quà" }) : null),
     list,
     h("div", { class: "small muted", text: "Lượt xin quà gần đây" }),

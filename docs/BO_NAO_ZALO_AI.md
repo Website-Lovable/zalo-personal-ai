@@ -2986,6 +2986,21 @@ logic vụ việc thì vẫn thực thi gửi quà tặng cho khách". Quà lấ
 | V5.16-4 | Một món quà chỉ được gửi đúng một lần, không bao giờ gửi lại (tránh phản cảm). Kho hết món hợp phòng ban nào thì lượt đó phòng ấy nghỉ, không bịa quà, không gửi lại món cũ | code `apps/gifts/rotation.py` (chỉ chọn quà `posted_count = 0`) |
 | V5.16-5 | Nguồn quà là thư mục "Kết quả" trên Drive: file .html trong thư mục theo ngày sản xuất. Nội dung tin đăng phải đúng với quà và đúng phòng ban được tặng, viết từ chính nội dung file quà | quy trình chuẩn bị quà hằng tuần + `import_gifts` (cột "Mã file Drive", "Thư mục ngày", "Ngày sản xuất") |
 
+## Bổ sung V5.17 (16/12/2026): mỗi lượt một món, 9h thứ Ba - thứ Năm - thứ Bảy
+
+Anh Sơn chỉnh lại chương trình quà ngay trong ngày: "khi gửi 2 tin nhắn cùng lên nhóm về 2 món
+quà, như vậy khá phản cảm, cảm giác nhiều quà quá sẽ không chân quý... Tốt nhất là chỉ nên gửi 1
+tin nhắn 1 quà thôi", và "1 tuần gửi 3 lần vào các nhóm đã bật, được gửi tự động vào 9 giờ sáng
+các thứ 3, thứ 5 và thứ 7 hàng tuần. Lịch duyệt thì gửi anh qua zalo vào chiều thứ 2 lúc 3h chiều".
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.17-1 | Mỗi lượt đăng đúng MỘT tin cho MỘT món quà, dành cho MỘT phòng ban. Không gửi hai món cùng lúc vào một nhóm | code `apps/gifts` (`GiftProgram.gifts_per_slot` mặc định 1) |
+| V5.17-2 | Nhịp đăng: 9h sáng thứ Ba, thứ Năm, thứ Bảy hằng tuần, vào mọi nhóm đang chạy + đã bật tự động gửi (3 bài/tuần/nhóm, đúng hạn mức chốt 02/12) | beat `gifts-post-tuesday/thursday/saturday` |
+| V5.17-3 | Link duyệt cả 3 bài của tuần gửi anh qua Zalo lúc 15h chiều thứ Hai (thay cho 9h thứ Sáu), bấm một lần duyệt cả ba | beat `gifts-weekly-approval` + `/qua-tuan/<token>/` |
+| V5.17-4 | Khách gõ "@&lt;tên trợ lý> QUÀ" mà không reply tin nào thì nhận món quà đăng gần nhất trong chính nhóm đó; có reply thì nhận đúng món của tin được reply | code `apps/gifts/services.py` (item_for_message) |
+| V5.17-5 | Tin trích dẫn do Zalo gửi về mang mã `cliMsgId`, khác mã nhận được lúc gửi, nên mỗi tin nhóm phải lưu cả hai mã mới tra đúng món | code `apps/groups` (`GroupMessage.zalo_cli_msg_id`) + sidecar |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu

@@ -56,7 +56,7 @@ class GiftItem(TenantScopedModel):
 
 
 class GiftProgram(TenantScopedModel):
-    """Chương trình "Quà AI 9h Thứ Hai - Thứ Năm" of one tenant.
+    """Chương trình "Quà AI 9h thứ Ba - thứ Năm - thứ Bảy" of one tenant.
 
     One row per tenant. ``posts_enabled`` is the global stop switch the owner asked for
     (16/12/2026): off means no scheduled post goes to any group, whatever each group's own
@@ -70,7 +70,7 @@ class GiftProgram(TenantScopedModel):
     #: kết bạn zalo với em, thì em đồng ý kết bạn với họ để chăm sóc cho phù hợp").
     auto_accept_friends = models.BooleanField(default=True)
     #: Giai đoạn đầu gửi 2-3 quà cho 2-3 phòng ban mỗi lượt để thu hút; sau rút về 1.
-    gifts_per_slot = models.PositiveSmallIntegerField(default=2)
+    gifts_per_slot = models.PositiveSmallIntegerField(default=1)
     stopped_reason = models.CharField(max_length=200, blank=True)
     last_approval_sent_at = models.DateTimeField(null=True, blank=True)
 
@@ -88,16 +88,19 @@ class GiftProgram(TenantScopedModel):
 
 
 class GiftPost(TenantScopedModel):
-    """One scheduled gift post: a week, a slot (Monday or Thursday 9:00) and one gift.
+    """One scheduled gift post: a week, a slot (Tue/Thu/Sat 9:00) and one gift.
 
-    The owner approves both of next week's posts at once through a link sent to him on Zalo
-    at 9:00 Friday (his decision of 16/12/2026), so approval lives on this row, not per group:
-    an approved post goes to every group that is "Đang chạy" + "Tự động gửi".
+    Anh Sơn 16/12/2026 (lần chỉnh thứ hai): 3 lượt một tuần - 9h thứ Ba, thứ Năm, thứ Bảy -
+    mỗi lượt MỘT món quà duy nhất ("gửi 2 tin cùng lúc khá phản cảm, cảm giác nhiều quà quá
+    sẽ không chân quý"). Link duyệt cả 3 bài gửi anh qua Zalo 15h chiều thứ Hai, nên approval
+    nằm trên dòng này chứ không theo từng nhóm: bài đã duyệt thì đăng vào mọi nhóm "Đang chạy"
+    + "Tự động gửi".
     """
 
     class Slot(models.TextChoices):
-        MON = "mon", "Thứ Hai 9h"
+        TUE = "tue", "Thứ Ba 9h"
         THU = "thu", "Thứ Năm 9h"
+        SAT = "sat", "Thứ Bảy 9h"
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Chờ anh duyệt"
@@ -105,7 +108,7 @@ class GiftPost(TenantScopedModel):
         SENT = "sent", "Đã đăng"
         SKIPPED = "skipped", "Bỏ lượt"
 
-    #: Monday of the week this post belongs to (local date), so a week has at most 2 rows.
+    #: Monday of the week this post belongs to (local date), so a week has at most 3 rows.
     week_start = models.DateField()
     slot = models.CharField(max_length=3, choices=Slot.choices)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)

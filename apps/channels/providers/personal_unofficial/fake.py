@@ -131,6 +131,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         mention_uid="",
         mention_name="",
         quote_msg_id="",
+        quote_cli_msg_id="",
         quote_from_id="",
         quote_text="",
         quote_ts_ms=0,
@@ -146,12 +147,16 @@ class FakePersonalAdapter(PersonalSessionAdapter):
             FakePersonalAdapter.group_quotes.append(
                 {
                     "msg_id": quote_msg_id,
+                    "cli_msg_id": quote_cli_msg_id or quote_msg_id,
                     "from_id": quote_from_id,
                     "text": quote_text,
                     "ts_ms": quote_ts_ms,
                 }
             )
-        return AdapterSendResult(ok=True, message_id=f"fake-group-{uuid.uuid4().hex[:12]}")
+        token = uuid.uuid4().hex[:12]
+        return AdapterSendResult(
+            ok=True, message_id=f"fake-group-{token}", cli_message_id=f"fake-cli-{token}"
+        )
 
     def list_groups(self, channel) -> list[dict]:
         if FakePersonalAdapter._sync_script:
