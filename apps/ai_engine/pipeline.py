@@ -80,6 +80,8 @@ def _lead(text: str) -> dict:
     cleaned = {k: " ".join(str(lead.get(k) or "").split())[:500] for k in LEAD_FIELDS}
     cleaned["gave_phone"] = bool(lead.get("gave_phone"))
     cleaned["call_now"] = lead.get("call_now") is True
+    step = lead.get("next_step")
+    cleaned["next_step"] = step if step in ("booking", "human", "quote", "declined") else ""
     return cleaned
 
 

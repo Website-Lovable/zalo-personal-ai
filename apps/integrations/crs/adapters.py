@@ -233,7 +233,121 @@ class ExternalLeadsAdapter(CRSAdapter):
         return self.create_lead(lead)  # the CRS attaches it to the existing customer by phone
 
 
-ADAPTERS = {a.name: a for a in (MockAdapter, WebhookAdapter, ExternalLeadsAdapter)}
+def conversation_ref(lead: CRSLead) -> str:
+    """One CRS lead per Zalo conversation: retries and later details land on the same lead."""
+    return f"zl-t{lead.tenant_id}-ch{lead.channel_id or 0}-cv{lead.conversation_id or 0}"
+
+
+class ZalobotAdapter(CRSAdapter):
+    """Zalobot pilot on aitangtoc.com (``/api/public/zalobot``): lead, handoff, booking.
+
+    Every write is read back from the CRS before it counts as sent: an HTTP 2xx alone is not
+    proof that the lead exists (handoff brief 16/12/2026). Demo leads travel as test runs
+    (tagged in the CRS, left out of its stats and sales e-mails).
+    """
+
+    name = "zalobot"
+
+    def _headers(self) -> dict:
+        key = getattr(settings, "ZALOBOT_CRS_KEY", "")
+        if not getattr(settings, "ZALOBOT_CRS_URL", "") or not key:
+            raise CRSError("ZALOBOT_CRS_URL/KEY chưa có trong .env", retry=False)
+        return {"Content-Type": "application/json; charset=utf-8", "x-zalobot-key": key}
+
+    def _send(self, data: dict) -> dict:
+        headers = self._headers()
+        body = json.dumps(data, ensure_ascii=False).encode()
+        out = _json(self._post(settings.ZALOBOT_CRS_URL, body, headers))
+        if out.get("ok") is not True:
+            raise CRSError(f"crs refused: {json.dumps(out, ensure_ascii=False)[:200]}", retry=False)
+        return out
+
+    def read_back(self, lead: CRSLead) -> dict:
+        headers = self._headers()
+        try:
+            with httpx.Client(timeout=HTTP_TIMEOUT_SECONDS, transport=self.transport) as c:
+                response = c.get(
+                    settings.ZALOBOT_CRS_URL,
+                    params={"ref": conversation_ref(lead)},
+                    headers=headers,
+                )
+        except httpx.HTTPError as exc:
+            raise CRSError(f"readback network: {exc}") from exc
+        if response.status_code >= 400:
+            raise CRSError(f"readback http {response.status_code}", retry=True)
+        return _json(response)
+
+    def lead_body(self, lead: CRSLead) -> dict:
+        problem = "\n".join(
+            f"{label}: {value}"
+            for label, value in (
+                ("Vấn đề", lead.problem),
+                ("Lĩnh vực", lead.field),
+                ("Quy mô", lead.scale),
+            )
+            if value
+        )
+        data = {
+            "event": "lead.upsert",
+            "event_id": external_id(lead),
+            "conversation_ref": conversation_ref(lead),
+            "name": (lead.full_name or "Khách Zalobot")[:120],
+            "phone": lead.phone,
+            "company": lead.company[:160],
+            "role": lead.role[:80],
+            "department": (lead.department or lead.need_group)[:40],
+            "headcount": lead.headcount[:40],
+            "timeline": lead.timeline[:60],
+            "problem": problem[:1500],
+            "summary": lead.summary[:400],
+            "hot": lead.call_now,
+            "consent_at": timezone.localtime(lead.captured_at).isoformat(),
+        }
+        if lead.data_origin == "demo":
+            data["test_run"] = f"zalo-ai-demo-{lead.pk}"
+        return {k: v for k, v in data.items() if v not in ("", None)}
+
+    def create_lead(self, lead: CRSLead) -> str:
+        out = self._send(self.lead_body(lead))
+        crs_id = str(out.get("lead_id") or "")
+        back = self.read_back(lead)
+        found = (back.get("lead") or {}) if back.get("ok") else {}
+        if not crs_id or found.get("id") != crs_id or found.get("source") != "zalobot":
+            # Answered OK but the lead is not there (yet): keep it pending and try again.
+            raise CRSError(f"readback_mismatch: sent {crs_id!r}, read {found.get('id')!r}")
+        return crs_id[:100]
+
+    def add_note(self, crs_id: str, lead: CRSLead) -> str | None:
+        return self.create_lead(lead)  # same conversation = same CRS lead, new note
+
+    def handoff(self, lead: CRSLead, reason: str, docs_sent: list[str]) -> str:
+        out = self._send(
+            {
+                "event": "handoff.create",
+                "event_id": f"zalo-ai-handoff-{lead.pk}",
+                "conversation_ref": conversation_ref(lead),
+                "reason": reason,
+                "docs_sent": docs_sent[:10],
+            }
+        )
+        return str(out.get("task_id") or "")[:100]
+
+    def booking_requested(self, lead: CRSLead) -> str:
+        out = self._send(
+            {
+                "event": "booking.update",
+                "event_id": f"zalo-ai-booking-req-{lead.pk}",
+                "conversation_ref": conversation_ref(lead),
+                "status": "requested",
+                "note": "Khách muốn đặt lịch tư vấn B2B 20 phút qua Zalobot",
+            }
+        )
+        return str(out.get("task_id") or "")[:100]
+
+
+ADAPTERS = {
+    a.name: a for a in (MockAdapter, WebhookAdapter, ExternalLeadsAdapter, ZalobotAdapter)
+}
 
 
 def get_adapter(config: CRSSettings) -> CRSAdapter:

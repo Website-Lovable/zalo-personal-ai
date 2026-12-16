@@ -358,6 +358,20 @@ CRS_EXTERNAL_LEADS_KEY = env("CRS_EXTERNAL_LEADS_KEY", "")
 # stored lead (07/12/2026: the same lead was pushed and announced three times).
 CRS_LEAD_REPEAT_HOURS = int(env("CRS_LEAD_REPEAT_HOURS", "24"))
 
+# --- Zalobot pilot (website Zalo button -> in-house AI training consult -> CRS aitangtoc). ---
+# Channels (ids) that answer the website's Zalobot button; empty = pilot rules nowhere.
+ZALOBOT_CHANNEL_IDS = [int(x) for x in env("ZALOBOT_CHANNEL_IDS", "").split(",") if x.strip()]
+# CRS endpoint of the pilot (adapter "zalobot") and its own key (not the external-leads key).
+ZALOBOT_CRS_URL = env("ZALOBOT_CRS_URL", "https://aitangtoc.com/api/public/zalobot")
+ZALOBOT_CRS_KEY = env("ZALOBOT_CRS_KEY", "")
+# Approved documents the AI may send (empty = say sales will send them). Never invent a link.
+ZALOBOT_DOC_OUTLINE_URL = env("ZALOBOT_DOC_OUTLINE_URL", "")
+ZALOBOT_DOC_CHECKLIST_URL = env("ZALOBOT_DOC_CHECKLIST_URL", "")
+# Verified B2B booking link; empty = the request waits for sales to confirm a time.
+ZALOBOT_BOOKING_URL = env("ZALOBOT_BOOKING_URL", "")
+# After a handoff to sales the AI stays quiet in that chat for this many hours.
+ZALOBOT_HANDOFF_PAUSE_HOURS = int(env("ZALOBOT_HANDOFF_PAUSE_HOURS", "72"))
+
 # --- AIVA integration (off | sandbox | live) ---------------------------------------
 AIVA_INTEGRATION_MODE = env("AIVA_INTEGRATION_MODE", "off")
 if AIVA_INTEGRATION_MODE not in {"off", "sandbox", "live"}:

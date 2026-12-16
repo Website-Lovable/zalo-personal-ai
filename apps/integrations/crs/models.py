@@ -11,6 +11,7 @@ class CRSSettings(TenantScopedModel):
         MOCK = "mock", "Giả lập (chạy thử, không gửi đi đâu)"
         WEBHOOK = "webhook", "Webhook (POST JSON có chữ ký)"
         EXTERNAL_LEADS = "external_leads", "CRS aitangtoc.com (API external-leads)"
+        ZALOBOT = "zalobot", "CRS aitangtoc.com - pilot Zalobot (API zalobot)"
 
     enabled = models.BooleanField(default=False)
     adapter = models.CharField(max_length=20, choices=Adapter.choices, default=Adapter.MOCK)
@@ -82,6 +83,15 @@ class CRSLead(TenantScopedModel):
     scale = models.CharField(max_length=500, blank=True)
     problem = models.CharField(max_length=500, blank=True)
     summary = models.CharField(max_length=500, blank=True)
+    # Zalobot pilot (in-house AI training): what the consult asks one item at a time.
+    department = models.CharField(max_length=255, blank=True)
+    headcount = models.CharField(max_length=255, blank=True)
+    timeline = models.CharField(max_length=255, blank=True)
+    # What the contact wants next: "" | booking | human | quote | declined.
+    next_step = models.CharField(max_length=20, blank=True)
+    # Handoff to sales in the CRS (adapter zalobot): "" | sent | failed:<reason>, CRS task id.
+    handoff_status = models.CharField(max_length=200, blank=True)
+    crs_task_id = models.CharField(max_length=100, blank=True)
     source = models.CharField(max_length=100)
     transcript = models.TextField(blank=True)
     captured_at = models.DateTimeField()
