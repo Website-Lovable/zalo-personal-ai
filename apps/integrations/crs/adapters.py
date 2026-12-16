@@ -348,5 +348,18 @@ class ZalobotAdapter(CRSAdapter):
 ADAPTERS = {a.name: a for a in (MockAdapter, WebhookAdapter, ExternalLeadsAdapter, ZalobotAdapter)}
 
 
-def get_adapter(config: CRSSettings) -> CRSAdapter:
+def is_pilot(lead: CRSLead | None) -> bool:
+    """A lead from a channel that answers the website's Zalobot button."""
+    return lead is not None and lead.channel_id in getattr(settings, "ZALOBOT_CHANNEL_IDS", [])
+
+
+def get_adapter(config: CRSSettings, lead: CRSLead | None = None) -> CRSAdapter:
+    """The tenant's adapter, except that a Zalobot-channel lead always takes the pilot route.
+
+    Per channel, not per tenant: the pilot must not change where the tenant's other channels
+    send their leads (16/12/2026 — switching the tenant to "zalobot" would have rerouted the
+    OA channel's real leads too).
+    """
+    if is_pilot(lead):
+        return ZalobotAdapter(config)
     return ADAPTERS.get(config.adapter, MockAdapter)(config)

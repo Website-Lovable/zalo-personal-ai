@@ -427,7 +427,7 @@ def test_mock_pushes_do_not_count_as_known_in_the_real_crs(tenant_a, crs_api, mo
     config.save()
     transport = crs_api(201, {"ok": True, "lead_id": "REAL-1"})
     monkeypatch.setattr(
-        services, "get_adapter", lambda c: ExternalLeadsAdapter(c, transport=transport)
+        services, "get_adapter", lambda c, lead=None: ExternalLeadsAdapter(c, transport=transport)
     )
     real = services.push_lead(_lead(tenant_a).pk)
     assert (real.action, real.crs_lead_id) == ("created", "REAL-1")

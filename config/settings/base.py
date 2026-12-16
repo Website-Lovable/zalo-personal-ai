@@ -369,6 +369,9 @@ ZALOBOT_DOC_OUTLINE_URL = env("ZALOBOT_DOC_OUTLINE_URL", "")
 ZALOBOT_DOC_CHECKLIST_URL = env("ZALOBOT_DOC_CHECKLIST_URL", "")
 # Verified B2B booking link; empty = the request waits for sales to confirm a time.
 ZALOBOT_BOOKING_URL = env("ZALOBOT_BOOKING_URL", "")
+# Pilot test run: Zalobot leads are held unless they are demo leads. Turn off to go live;
+# it is separate from CRSSettings.test_mode so the tenant's other channels are not affected.
+ZALOBOT_TEST_MODE = env_bool("ZALOBOT_TEST_MODE", True)
 # After a handoff to sales the AI stays quiet in that chat for this many hours.
 ZALOBOT_HANDOFF_PAUSE_HOURS = int(env("ZALOBOT_HANDOFF_PAUSE_HOURS", "72"))
 

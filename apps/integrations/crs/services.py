@@ -19,7 +19,7 @@ from apps.conversations.models import Conversation, Message
 from common.audit import log_action
 from common.models import DataOrigin
 
-from .adapters import CRSError, get_adapter
+from .adapters import CRSError, get_adapter, is_pilot
 from .models import CRSLead, CRSSettings
 
 logger = logging.getLogger(__name__)
@@ -265,11 +265,11 @@ def push_lead(lead_id: int) -> CRSLead | None:
     if not enabled() or config is None or not config.enabled:
         return _hold(lead, "crs_disabled")
     demo = lead.data_origin == DataOrigin.DEMO
-    if config.test_mode and not demo:
+    if test_mode(config, lead) and not demo:
         return _hold(lead, "test_mode: chỉ gửi lead mẫu cho tới khi anh duyệt chạy thật")
-    if demo and not config.test_mode and config.adapter != "mock":
+    if demo and not test_mode(config, lead) and config.adapter != "mock":
         return _hold(lead, "demo_lead_in_live_crs")  # rule 6: demo never mixes with real
-    adapter = get_adapter(config)
+    adapter = get_adapter(config, lead)
     lead.attempts += 1
     try:
         existing = adapter.find_by_phone(lead.phone)
@@ -340,12 +340,12 @@ def zalobot_handoff(lead_id: int) -> str:
     if lead is None or lead.status != CRSLead.Status.SENT or lead.handoff_status == "sent":
         return ""
     config = CRSSettings.objects.for_tenant(lead.tenant).first()
-    if config is None or config.adapter != "zalobot":
+    if config is None or not is_pilot(lead):
         return ""
     step = "human" if lead.call_now and lead.next_step in ("", "declined") else lead.next_step
     if step not in ("booking", *HANDOFF_REASONS):
         return ""
-    adapter = get_adapter(config)
+    adapter = get_adapter(config, lead)
     try:
         if step == "booking":
             task_id = adapter.booking_requested(lead)
@@ -374,6 +374,14 @@ def zalobot_handoff(lead_id: int) -> str:
     return "sent"
 
 
+def test_mode(config: CRSSettings, lead: CRSLead | None = None) -> bool:
+    """Test mode in force for this lead: the pilot has its own switch, so turning the pilot
+    on for one channel never holds the tenant's other real leads."""
+    if is_pilot(lead):
+        return bool(getattr(settings, "ZALOBOT_TEST_MODE", True))
+    return config.test_mode
+
+
 def _hold(lead: CRSLead, reason: str) -> CRSLead:
     lead.status = CRSLead.Status.HELD
     lead.last_error = reason[:500]
@@ -396,7 +404,7 @@ def _returning(lead: CRSLead, config: CRSSettings | None) -> bool:
 
 def summary_text(lead: CRSLead, config: CRSSettings | None = None) -> str:
     held = lead.status == CRSLead.Status.HELD or (
-        config is not None and config.test_mode and lead.data_origin != DataOrigin.DEMO
+        config is not None and test_mode(config, lead) and lead.data_origin != DataOrigin.DEMO
     )
     if lead.status == CRSLead.Status.FAILED:
         head = "⚠️ Lead này CHƯA vào được CRS, anh nhập tay giúp em"

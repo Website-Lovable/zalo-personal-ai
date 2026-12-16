@@ -85,8 +85,8 @@ def crs(monkeypatch):
     fake = FakeCRS()
     real = services.get_adapter
 
-    def adapter(config):
-        a = real(config)
+    def adapter(config, lead=None):
+        a = real(config, lead)
         a.transport = httpx.MockTransport(fake)
         return a
 
@@ -96,8 +96,9 @@ def crs(monkeypatch):
 
 @pytest.fixture
 def config(tenant_a):
+    # The tenant keeps its own adapter: the pilot is chosen per channel, not per tenant.
     return CRSSettings.objects.create(
-        tenant=tenant_a, enabled=True, adapter="zalobot", test_mode=True
+        tenant=tenant_a, enabled=True, adapter="external_leads", test_mode=False
     )
 
 
@@ -154,7 +155,7 @@ def test_push_is_read_back_and_resend_makes_no_second_lead(tenant_a, channel, co
 def test_ok_without_record_stays_pending_for_retry(tenant_a, channel, config, monkeypatch):
     fake = FakeCRS(drop_lead=True)
     real = services.get_adapter
-    monkeypatch.setattr(services, "get_adapter", lambda c: _with(real(c), fake))
+    monkeypatch.setattr(services, "get_adapter", lambda c, lead=None: _with(real(c, lead), fake))
     monkeypatch.setattr(services, "_enqueue", lambda *a, **k: None)
     lead = _lead(tenant_a, channel)
     services.push_lead(lead.pk)
@@ -170,7 +171,9 @@ def _with(adapter, fake):
 
 def test_pilot_off_keeps_the_lead_for_retry(tenant_a, channel, config, monkeypatch):
     real = services.get_adapter
-    monkeypatch.setattr(services, "get_adapter", lambda c: _with(real(c), FakeCRS(fail=503)))
+    monkeypatch.setattr(
+        services, "get_adapter", lambda c, lead=None: _with(real(c, lead), FakeCRS(fail=503))
+    )
     monkeypatch.setattr(services, "_enqueue", lambda *a, **k: None)
     lead = _lead(tenant_a, channel)
     services.push_lead(lead.pk)
@@ -277,8 +280,37 @@ def test_schema_asks_for_next_step_and_pilot_fields():
     )
 
 
+def test_pilot_channel_only(tenant_a, channel, config, crs, settings):
+    """A lead from another channel of the same tenant keeps the tenant's own route."""
+    other = ChannelFactory(tenant=tenant_a, status="active", mode="auto")
+    lead = _lead(tenant_a, other, data_origin="real")
+    assert services.test_mode(config, lead) is False  # tenant's own setting, not the pilot's
+    assert services.get_adapter(config, lead).name == "external_leads"
+    pilot = _lead(tenant_a, channel)
+    assert services.get_adapter(config, pilot).name == "zalobot"
+    settings.ZALOBOT_TEST_MODE = True
+    assert services.test_mode(config, pilot) is True
+
+
+def test_pilot_test_mode_holds_real_leads_only_on_the_pilot_channel(
+    tenant_a, channel, config, crs, settings
+):
+    settings.ZALOBOT_TEST_MODE = True
+    real = _lead(tenant_a, channel, data_origin="real")
+    services.push_lead(real.pk)
+    real.refresh_from_db()
+    assert real.status == CRSLead.Status.HELD and crs.calls == []
+    settings.ZALOBOT_TEST_MODE = False
+    live = _lead(tenant_a, channel, data_origin="real", conversation=real.conversation)
+    services.push_lead(live.pk)
+    live.refresh_from_db()
+    assert live.status == CRSLead.Status.SENT
+
+
 def test_other_tenant_settings_never_used(tenant_a, tenant_b, channel, crs):
-    CRSSettings.objects.create(tenant=tenant_b, enabled=True, adapter="zalobot", test_mode=True)
+    CRSSettings.objects.create(
+        tenant=tenant_b, enabled=True, adapter="external_leads", test_mode=False
+    )
     lead = _lead(tenant_a, channel)
     services.push_lead(lead.pk)  # tenant_a has no CRS settings
     lead.refresh_from_db()

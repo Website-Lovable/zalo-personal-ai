@@ -2924,6 +2924,7 @@ Kênh khác không đổi. Nguồn: hồ sơ bàn giao Zalobot 16/12/2026 của 
 | V5.12-2 | Hỏi từng ý một, bỏ ý đã có: doanh nghiệp, phòng ban, số người học, việc tốn thời gian, thời điểm, vai trò; chỉ xin tên/SĐT khi khách tự muốn tư vấn hoặc đặt lịch | prompt `zalobot_rules` |
 | V5.12-3 | Chỉ gửi tài liệu đã duyệt (link trong `.env`), không có thì không viết link; giá chỉ nói yếu tố, báo giá chính thức chuyển sales | prompt + `.env` |
 | V5.12-4 | Không thấy lịch B2B thì hỏi hai khung giờ, nói sales xác nhận, KHÔNG bao giờ nói "đã đặt lịch"; CRS từ chối "confirmed" khi thiếu mã sự kiện lịch | prompt + CRS route |
+| V5.12-0 | Kênh Zalobot dùng đường CRS riêng theo TỪNG KÊNH (`ZALOBOT_CHANNEL_IDS`) và có công tắc chạy thử riêng (`ZALOBOT_TEST_MODE`); bật pilot không đổi đích và không giữ lại lead của các kênh khác cùng tenant | code `get_adapter`, `test_mode` + `.env` |
 | V5.12-5 | Lead đi CRS nguồn riêng `zalobot`, một lead mỗi hội thoại, đọc lại sau khi ghi (chỉ HTTP 200 chưa đủ); lead mẫu gắn nhãn thử, không vào số liệu | code adapter `zalobot` |
 | V5.12-6 | Khách muốn gặp người, cần báo giá, gọi ngay hoặc đặt lịch: tạo phiếu bàn giao/việc trong CRS một lần, rồi AI dừng trả lời hội thoại đó `ZALOBOT_HANDOFF_PAUSE_HOURS` giờ | code `zalobot_handoff` |
 | V5.12-7 | Chăm sóc lại sau 24-36 giờ: KHÔNG làm trên Zalo cá nhân, vì quy tắc dự án chỉ trả lời người nhắn trước trong 24 giờ (guard `reply_window_passed`) | code guard (không đổi) |
