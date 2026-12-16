@@ -2944,6 +2944,16 @@ bản này lấy số tiếp theo.)
 | V5.13-2 | Việc nặng chờ lâu hơn một chút: tạo ảnh/thiết kế, làm thơ, làm nhạc, xem video, tra cứu mạng cộng thêm 8-20 giây, tối đa 90 giây (`AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS`) | code `pipeline._heavy_request` |
 | V5.13-3 | "Đang soạn tin" hiện trên cửa sổ chat của khách suốt thời gian chờ, làm mới mỗi 4 giây, đến lúc gửi; có tin mới của khách hoặc chủ tiếp quản thì thôi | code `pipeline.typing_plan`, sidecar `typing` |
 | V5.13-4 | Kênh tư vấn đang tư vấn: trần chờ nâng từ 15 lên 60 giây (việc nặng 90 giây) để tin dài có thời gian gõ tự nhiên. Người lạ vẫn tối thiểu 5 giây; giới hạn chống spam giữ nguyên. Đặt `AI_PERSONAL_REPLY_PACE_BY_LENGTH=false` để quay về nhịp V5.9 | code `send_auto_reply` + `.env` |
+## Bổ sung V5.14 (16/12/2026): trợ lý trong nhóm Zalo B2B chỉ trao giá trị
+
+Chủ chốt 16/12/2026 cho chương trình "Quà AI 9h Thứ Hai - Thứ Năm" ở các nhóm khách B2B sau đào
+tạo. Hai thay đổi chỉ áp cho tin trong NHÓM; kênh nhắn riêng 1-1 giữ nguyên cách xưng hô cũ.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.14-1 | Trong nhóm, trợ lý tự giới thiệu đúng câu "Em là <tên trợ lý của nhóm> - Trợ lý <tên chủ> <chức danh>", ví dụ "Em là AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI"; xưng "em", gọi người trong nhóm là "anh chị". Tên và chức danh đặt theo từng nhóm (Nhóm Zalo › tên trợ lý, chức danh của chủ), không lấy tên của kênh 1-1 | code `apps/groups/persona.py` |
+| V5.14-2 | Trong nhóm chỉ trao giá trị: trả lời điều được hỏi và trao quà khi có người xin. Không tư vấn chủ động, không giới thiệu dịch vụ hay khóa học, không chào bán, không hỏi thăm để khơi gợi nhu cầu, không xin số điện thoại. Ai tự hỏi về dịch vụ thì trả lời ngắn rồi mời nhắn riêng. Lý do: chưa có sản phẩm và gói cao hơn cho B2B, chèo kéo gây phản cảm | code `apps/groups/persona.py` |
+| V5.14-3 | Kho quà là bảng riêng của từng tenant, nạp từ Google Sheets của chính tenant đó; quà không ở trạng thái ĐÃ DUYỆT hoặc không có link file thì không bao giờ được đăng | code `apps/gifts` (import_gifts) |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
