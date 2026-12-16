@@ -191,6 +191,7 @@ def test_legacy_fixed_delay_override_still_works():
 
 
 _RANDOM_TIMING_SETTINGS = dict(
+    AI_PERSONAL_REPLY_PACE_BY_LENGTH=False,  # the V4.5/V5.9 ranges, kept behind the V5.13 flag
     AI_PERSONAL_REPLY_AT_SECONDS=0,
     AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS=5,
     AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS=10,
@@ -238,7 +239,11 @@ def test_never_sooner_than_the_minimum_human_delay():
     assert pipeline._personal_human_delay("Dạ", received_at=late) == 5
 
 
-@override_settings(ZALO_PERSONAL_TYPING_CHARS_PER_SECOND=6, ZALO_PERSONAL_TYPING_PULSE_SECONDS=5)
+@override_settings(
+    AI_PERSONAL_REPLY_PACE_BY_LENGTH=False,
+    ZALO_PERSONAL_TYPING_CHARS_PER_SECOND=6,
+    ZALO_PERSONAL_TYPING_PULSE_SECONDS=5,
+)
 def test_typing_starts_by_reply_length():
     assert pipeline.typing_plan("❤️", 52) == [50]  # short reply: a short "typing..."
     assert pipeline.typing_plan("x" * 120, 52) == [32, 37, 42, 47]  # 20 s of typing

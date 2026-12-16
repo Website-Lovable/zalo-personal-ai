@@ -8,6 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
+from django.test import override_settings
 from django.utils import timezone
 
 from apps.ai_engine import brain, pipeline
@@ -24,16 +25,17 @@ def test_brain_version_is_v59():
     assert "## Bổ sung V5.9" in doc
 
 
-def test_default_delays_are_seconds_not_minutes():
+def test_v59_ranges_are_seconds_not_minutes():
     assert settings.AI_PERSONAL_REPLY_SINGLE_MIN_SECONDS == 3
     assert settings.AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS == 6
     assert settings.AI_PERSONAL_REPLY_THOUGHT_MIN_SECONDS == 8
     assert settings.AI_PERSONAL_REPLY_THOUGHT_MAX_SECONDS == 15
     assert settings.AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS == 5
     assert settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS == 2
-    assert settings.AI_CONSULTANT_MAX_DELAY_SECONDS == 15
+    # V5.13 replaced these ranges by a wait that follows the reply length (test_brain_v513).
 
 
+@override_settings(AI_PERSONAL_REPLY_PACE_BY_LENGTH=False)
 def test_long_reply_now_waits_at_most_15_seconds_from_the_contact_message():
     assert len(LONG) > settings.AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD
     now = timezone.now()
@@ -43,6 +45,7 @@ def test_long_reply_now_waits_at_most_15_seconds_from_the_contact_message():
         assert 2 <= wait <= 12  # 8-15 s target minus the 3 s already spent
 
 
+@override_settings(AI_PERSONAL_REPLY_PACE_BY_LENGTH=False)
 def test_short_reply_and_stranger_stay_human_but_quick():
     now = timezone.now()
     for _ in range(30):
