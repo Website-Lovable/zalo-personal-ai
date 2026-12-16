@@ -22,16 +22,80 @@ async function viewGroups() {
   current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created" || ev.type === "group_draft.updated") viewGroups(); } };
   await page("Nhóm Zalo", async () => {
     const groupParam = groupDraftGroup ? "group=" + encodeURIComponent(groupDraftGroup) : "";
-    const [counts, drafts, groupsPage] = await Promise.all([
+    const [counts, drafts, groupsPage, programme] = await Promise.all([
       api("/api/group-drafts/counts/" + (groupParam ? "?" + groupParam : "")),
       api("/api/group-drafts/?status=" + groupDraftTab + (groupParam ? "&" + groupParam : "")),
       api("/api/groups/?page_size=200"),
+      api("/api/gifts/programme/").catch(() => null),
     ]);
     const allGroups = groupsPage.results;
     const byId = Object.fromEntries(allGroups.map((g) => [String(g.id), g]));
     if (groupDraftGroup && !byId[groupDraftGroup]) groupDraftGroup = ""; // group gone / other tenant
-    return h("div", { class: "stack" }, groupOverview(allGroups), groupDraftSection(counts, drafts, allGroups, byId), await groupListSection());
+    return h("div", { class: "stack" }, groupOverview(allGroups), giftSection(programme), groupDraftSection(counts, drafts, allGroups, byId), await groupListSection());
   });
+}
+
+
+// Chương trình "Quà AI 9h Thứ Hai - Thứ Năm": lịch 2 bài của tuần, lượt xin quà, công tắc chung.
+// Bài quà chỉ đăng khi anh đã duyệt (link duyệt gửi qua Zalo sáng thứ Sáu) — ở đây chỉ để xem
+// lại lịch, duyệt tay khi cần, và dừng cả chương trình trong một nút.
+function giftSection(programme) {
+  if (!programme) return null;
+  const p = programme.program || {};
+  const toggleProgramme = async () => {
+    const off = p.posts_enabled;
+    if (off && !await askConfirm("Dừng cả chương trình quà? Trợ lý sẽ không đăng bài quà vào nhóm nào cho tới khi anh bật lại.")) return;
+    try {
+      await api("/api/gifts/programme/", { method: "PATCH", body: { posts_enabled: !p.posts_enabled } });
+      toast(off ? "Đã dừng chương trình quà." : "Đã bật lại chương trình quà.");
+      viewGroups();
+    } catch (e) { toast(e.message, "error"); }
+  };
+  const run = async (action, msg) => {
+    try { await api("/api/gifts/programme/", { method: "POST", body: { action } }); toast(msg); viewGroups(); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  const posts = (programme.next_week || []).length ? programme.next_week : (programme.this_week || []);
+  const weekLabel = (programme.next_week || []).length ? "tuần sau" : "tuần này";
+  const list = posts.length
+    ? h("div", { class: "list" }, posts.map(giftPostCard))
+    : empty("Chưa có lịch quà. Bấm “Soạn lịch tuần sau” để em chọn quà theo phòng ban, rồi anh duyệt.");
+  const requests = (programme.requests || []).length
+    ? h("div", { class: "list" }, programme.requests.slice(0, 10).map(giftRequestRow))
+    : empty("Chưa có ai xin quà.");
+  return h("section", { class: "stack", id: "gift-programme" },
+    h("h2", { text: "Quà AI 9h thứ Hai / thứ Năm" }),
+    p.posts_enabled ? null : h("div", { class: "banner warn small", text: "Chương trình quà đang dừng: không bài nào được đăng, kể cả bài đã duyệt." }),
+    h("div", { class: "row" },
+      h("div", { class: "grow small muted", text: "Lịch " + weekLabel }),
+      can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("plan", "Đã soạn lịch tuần sau."), text: "Soạn lịch tuần sau" }) : null,
+      can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("approve", "Đã duyệt cả hai bài."), text: "Duyệt cả hai bài" }) : null,
+      can("owner") ? h("button", { class: "btn small" + (p.posts_enabled ? " ghost danger-text" : " primary"), onclick: toggleProgramme, text: p.posts_enabled ? "Dừng chương trình quà" : "Bật lại chương trình quà" }) : null),
+    list,
+    h("div", { class: "small muted", text: "Lượt xin quà gần đây" }),
+    requests,
+    programme.report ? h("div", { class: "quote small", text: programme.report }) : null);
+}
+
+function giftPostCard(post) {
+  const kind = { draft: "warn", approved: "info", sent: "ok", skipped: "" }[post.status] || "";
+  return h("article", { class: "card stack-tight" },
+    h("div", { class: "row" },
+      h("strong", { class: "grow", text: post.slot_label + " · " + (post.department || "chưa chọn phòng ban") }),
+      chip(post.status_label, kind)),
+    h("div", { class: "small", text: post.gift_code + " — " + post.gift_title }),
+    h("div", { class: "quote", text: post.post_text }),
+    post.skip_reason ? h("div", { class: "banner warn small", text: "Bỏ lượt: " + post.skip_reason }) : null,
+    post.sent_at ? h("div", { class: "row small muted" }, h("span", { class: "grow", text: `Đã đăng vào ${fmtNum(post.posted_groups)} nhóm` }), h("span", { text: fmtTime(post.sent_at) })) : null);
+}
+
+function giftRequestRow(r) {
+  const kind = { asked: "warn", invited: "info", delivered: "ok", failed: "danger" }[r.status] || "";
+  return h("article", { class: "card row" },
+    h("span", { class: "grow ellipsis", text: `${r.member_name || "Thành viên"} · ${r.group_name || "nhóm"} · ${r.gift_code}` }),
+    r.note ? h("span", { class: "small muted ellipsis", text: r.note, title: r.note }) : null,
+    chip(r.status_label, kind),
+    h("span", { class: "small muted", text: fmtTime(r.delivered_at || r.invited_at || r.asked_at) }));
 }
 
 // One-line health summary so the owner sees at a glance what is running and what waits.

@@ -2955,6 +2955,21 @@ tạo. Hai thay đổi chỉ áp cho tin trong NHÓM; kênh nhắn riêng 1-1 gi
 | V5.14-2 | Trong nhóm chỉ trao giá trị: trả lời điều được hỏi và trao quà khi có người xin. Không tư vấn chủ động, không giới thiệu dịch vụ hay khóa học, không chào bán, không hỏi thăm để khơi gợi nhu cầu, không xin số điện thoại. Ai tự hỏi về dịch vụ thì trả lời ngắn rồi mời nhắn riêng. Lý do: chưa có sản phẩm và gói cao hơn cho B2B, chèo kéo gây phản cảm | code `apps/groups/persona.py` |
 | V5.14-3 | Kho quà là bảng riêng của từng tenant, nạp từ Google Sheets của chính tenant đó; quà không ở trạng thái ĐÃ DUYỆT hoặc không có link file thì không bao giờ được đăng | code `apps/gifts` (import_gifts) |
 
+## Bổ sung V5.15 (16/12/2026): chương trình "Quà AI 9h Thứ Hai - Thứ Năm"
+
+Chủ chốt 16/12/2026: trợ lý vào nhóm khách B2B sau đào tạo và mỗi tuần tặng đúng 2 món quà từ kho
+quà của chính tenant, 9h thứ Hai và 9h thứ Năm, luân phiên theo phòng ban; thành viên nhắn "XIN"
+thì được mời kết bạn, quà chỉ gửi qua Zalo riêng sau khi chính khách nhắn trước. (Trên máy PC-02
+phần nhóm B2B mang số V5.14, nên bản này lấy số tiếp theo là V5.15.)
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.15-1 | Bài quà chỉ đăng vào nhóm "Đang chạy" + "Tự động gửi", đúng 9h thứ Hai và 9h thứ Năm, mỗi lượt một món, có nhắc cả nhóm (@All). Máy không chạy đúng giờ (quá 9h15) thì BỎ lượt đó và báo chủ, không đăng bù muộn | code `apps/gifts/tasks.py` (post_gift_slot) |
+| V5.15-2 | Mỗi bài phải được chủ duyệt trước: 9h thứ Sáu trợ lý nhắn chủ một link duyệt cả 2 bài của tuần sau kèm báo cáo tuần. Bài chưa duyệt thì không đăng, trợ lý báo lại chứ không tự quyết | code `apps/gifts/tasks.py` (prepare_weekly_approval), `qua-tuan/<token>/` |
+| V5.15-3 | Nội dung bài quà chỉ lấy từ dòng quà trong kho (tên, chủ đề, phòng ban, link) - không tự nghĩ thêm con số, giá, cam kết hay lời hứa nào | code `apps/gifts/compose.py` |
+| V5.15-4 | Ai nhắn "XIN" dưới bài quà thì được trả lời ngay dưới tin đó, mời kết bạn để nhận quà riêng. Quà KHÔNG bao giờ được đẩy vào tin riêng trước; chỉ khi chính người đó nhắn vào Zalo riêng thì mới gửi link quà cho họ | code `apps/gifts/services.py`, `apps/gifts/signals.py` |
+| V5.15-5 | Bất kỳ thành viên nào nhắn "DỪNG" (viết hoa) thì nhóm đó được tạm dừng ngay, tắt tự động gửi và báo chủ. Công tắc chung trên trang Nhóm Zalo dừng cả chương trình ở mọi nhóm | code `apps/gifts/services.py` (stop_group), `GiftProgram.posts_enabled` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu

@@ -572,6 +572,25 @@ CELERY_BEAT_SCHEDULE["ai-refresh-knowledge-sites"] = {
     "task": "apps.ai_engine.tasks.refresh_knowledge_sites",
     "schedule": 6 * 3600.0,
 }
+# --- Chương trình "Quà AI 9h Thứ Hai - Thứ Năm" cho nhóm B2B (16/12/2026) ---
+# Giờ theo TIME_ZONE (Asia/Ho_Chi_Minh). Máy tắt đúng 9h thì bỏ lượt, báo chủ, không đăng bù.
+GIFT_PROGRAMME_ENABLED = env("GIFT_PROGRAMME_ENABLED", "true").lower() == "true"
+if GIFT_PROGRAMME_ENABLED:
+    from celery.schedules import crontab as _gift_crontab
+
+    CELERY_BEAT_SCHEDULE["gifts-post-monday"] = {
+        "task": "apps.gifts.tasks.post_gift_monday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=1),
+    }
+    CELERY_BEAT_SCHEDULE["gifts-post-thursday"] = {
+        "task": "apps.gifts.tasks.post_gift_thursday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=4),
+    }
+    CELERY_BEAT_SCHEDULE["gifts-weekly-approval"] = {
+        "task": "apps.gifts.tasks.prepare_weekly_approval",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=5),
+    }
+
 CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
     "task": "apps.memory.tasks.purge_expired_emotional_task",
     "schedule": 3600.0,
