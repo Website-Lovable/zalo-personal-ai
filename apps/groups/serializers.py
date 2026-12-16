@@ -32,6 +32,8 @@ class ZaloGroupSerializer(serializers.ModelSerializer):
             "member_count",
             "industry",
             "assistant_name",
+            "owner_title",
+            "owner_display",
             "max_replies_per_day",
             "max_replies_per_hour",
             "auto_send",

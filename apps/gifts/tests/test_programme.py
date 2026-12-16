@@ -1,0 +1,515 @@
+"""Chương trình "Quà AI 9h Thứ Hai - Thứ Năm": lịch, duyệt, đăng, XIN, trao quà riêng, DỪNG."""
+
+from datetime import date, timedelta
+
+import pytest
+from django.utils import timezone
+
+from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+from apps.gifts import services
+from apps.gifts.compose import build_post_text
+from apps.gifts.models import GiftItem, GiftPost, GiftProgram, GiftRequest
+from apps.gifts.report import weekly_report_text
+from apps.gifts.rotation import ROTA, departments_for, pick_gift, week_start
+from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
+from tests.factories import ChannelFactory, TenantFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def _gift(tenant, code="#S-001", **kwargs):
+    defaults = {
+        "title": "Bộ câu trả lời khách chê đắt",
+        "department": "Sales",
+        "topic": "Trả lời khách chê đắt",
+        "gift_type": "DÙNG THỬ",
+        "file_url": "https://docs.google.com/document/d/abc/view",
+        "approved": True,
+    }
+    defaults.update(kwargs)
+    return GiftItem.objects.create(tenant=tenant, code=code, **defaults)
+
+
+def _group(**kwargs):
+    tenant = kwargs.pop("tenant", None)
+    channel = kwargs.pop("channel", None) or ChannelFactory(
+        channel_type="zalo_personal", **({"tenant": tenant} if tenant else {})
+    )
+    defaults = {
+        "tenant": channel.tenant,
+        "channel": channel,
+        "zalo_group_id": "g-b2b",
+        "name": "CSKH ZALO B2B",
+        "status": GroupStatus.ACTIVE,
+        "auto_send": True,
+        "assistant_name": "AI SoNai",
+        "owner_title": "GĐKD Học Viện AI",
+        "owner_display": "Anh Sơn",
+    }
+    defaults.update(kwargs)
+    return ZaloGroup.objects.create(**defaults)
+
+
+def _inbound(group, text, uid="u9", name="Chị Hoa", msg_id="m1"):
+    return GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.INBOUND,
+        zalo_msg_id=msg_id,
+        from_zalo_uid=uid,
+        from_name=name,
+        text=text,
+        idempotency_key=f"test:{group.pk}:{msg_id}",
+        zalo_timestamp=timezone.now(),
+    )
+
+
+# --- xoay vòng và soạn bài ------------------------------------------------------------
+
+
+def test_rota_covers_four_weeks_without_repeating_a_pair():
+    weeks = [departments_for(date(2026, 12, 21) + timedelta(days=7 * i)) for i in range(4)]
+    assert sorted(weeks) == sorted(ROTA)
+    # Tuần thứ 5 quay lại đầu vòng.
+    assert departments_for(date(2026, 12, 21) + timedelta(days=28)) == weeks[0]
+
+
+def test_week_start_is_always_monday():
+    assert week_start(date(2026, 12, 17)) == date(2026, 12, 14)
+    assert week_start(date(2026, 12, 14)) == date(2026, 12, 14)
+
+
+def test_pick_gift_skips_gifts_that_are_not_ready():
+    tenant = TenantFactory()
+    _gift(tenant, "#B-010", approved=False)
+    _gift(tenant, "#B-011", file_url="")
+    _gift(tenant, "#B-012", is_active=False)
+    assert pick_gift(tenant, "Kinh doanh") is None
+    ok = _gift(tenant, "#S-002", department="Sales")
+    assert pick_gift(tenant, "Kinh doanh") == ok
+
+
+def test_pick_gift_prefers_the_department_then_the_least_used():
+    tenant = TenantFactory()
+    _gift(tenant, "#M-001", department="Marketing", topic="Viết nội dung fanpage")
+    sales = _gift(tenant, "#S-003", department="Sales", topic="Chốt đơn")
+    assert pick_gift(tenant, "Kinh doanh") == sales
+    assert pick_gift(tenant, "Marketing").code == "#M-001"
+
+
+def test_post_text_only_uses_the_gift_row_and_never_writes_at_all_itself():
+    tenant = TenantFactory()
+    gift = _gift(tenant)
+    text = build_post_text(
+        gift, slot=GiftPost.Slot.MON, department="Kinh doanh", next_department="Kế toán", number=3
+    )
+    assert "Quà AI 9h Thứ Hai · Quà số 03 · Dành cho phòng Kinh doanh" in text
+    assert gift.title in text
+    assert "reply XIN" in text
+    assert "Thứ Năm tới: quà cho phòng Kế toán." in text
+    # sidecar tự chèn "@All", viết tay sẽ thành hai lần
+    assert "@All" not in text
+    # không có con số, giá hay cam kết nào do AI tự nghĩ
+    assert "triệu" not in text and "%" not in text
+
+
+# --- lịch tuần và duyệt ---------------------------------------------------------------
+
+
+def test_plan_week_makes_two_posts_with_different_gifts_and_waits_for_approval():
+    tenant = TenantFactory()
+    _gift(tenant, "#S-004", department="Sales")
+    _gift(tenant, "#K-001", department="Kế toán", topic="Đối soát hóa đơn")
+    posts = services.plan_week(tenant, date(2026, 12, 21))
+    assert [p.slot for p in posts] == [GiftPost.Slot.MON, GiftPost.Slot.THU]
+    assert len({p.gift_id for p in posts}) == 2
+    assert {p.status for p in posts} == {GiftPost.Status.DRAFT}
+    assert all(len(p.approval_token) > 20 for p in posts)
+    # Gọi lại không tạo thêm lịch
+    assert len(services.plan_week(tenant, date(2026, 12, 21))) == 2
+    assert GiftPost.objects.count() == 2
+
+
+def test_plan_week_says_why_when_the_store_has_nothing_ready():
+    tenant = TenantFactory()
+    _gift(tenant, "#B-010", approved=False)
+    with pytest.raises(services.GiftFlowError, match="Kho quà"):
+        services.plan_week(tenant, date(2026, 12, 21))
+
+
+def test_approve_week_approves_both_posts_at_once():
+    tenant = TenantFactory()
+    _gift(tenant, "#S-005", department="Sales")
+    _gift(tenant, "#K-002", department="Kế toán")
+    services.plan_week(tenant, date(2026, 12, 21))
+    services.approve_week(tenant, date(2026, 12, 21))
+    assert list(GiftPost.objects.values_list("status", flat=True)) == ["approved", "approved"]
+
+
+def test_the_approval_link_approves_both_posts_without_logging_in(client):
+    tenant = TenantFactory()
+    _gift(tenant, "#S-006", department="Sales")
+    _gift(tenant, "#K-003", department="Kế toán")
+    posts = services.plan_week(tenant, date(2026, 12, 21))
+
+    page = client.get(f"/qua-tuan/{posts[0].approval_token}/")
+    assert page.status_code == 200
+    assert "Duyệt cả hai bài" in page.content.decode()
+
+    done = client.post(f"/qua-tuan/{posts[0].approval_token}/")
+    assert done.status_code == 200
+    assert list(GiftPost.objects.values_list("status", flat=True)) == ["approved", "approved"]
+    assert client.get("/qua-tuan/khong-co-token-nay/").status_code == 404
+
+
+# --- đăng bài 9h ----------------------------------------------------------------------
+
+
+def _approved_post(group, slot=GiftPost.Slot.MON, week=None):
+    tenant = group.tenant
+    _gift(tenant, "#S-007", department="Sales")
+    _gift(tenant, "#K-004", department="Kế toán")
+    week = week or week_start(timezone.localdate())
+    services.plan_week(tenant, week)
+    services.approve_week(tenant, week)
+    return GiftPost.objects.get(tenant=tenant, week_start=week, slot=slot)
+
+
+def test_post_to_group_mentions_everyone_and_signs_with_the_group_name():
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+
+    services.post_to_group(post, group)
+
+    channel_id, group_id, text, *_ = FakePersonalAdapter.group_sent[0]
+    assert group_id == "g-b2b"
+    assert text.startswith("@All")
+    assert text.rstrip().endswith("— AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI")
+    sent = GroupMessage.objects.get(direction=GroupMessage.Direction.OUTBOUND)
+    assert sent.idempotency_key.startswith("zalogroup-out:gift:")
+
+
+def test_the_slot_task_only_posts_to_groups_that_are_on_and_auto():
+    FakePersonalAdapter.reset()
+    group = _group()
+    channel = group.channel
+    _group(channel=channel, zalo_group_id="g-off", status=GroupStatus.ACTIVE, auto_send=False)
+    _group(channel=channel, zalo_group_id="g-paused", status=GroupStatus.PAUSED)
+    post = _approved_post(group)
+
+    from apps.gifts import tasks
+
+    tasks.post_gift_to_group(post.pk, group.pk)
+    assert [row[1] for row in FakePersonalAdapter.group_sent] == ["g-b2b"]
+    assert services.eligible_groups(group.tenant) == [group]
+
+
+def test_a_post_is_skipped_and_the_owner_told_when_the_machine_missed_nine(monkeypatch):
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    notices = []
+    monkeypatch.setattr(services, "notify_owner", lambda tenant, text: notices.append(text))
+
+    from apps.gifts import tasks
+
+    monkeypatch.setattr(tasks.services, "notify_owner", lambda tenant, text: notices.append(text))
+    late = timezone.localtime().replace(hour=11, minute=30)
+    monkeypatch.setattr(tasks.timezone, "localtime", lambda *a, **k: late)
+    tasks.post_gift_slot(post.slot)
+
+    post.refresh_from_db()
+    assert post.status == GiftPost.Status.SKIPPED
+    assert "9h" in post.skip_reason
+    assert FakePersonalAdapter.group_sent == []
+    assert notices and "KHÔNG đăng" in notices[0]
+
+
+def test_nothing_is_posted_while_the_programme_switch_is_off():
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    program = GiftProgram.for_tenant(group.tenant)
+    program.posts_enabled = False
+    program.save()
+
+    from apps.gifts import tasks
+
+    tasks.post_gift_to_group(post.pk, group.pk)
+    assert FakePersonalAdapter.group_sent == []
+
+
+# --- XIN, mời kết bạn, trao quà riêng ---------------------------------------------------
+
+
+def test_xin_is_recognised_and_small_talk_is_not():
+    assert services.is_gift_request("XIN")
+    assert services.is_gift_request("cho em xin với ạ")
+    assert services.is_gift_request("Xin quà ạ")
+    assert not services.is_gift_request("xin chào cả nhà")
+    assert not services.is_gift_request("em xin phép hỏi một chút")
+    assert not services.is_gift_request("cảm ơn anh")
+
+
+def test_stop_command_only_fires_on_the_shouted_word():
+    assert services.is_stop_command("DỪNG")
+    assert services.is_stop_command("mọi người ơi DỪNG lại nhé")  # còn chữ DỪNG viết hoa
+    assert not services.is_stop_command("dừng lại một chút nhé")
+
+
+def test_a_member_asking_gets_an_invite_reply_not_the_gift():
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    services.post_to_group(post, group)
+    post.status = GiftPost.Status.SENT
+    post.sent_at = timezone.now()
+    post.save()
+    message = _inbound(group, "XIN", msg_id="m-xin")
+
+    request = services.record_request(group, message)
+    services.invite_requester(request, message)
+
+    request.refresh_from_db()
+    assert request.status == GiftRequest.Status.INVITED
+    invite = FakePersonalAdapter.group_sent[-1][2]
+    assert "kết bạn" in invite
+    assert post.gift.file_url not in invite  # quà không bao giờ lộ trong nhóm
+    # xin lần hai cùng một bài thì không ghi thêm lượt
+    assert services.record_request(group, _inbound(group, "XIN", msg_id="m-xin2")) is None
+
+
+def test_the_gift_only_goes_out_after_the_member_writes_privately():
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    post.status = GiftPost.Status.SENT
+    post.sent_at = timezone.now()
+    post.save()
+    request = services.record_request(group, _inbound(group, "XIN", msg_id="m-xin3"))
+    assert FakePersonalAdapter.sent == []  # chưa nhắn riêng thì chưa có gì gửi đi
+
+    found = services.pending_for_uid(group.tenant, group.channel, "u9")
+    assert found == request
+    assert services.deliver_gift(request, "u9") is True
+
+    request.refresh_from_db()
+    assert request.status == GiftRequest.Status.DELIVERED
+    assert post.gift.file_url in FakePersonalAdapter.sent[0][2]
+    assert services.pending_for_uid(group.tenant, group.channel, "u9") is None
+
+
+def test_delivery_failure_is_recorded_with_its_reason():
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    post.status = GiftPost.Status.SENT
+    post.sent_at = timezone.now()
+    post.save()
+    request = services.record_request(group, _inbound(group, "XIN", msg_id="m-xin4"))
+    FakePersonalAdapter.fail_next("error")
+
+    assert services.deliver_gift(request, "u9") is False
+    request.refresh_from_db()
+    assert request.status == GiftRequest.Status.FAILED
+    assert request.note
+
+
+def test_stop_pauses_only_that_group_and_tells_the_owner(monkeypatch):
+    FakePersonalAdapter.reset()
+    group = _group()
+    other = _group(channel=group.channel, zalo_group_id="g-2")
+    notices = []
+    monkeypatch.setattr(services, "notify_owner", lambda tenant, text: notices.append(text))
+
+    services.stop_group(group, "DỪNG gửi quà nhé")
+
+    group.refresh_from_db()
+    other.refresh_from_db()
+    assert group.status == GroupStatus.PAUSED and group.auto_send is False
+    assert other.status == GroupStatus.ACTIVE and other.auto_send is True
+    assert notices and "DỪNG" in notices[0]
+
+
+# --- báo cáo tuần ----------------------------------------------------------------------
+
+
+def test_weekly_report_counts_what_happened():
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    post.status = GiftPost.Status.SENT
+    post.sent_at = timezone.now()
+    post.save()
+    services.record_request(group, _inbound(group, "XIN", msg_id="m-r1"))
+
+    text = weekly_report_text(group.tenant)
+    assert "Báo cáo tuần" in text
+    assert "Bài quà đã đăng: 1" in text
+    assert "Người xin quà: 1" in text
+
+
+# --- trang Nhóm Zalo và luồng tin nhóm thật ---------------------------------------------
+
+
+def test_owner_sees_the_week_and_can_stop_the_whole_programme(client_a, tenant_a):
+    _gift(tenant_a, "#S-008", department="Sales")
+    _gift(tenant_a, "#K-005", department="Kế toán")
+    week = week_start(timezone.localdate() + timedelta(days=7))
+
+    planned = client_a.post("/api/gifts/programme/", {"action": "plan"}, format="json")
+    assert planned.status_code == 200 and len(planned.json()) == 2
+
+    data = client_a.get("/api/gifts/programme/").json()
+    assert [p["week_start"] for p in data["next_week"]] == [str(week)] * 2
+    assert data["program"]["posts_enabled"] is True
+    assert "Báo cáo tuần" in data["report"]
+
+    approved = client_a.post("/api/gifts/programme/", {"action": "approve"}, format="json")
+    assert {p["status"] for p in approved.json()} == {"approved"}
+
+    off = client_a.patch("/api/gifts/programme/", {"posts_enabled": False}, format="json")
+    assert off.status_code == 200
+    assert GiftProgram.for_tenant(tenant_a).posts_enabled is False
+
+
+def test_staff_cannot_stop_the_programme(tenant_a, admin_a):
+    from conftest import auth_client
+
+    res = auth_client(admin_a).patch(
+        "/api/gifts/programme/", {"posts_enabled": False}, format="json"
+    )
+    assert res.status_code == 403
+    assert GiftProgram.for_tenant(tenant_a).posts_enabled is True
+
+
+def _group_event(group_id, text, msg_id, uid="u9", name="Chị Hoa"):
+    from apps.channels.providers.base import ChannelEvent, InboundMessage
+
+    message = InboundMessage(
+        sender_id=uid,
+        text=text,
+        message_id=msg_id,
+        sent_at=timezone.now(),
+        sender_name=name,
+        raw={"group_id": group_id},
+    )
+    return ChannelEvent(
+        kind="group_message",
+        event_name="group_message",
+        dedupe_key=f"group:{group_id}:{msg_id}",
+        user_id=group_id,
+        message=message,
+    )
+
+
+def test_xin_in_a_real_group_message_never_reaches_the_ai_drafting(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    """ "XIN" được chương trình quà xử lý; AI không soạn thêm một câu trả lời chồng lên."""
+    from apps.groups import inbound as group_inbound
+    from apps.groups import tasks as group_tasks
+
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    post.status = GiftPost.Status.SENT
+    post.sent_at = timezone.now()
+    post.save()
+    drafted = []
+    monkeypatch.setattr(group_tasks.generate_group_reply_draft, "delay", drafted.append)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        handled = group_inbound.handle_group_message(
+            group.channel, _group_event("g-b2b", "XIN", "x1")
+        )
+
+    assert handled is True
+    assert drafted == []  # không nhờ LLM trả lời câu "XIN"
+    request = GiftRequest.objects.get()
+    assert request.status == GiftRequest.Status.INVITED
+    assert "kết bạn" in FakePersonalAdapter.group_sent[-1][2]
+
+
+def test_a_shouted_stop_in_a_real_group_message_pauses_the_group(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from apps.groups import inbound as group_inbound
+
+    FakePersonalAdapter.reset()
+    group = _group()
+    monkeypatch.setattr(services, "notify_owner", lambda tenant, text: None)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        group_inbound.handle_group_message(group.channel, _group_event("g-b2b", "DỪNG", "s1"))
+
+    group.refresh_from_db()
+    assert group.status == GroupStatus.PAUSED
+
+
+def test_the_private_message_of_the_requester_triggers_the_hand_over(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    """Khách tự nhắn riêng -> signal gửi quà; người khác nhắn riêng thì không có gì xảy ra."""
+    from apps.conversations.inbound import inbound_message_received
+    from apps.conversations.models import Message
+    from apps.gifts import tasks
+    from tests.factories import ContactFactory, ConversationFactory, MessageFactory
+
+    FakePersonalAdapter.reset()
+    group = _group()
+    post = _approved_post(group)
+    post.status = GiftPost.Status.SENT
+    post.sent_at = timezone.now()
+    post.save()
+    request = services.record_request(group, _inbound(group, "XIN", msg_id="m-dm"))
+    queued = []
+    monkeypatch.setattr(
+        tasks.deliver_pending_gift, "delay", lambda *args: queued.append(args), raising=False
+    )
+
+    stranger = ConversationFactory(
+        contact__channel=group.channel, contact__zalo_user_id="u-khac", tenant=group.tenant
+    )
+    with django_capture_on_commit_callbacks(execute=True):
+        inbound_message_received.send(
+            sender=Message,
+            message=MessageFactory(conversation=stranger),
+            conversation=stranger,
+            channel=group.channel,
+        )
+    assert queued == []
+
+    contact = ContactFactory(channel=group.channel, zalo_user_id="u9", tenant=group.tenant)
+    conversation = ConversationFactory(contact=contact, tenant=group.tenant)
+    with django_capture_on_commit_callbacks(execute=True):
+        inbound_message_received.send(
+            sender=Message,
+            message=MessageFactory(conversation=conversation),
+            conversation=conversation,
+            channel=group.channel,
+        )
+
+    assert queued == [(request.pk, "u9")]
+
+
+def test_a_failed_approval_notice_is_not_recorded_as_sent(monkeypatch):
+    """Kênh báo tin ngắt kết nối (PC-02 16/12) thì không được ghi là đã gửi link duyệt."""
+    from apps.gifts import tasks
+
+    group = _group()
+    _gift(group.tenant, "#S-009", department="Sales")
+    _gift(group.tenant, "#K-006", department="Kế toán")
+    monkeypatch.setattr(
+        tasks.services, "notify_owner", lambda tenant, text: "zalo:failed:channel_not_active"
+    )
+
+    tasks.prepare_weekly_approval()
+
+    assert GiftPost.objects.filter(tenant=group.tenant).count() == 2
+    assert GiftProgram.for_tenant(group.tenant).last_approval_sent_at is None
+
+    monkeypatch.setattr(tasks.services, "notify_owner", lambda tenant, text: "zalo:ok")
+    tasks.prepare_weekly_approval()
+    assert GiftProgram.for_tenant(group.tenant).last_approval_sent_at is not None

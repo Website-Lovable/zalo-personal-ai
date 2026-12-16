@@ -1,0 +1,330 @@
+"""Luồng chương trình quà: đăng bài 9h, nhận "XIN", mời kết bạn, trao quà riêng, lệnh DỪNG.
+
+Mọi thứ ở đây chỉ chạm vào nhóm đang "Đang chạy" + "Tự động gửi" và chỉ khi công tắc chung
+``GiftProgram.posts_enabled`` còn bật (quyết định của chủ 16/12/2026).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+from datetime import date, timedelta
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
+from apps.groups.persona import group_intro
+
+from .compose import build_post_text, delivery_text, invite_text, text_for_group
+from .models import GiftPost, GiftProgram, GiftRequest
+from .rotation import departments_for, gifts_used_recently, pick_gift, week_start
+
+logger = logging.getLogger(__name__)
+
+#: Cách thành viên xin quà. "XIN" đứng một mình (kèm vài từ đệm), hoặc "xin quà"/"cho em xin".
+#: Cố ý KHÔNG bắt "xin chào", "xin lỗi", "xin phép" — đó là câu xã giao, không phải xin quà.
+_ASK_PATTERNS = (
+    re.compile(
+        r"^\s*(?:em|mình|tôi|con)?\s*xin(?:\s+(?:qu[àa]|ạ|a|với|voi|nh[ée]|nha|nhá|1|một))*"
+        r"\s*[.!…]*$",
+        re.IGNORECASE,
+    ),
+    re.compile(r"xin\s+qu[àa]", re.IGNORECASE),
+    re.compile(r"cho\s+(?:em|mình|tôi|con)\s+xin", re.IGNORECASE),
+)
+
+#: Lệnh dừng của bất kỳ thành viên nào: chữ DỪNG viết hoa đứng riêng (tránh "dừng lại một chút").
+_STOP_PATTERN = re.compile(r"(?:^|\s)(DỪNG|DUNG LAI|DỪNG LẠI)(?:$|[\s.!,])")
+
+#: Trong bao lâu sau bài quà thì một tin "XIN" vẫn được tính cho bài đó.
+ASK_WINDOW = timedelta(days=4)
+
+
+class GiftFlowError(Exception):
+    """Lý do (tiếng Việt) một bước của chương trình quà không chạy được."""
+
+
+def is_gift_request(text: str) -> bool:
+    return any(pattern.search(text or "") for pattern in _ASK_PATTERNS)
+
+
+def is_stop_command(text: str) -> bool:
+    return bool(_STOP_PATTERN.search(text or ""))
+
+
+def eligible_groups(tenant) -> list[ZaloGroup]:
+    """Nhóm mà trợ lý được phép tự đăng: đang chạy và chủ đã bật "Tự động gửi"."""
+    return list(
+        ZaloGroup.objects.filter(
+            tenant=tenant, status=GroupStatus.ACTIVE, auto_send=True
+        ).select_related("channel", "tenant")
+    )
+
+
+def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
+    """Soạn (hoặc lấy lại) 2 bài quà của một tuần. Không gửi gì, chỉ ghi lịch ở trạng thái nháp."""
+    week = week or week_start(timezone.localdate() + timedelta(days=3))
+    existing = list(GiftPost.objects.filter(tenant=tenant, week_start=week))
+    if existing:
+        return sorted(existing, key=lambda post: post.slot)
+    mon_dep, thu_dep = departments_for(week)
+    used = gifts_used_recently(tenant)
+    posts: list[GiftPost] = []
+    sent_so_far = GiftPost.objects.filter(tenant=tenant, status=GiftPost.Status.SENT).count()
+    for index, (slot, department, next_department) in enumerate(
+        ((GiftPost.Slot.MON, mon_dep, thu_dep), (GiftPost.Slot.THU, thu_dep, ""))
+    ):
+        gift = pick_gift(tenant, department, exclude_ids=used)
+        if gift is None:
+            raise GiftFlowError("Kho quà chưa có món nào đủ điều kiện đăng (ĐÃ DUYỆT + có link).")
+        used = list(used) + [gift.pk]
+        posts.append(
+            GiftPost.objects.create(
+                tenant=tenant,
+                week_start=week,
+                slot=slot,
+                gift=gift,
+                department=department,
+                post_text=build_post_text(
+                    gift,
+                    slot=slot,
+                    department=department,
+                    next_department=next_department,
+                    number=sent_so_far + index + 1,
+                ),
+                approval_token=secrets.token_urlsafe(32)[:43],
+                data_origin=gift.data_origin,
+            )
+        )
+    return posts
+
+
+def approve_week(tenant, week: date, *, by_token: str = "") -> list[GiftPost]:
+    """Duyệt cả 2 bài của tuần bằng một lần bấm (đúng cách chủ chốt 16/12/2026)."""
+    posts = list(GiftPost.objects.filter(tenant=tenant, week_start=week))
+    if not posts:
+        raise GiftFlowError("Tuần này chưa có lịch quà.")
+    now = timezone.now()
+    for post in posts:
+        if post.status == GiftPost.Status.DRAFT:
+            post.status = GiftPost.Status.APPROVED
+            post.approved_at = now
+            post.skip_reason = ""
+            post.save(update_fields=["status", "approved_at", "skip_reason", "updated_at"])
+    return posts
+
+
+def post_to_group(post: GiftPost, group: ZaloGroup) -> str:
+    """Đăng bài quà vào một nhóm, có nhắc cả nhóm (@All). Trả về mã tin của Zalo."""
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        raise GiftFlowError("Kênh Zalo cá nhân chưa được cài đặt.") from None
+
+    text = text_for_group(post.post_text, group_intro(group.tenant, group))
+    try:
+        result = get_adapter().send_group_text(
+            group.channel,
+            group.zalo_group_id,
+            text,
+            # uid "-1" là mã Zalo dùng cho "@All"; sidecar tự chèn "@All" ở đầu tin.
+            mention_uid="-1",
+            mention_name="All",
+        )
+    except RestrictionDetected as exc:
+        raise GiftFlowError(f"Zalo có dấu hiệu hạn chế: {exc}") from exc
+    except SidecarError as exc:
+        raise GiftFlowError(f"Không gửi được: {exc}") from exc
+    if not result.ok:
+        raise GiftFlowError(result.error or "Gửi thất bại.")
+    GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        zalo_msg_id=str(result.message_id)[:100],
+        text=text,
+        idempotency_key=f"zalogroup-out:gift:{post.pk}:{group.pk}"[:255],
+        zalo_timestamp=timezone.now(),
+        data_origin=group.data_origin,
+    )
+    return str(result.message_id)
+
+
+def latest_post_for(group: ZaloGroup, now=None) -> GiftPost | None:
+    """Bài quà gần nhất đã đăng mà một tin "XIN" trong nhóm này đang nói tới."""
+    now = now or timezone.now()
+    return (
+        GiftPost.objects.filter(
+            tenant=group.tenant,
+            status=GiftPost.Status.SENT,
+            sent_at__gte=now - ASK_WINDOW,
+        )
+        .order_by("-sent_at")
+        .first()
+    )
+
+
+def record_request(group: ZaloGroup, message: GroupMessage) -> GiftRequest | None:
+    """Ghi một lượt xin quà. Trùng người + trùng bài trong cùng tuần thì không ghi thêm."""
+    post = latest_post_for(group)
+    if post is None:
+        return None
+    existing = GiftRequest.objects.filter(
+        tenant=group.tenant, group=group, post=post, zalo_uid=message.from_zalo_uid
+    ).first()
+    if existing is not None:
+        return None
+    return GiftRequest.objects.create(
+        tenant=group.tenant,
+        group=group,
+        post=post,
+        gift=post.gift,
+        zalo_uid=message.from_zalo_uid,
+        member_name=message.from_name,
+        data_origin=group.data_origin,
+    )
+
+
+def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
+    """Reply ngay dưới tin xin quà, mời kết bạn để nhận quà riêng (không @All)."""
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        request.note = "Kênh Zalo cá nhân chưa được cài đặt."
+        request.save(update_fields=["note", "updated_at"])
+        return
+
+    group = request.group
+    text = invite_text(request.member_name, group_intro(group.tenant, group))
+    try:
+        result = get_adapter().send_group_text(
+            group.channel,
+            group.zalo_group_id,
+            text,
+            mention_uid=request.zalo_uid,
+            mention_name=request.member_name or "anh chị",
+            quote_msg_id=message.zalo_msg_id,
+            quote_from_id=message.from_zalo_uid,
+            quote_text=message.text,
+            quote_ts_ms=int(message.zalo_timestamp.timestamp() * 1000)
+            if message.zalo_timestamp
+            else 0,
+        )
+    except (RestrictionDetected, SidecarError) as exc:
+        request.note = f"Mời kết bạn lỗi: {exc}"[:255]
+        request.save(update_fields=["note", "updated_at"])
+        return
+    if not result.ok:
+        request.note = f"Mời kết bạn lỗi: {result.error}"[:255]
+        request.save(update_fields=["note", "updated_at"])
+        return
+    GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        zalo_msg_id=str(result.message_id)[:100],
+        text=text,
+        idempotency_key=f"zalogroup-out:invite:{request.pk}"[:255],
+        zalo_timestamp=timezone.now(),
+        data_origin=group.data_origin,
+    )
+    request.status = GiftRequest.Status.INVITED
+    request.invited_at = timezone.now()
+    request.save(update_fields=["status", "invited_at", "updated_at"])
+
+
+def pending_for_uid(tenant, channel, zalo_uid: str) -> GiftRequest | None:
+    """Lượt xin quà đang chờ trao của một người, tìm theo chính uid Zalo của họ."""
+    return (
+        GiftRequest.objects.filter(
+            tenant=tenant,
+            zalo_uid=zalo_uid,
+            status__in=[GiftRequest.Status.ASKED, GiftRequest.Status.INVITED],
+            group__channel=channel,
+        )
+        .select_related("gift", "group", "tenant")
+        .order_by("id")
+        .first()
+    )
+
+
+def deliver_gift(request: GiftRequest, thread_id: str) -> bool:
+    """Gửi link quà vào Zalo riêng, chỉ khi chính khách đã nhắn trước (gọi từ signal)."""
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        request.status = GiftRequest.Status.FAILED
+        request.note = "Kênh Zalo cá nhân chưa được cài đặt."
+        request.save(update_fields=["status", "note", "updated_at"])
+        return False
+
+    group = request.group
+    text = delivery_text(request.gift, group_intro(group.tenant, group))
+    try:
+        result = get_adapter().send_text(group.channel, thread_id, text)
+    except (RestrictionDetected, SidecarError) as exc:
+        request.status = GiftRequest.Status.FAILED
+        request.note = f"Gửi quà riêng lỗi: {exc}"[:255]
+        request.save(update_fields=["status", "note", "updated_at"])
+        return False
+    if not result.ok:
+        request.status = GiftRequest.Status.FAILED
+        request.note = f"Gửi quà riêng lỗi: {result.error}"[:255]
+        request.save(update_fields=["status", "note", "updated_at"])
+        return False
+    request.status = GiftRequest.Status.DELIVERED
+    request.delivered_at = timezone.now()
+    request.note = ""
+    request.save(update_fields=["status", "delivered_at", "note", "updated_at"])
+    return True
+
+
+def stop_group(group: ZaloGroup, reason: str) -> None:
+    """Một thành viên nhắn DỪNG: tạm dừng đúng nhóm đó và báo chủ."""
+    with transaction.atomic():
+        group.status = GroupStatus.PAUSED
+        group.auto_send = False
+        group.save(update_fields=["status", "auto_send", "updated_at"])
+    from apps.groups.services import sync_allowlist
+
+    sync_allowlist(group.channel)
+    notify_owner(
+        group.tenant,
+        f"Nhóm “{group}” vừa có người nhắn DỪNG. Em đã tạm dừng nhóm đó và không đăng quà nữa. "
+        f"Nội dung: {reason[:200]}",
+    )
+
+
+def notify_owner(tenant, text: str) -> str:
+    """Nhắn cho chủ trên Zalo (dùng chính kênh báo lead/cảnh báo đã cấu hình)."""
+    from types import SimpleNamespace
+
+    from apps.integrations.crs.services import notify_owner_zalo
+    from apps.ops.alerts import zalo_target
+
+    channel, user_id = zalo_target(tenant)
+    if channel is None:
+        logger.warning("Gift programme: no Zalo target for tenant %s", tenant.pk)
+        return "zalo:not_configured"
+    return notify_owner_zalo(
+        SimpleNamespace(tenant_id=tenant.pk, notify_channel=channel, notify_zalo_user_id=user_id),
+        text,
+    )
+
+
+def program_enabled(tenant) -> bool:
+    return GiftProgram.for_tenant(tenant).posts_enabled

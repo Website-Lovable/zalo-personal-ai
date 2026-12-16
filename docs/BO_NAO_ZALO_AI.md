@@ -2913,6 +2913,16 @@ giảm khoảng 60%.
 | V5.10-1 | Câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet (`AI_MODEL_ROUTING_ENABLED`) | code `routing` + `.env` |
 | V5.10-2 | Gửi kèm 16 tin gần nhất (trước 30), phần cũ đã có tóm tắt; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` |
 
+## Bổ sung V5.12 (16/12/2026): trợ lý trong nhóm Zalo B2B chỉ trao giá trị
+
+Chủ chốt 16/12/2026 cho chương trình "Quà AI 9h Thứ Hai - Thứ Năm" ở các nhóm khách B2B sau đào
+tạo. Hai thay đổi chỉ áp cho tin trong NHÓM; kênh nhắn riêng 1-1 giữ nguyên cách xưng hô cũ.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.12-1 | Trong nhóm, trợ lý tự giới thiệu đúng câu "Em là <tên trợ lý của nhóm> - Trợ lý <tên chủ> <chức danh>", ví dụ "Em là AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI"; xưng "em", gọi người trong nhóm là "anh chị". Tên và chức danh đặt theo từng nhóm (Nhóm Zalo › tên trợ lý, chức danh của chủ), không lấy tên của kênh 1-1 | code `apps/groups/persona.py` |
+| V5.12-2 | Trong nhóm chỉ trao giá trị: trả lời điều được hỏi và trao quà khi có người xin. Không tư vấn chủ động, không giới thiệu dịch vụ hay khóa học, không chào bán, không hỏi thăm để khơi gợi nhu cầu, không xin số điện thoại. Ai tự hỏi về dịch vụ thì trả lời ngắn rồi mời nhắn riêng. Lý do: chưa có sản phẩm và gói cao hơn cho B2B, chèo kéo gây phản cảm | code `apps/groups/persona.py` |
+| V5.12-3 | Kho quà là bảng riêng của từng tenant, nạp từ Google Sheets của chính tenant đó; quà không ở trạng thái ĐÃ DUYỆT hoặc không có link file thì không bao giờ được đăng | code `apps/gifts` (import_gifts) |
 ## Bổ sung V5.13 (16/12/2026): nhịp gửi theo số chữ, như người thật đang soạn tin
 
 Anh Sơn (16/12/2026): "hiện tại gửi quá nhanh, tùy theo số lượng ký tự mà zalo bot gửi, nếu nhiều
@@ -2920,8 +2930,8 @@ chữ lâu, ít chữ thì nhanh, tạo cảm giác giống như người thật
 thì lâu hơn chút ... để người dùng có cảm giác là Zalo bot đang soạn tin nhắn để họ chờ đợi".
 Nguyên nhân nhanh: V5.9 đặt tin ngắn 3-6 giây, tin dài 8-15 giây tính từ lúc khách nhắn (thời gian
 AI soạn đã tính vào), kênh tư vấn trần 15 giây, nên tin dài 200 chữ cũng ra sau khoảng 10 giây và
-"đang soạn tin" chỉ hiện vài giây. (V5.11 là bản kết nối 24/7; V5.12 là bản Zalobot làm song song;
-bản này lấy số tiếp theo.)
+"đang soạn tin" chỉ hiện vài giây. (V5.11 là bản kết nối 24/7; V5.12 là bản trợ lý nhóm B2B ở
+trên; bản này lấy số tiếp theo.)
 
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
@@ -2929,6 +2939,21 @@ bản này lấy số tiếp theo.)
 | V5.13-2 | Việc nặng chờ lâu hơn một chút: tạo ảnh/thiết kế, làm thơ, làm nhạc, xem video, tra cứu mạng cộng thêm 8-20 giây, tối đa 90 giây (`AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS`) | code `pipeline._heavy_request` |
 | V5.13-3 | "Đang soạn tin" hiện trên cửa sổ chat của khách suốt thời gian chờ, làm mới mỗi 4 giây, đến lúc gửi; có tin mới của khách hoặc chủ tiếp quản thì thôi | code `pipeline.typing_plan`, sidecar `typing` |
 | V5.13-4 | Kênh tư vấn đang tư vấn: trần chờ nâng từ 15 lên 60 giây (việc nặng 90 giây) để tin dài có thời gian gõ tự nhiên. Người lạ vẫn tối thiểu 5 giây; giới hạn chống spam giữ nguyên. Đặt `AI_PERSONAL_REPLY_PACE_BY_LENGTH=false` để quay về nhịp V5.9 | code `send_auto_reply` + `.env` |
+
+## Bổ sung V5.15 (16/12/2026): chương trình "Quà AI 9h Thứ Hai - Thứ Năm"
+
+Chủ chốt 16/12/2026: trợ lý vào nhóm khách B2B sau đào tạo và mỗi tuần tặng đúng 2 món quà từ kho
+quà của chính tenant, 9h thứ Hai và 9h thứ Năm, luân phiên theo phòng ban; thành viên nhắn "XIN"
+thì được mời kết bạn, quà chỉ gửi qua Zalo riêng sau khi chính khách nhắn trước. (Trên máy PC-02
+phần nhóm B2B mang số V5.14, nên bản này lấy số tiếp theo là V5.15.)
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.15-1 | Bài quà chỉ đăng vào nhóm "Đang chạy" + "Tự động gửi", đúng 9h thứ Hai và 9h thứ Năm, mỗi lượt một món, có nhắc cả nhóm (@All). Máy không chạy đúng giờ (quá 9h15) thì BỎ lượt đó và báo chủ, không đăng bù muộn | code `apps/gifts/tasks.py` (post_gift_slot) |
+| V5.15-2 | Mỗi bài phải được chủ duyệt trước: 9h thứ Sáu trợ lý nhắn chủ một link duyệt cả 2 bài của tuần sau kèm báo cáo tuần. Bài chưa duyệt thì không đăng, trợ lý báo lại chứ không tự quyết | code `apps/gifts/tasks.py` (prepare_weekly_approval), `qua-tuan/<token>/` |
+| V5.15-3 | Nội dung bài quà chỉ lấy từ dòng quà trong kho (tên, chủ đề, phòng ban, link) - không tự nghĩ thêm con số, giá, cam kết hay lời hứa nào | code `apps/gifts/compose.py` |
+| V5.15-4 | Ai nhắn "XIN" dưới bài quà thì được trả lời ngay dưới tin đó, mời kết bạn để nhận quà riêng. Quà KHÔNG bao giờ được đẩy vào tin riêng trước; chỉ khi chính người đó nhắn vào Zalo riêng thì mới gửi link quà cho họ | code `apps/gifts/services.py`, `apps/gifts/signals.py` |
+| V5.15-5 | Bất kỳ thành viên nào nhắn "DỪNG" (viết hoa) thì nhóm đó được tạm dừng ngay, tắt tự động gửi và báo chủ. Công tắc chung trên trang Nhóm Zalo dừng cả chương trình ở mọi nhóm | code `apps/gifts/services.py` (stop_group), `GiftProgram.posts_enabled` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
