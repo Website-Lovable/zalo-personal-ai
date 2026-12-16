@@ -44,8 +44,12 @@ def group_assistant_name(tenant, group=None) -> str:
 
 
 def group_owner_name(tenant, group=None) -> str:
-    """How the assistant refers to its owner in this group, title included when set."""
-    owner = _owner_name(tenant)
+    """How the assistant refers to its owner in this group, title included when set.
+
+    ``ZaloGroup.owner_display`` replaces the saved owner name ("Nguyễn Thế Sơn" -> "Anh Sơn")
+    for groups only; the 1-1 channel keeps the name saved in Cài đặt › Hồ sơ chủ.
+    """
+    owner = (getattr(group, "owner_display", "") or "").strip() or _owner_name(tenant)
     title = (getattr(group, "owner_title", "") or "").strip()
     return f"{owner} {title}" if title else owner
 
