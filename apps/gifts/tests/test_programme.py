@@ -377,10 +377,31 @@ def test_the_gift_word_is_recognised_after_a_zalo_mention():
         assert not services.is_gift_request(text, group), text
 
 
-def test_stop_command_only_fires_on_the_shouted_word():
-    assert services.is_stop_command("DỪNG")
-    assert services.is_stop_command("mọi người ơi DỪNG lại nhé")  # còn chữ DỪNG viết hoa
-    assert not services.is_stop_command("dừng lại một chút nhé")
+def test_stop_command_is_as_flexible_as_the_gift_word():
+    """Anh Sơn 16/12: khách bảo dừng mà máy không dừng thì mất lòng hơn là lỡ một món quà."""
+    group = _group()
+    for text in (
+        "DỪNG",
+        "dừng",
+        "Dừng lại",
+        "dừng nhé",
+        "em ơi dừng lại nhé",
+        "thôi dừng đi em",
+        "dừng gửi quà",
+        "ngưng gửi nhé",
+        "@AI SoNai dừng",
+    ):
+        assert services.is_stop_command(text, group), text
+    for text in (
+        "dừng xe lại",
+        "sử dụng thế nào ạ",
+        "đúng rồi em",
+        "dùng thử đi",
+        "đúng là hay",
+        "dừng lại chỗ kia rồi gọi anh",
+        "trong nhóm này dùng được không",
+    ):
+        assert not services.is_stop_command(text, group), text
 
 
 def test_a_member_asking_gets_an_invite_reply_not_the_gift():

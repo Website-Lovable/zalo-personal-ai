@@ -62,8 +62,8 @@ def is_gift_request(text: str, group=None) -> bool:
     return keywords.is_gift_request(text, names=gift_names(group) if group else ())
 
 
-def is_stop_command(text: str) -> bool:
-    return keywords.is_stop_command(text)
+def is_stop_command(text: str, group=None) -> bool:
+    return keywords.is_stop_command(text, names=gift_names(group) if group else ())
 
 
 def eligible_groups(tenant) -> list[ZaloGroup]:
