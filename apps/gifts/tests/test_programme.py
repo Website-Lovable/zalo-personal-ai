@@ -300,6 +300,25 @@ def test_nothing_is_posted_while_the_programme_switch_is_off():
     assert FakePersonalAdapter.group_sent == []
 
 
+def test_a_new_group_is_introduced_once_with_the_schedule_and_how_to_get_a_gift():
+    """Anh Sơn 16/12: vào nhóm mới phải tự giới thiệu - là ai, giúp gì, lịch và cách nhận quà."""
+    FakePersonalAdapter.reset()
+    group = _group()
+    msg_id = services.introduce_group(group)
+    assert msg_id
+    sent = FakePersonalAdapter.group_sent[-1][2]
+    assert "AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI" in sent
+    assert "thứ Ba, thứ Năm và thứ Bảy" in sent
+    assert "soạn chữ QUÀ" in sent and "@AI SoNai QUÀ" in sent
+    assert "DỪNG" in sent
+    group.refresh_from_db()
+    assert group.introduced_at is not None
+    # Chào lần hai là spam: không gửi thêm tin nào nữa.
+    before = len(FakePersonalAdapter.group_sent)
+    assert services.introduce_group(group) == ""
+    assert len(FakePersonalAdapter.group_sent) == before
+
+
 # --- XIN, mời kết bạn, trao quà riêng ---------------------------------------------------
 
 

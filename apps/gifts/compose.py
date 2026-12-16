@@ -61,6 +61,42 @@ def build_post_text(
     return "\n".join(lines)
 
 
+def intro_text() -> str:
+    """Tin tự giới thiệu lần đầu vào một nhóm mới.
+
+    Anh Sơn 16/12/2026: "Lần đầu tiên khi được đưa vào nhóm zalo, cần phải tự giới thiệu mình
+    là ai, vai trò của mình là gì, hỗ trợ cho mọi người những gì, mang đến giá trị gì cho mọi
+    người trong nhóm, lịch làm việc và gửi tự động thế nào... ngắn gọn xúc tích". Viết sẵn bằng
+    mã, không nhờ LLM, để không nhóm nào nhận một lời chào khác nhau hay có câu AI tự nghĩ.
+    """
+    lines = [
+        f"Em chào cả nhà ạ! Em là {SIGNATURE_MARK}.",
+        "",
+        "Em là trợ lý AI trực trong nhóm mình, để:",
+        "• Trả lời nhanh câu hỏi anh chị đặt trong nhóm - cứ @ em hoặc nhắn thẳng vào nhóm ạ.",
+        (
+            "• Tặng quà AI miễn phí: tài liệu, bộ câu lệnh, bảng mẫu dùng được ngay cho "
+            "từng phòng ban."
+        ),
+        "",
+        (
+            "🎁 Lịch quà: 9h sáng thứ Ba, thứ Năm và thứ Bảy hằng tuần, mỗi lần MỘT món cho "
+            "MỘT phòng ban (kinh doanh, kế toán, marketing, vận hành, nhân sự, ban giám đốc)."
+        ),
+        (
+            f"Cách nhận: reply tin quà rồi soạn chữ QUÀ, hoặc gõ “@{NAME_MARK} QUÀ”. "
+            "Em gửi quà vào Zalo riêng, nên anh chị kết bạn với em một lần là xong ạ."
+        ),
+        "",
+        (
+            "Em chỉ trả lời khi được hỏi, không nhắn làm phiền ai và không chào bán gì. "
+            "Nhóm mình muốn em ngừng đăng thì nhắn chữ DỪNG, em dừng ngay ạ."
+        ),
+        f"— {SIGNATURE_MARK}",
+    ]
+    return "\n".join(lines)
+
+
 def text_for_group(post_text: str, intro: str, assistant_name: str = "") -> str:
     """Thay chỗ giữ chữ ký và tên trợ lý bằng cách xưng hô của chính nhóm đó."""
     name = assistant_name.strip() or intro.split(" - ")[0].removeprefix("Em là ").strip()

@@ -53,6 +53,8 @@ class ZaloGroup(TenantScopedModel):
         "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     enabled_at = models.DateTimeField(null=True, blank=True)
+    #: Lần đã tự giới thiệu với nhóm (chỉ chào một lần, chào lại đọc như spam).
+    introduced_at = models.DateTimeField(null=True, blank=True)
     removed_at = models.DateTimeField(null=True, blank=True)  # bị mời ra khỏi nhóm
 
     class Meta:
