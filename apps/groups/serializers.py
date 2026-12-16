@@ -40,6 +40,7 @@ class ZaloGroupSerializer(serializers.ModelSerializer):
             "enabled_by",
             "enabled_at",
             "introduced_at",
+            "is_test",
             "removed_at",
             "data_origin",
             "created_at",

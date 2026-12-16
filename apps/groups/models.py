@@ -55,6 +55,9 @@ class ZaloGroup(TenantScopedModel):
     enabled_at = models.DateTimeField(null=True, blank=True)
     #: Lần đã tự giới thiệu với nhóm (chỉ chào một lần, chào lại đọc như spam).
     introduced_at = models.DateTimeField(null=True, blank=True)
+    #: Nhóm để thử, không phải nhóm khách thật. Quà gửi vào nhóm thử KHÔNG bị khóa, nên
+    #: vẫn dùng lại được cho nhóm khách sau này (anh Sơn 17/12/2026).
+    is_test = models.BooleanField(default=False)
     removed_at = models.DateTimeField(null=True, blank=True)  # bị mời ra khỏi nhóm
 
     class Meta:

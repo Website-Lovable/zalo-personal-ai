@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from .models import GiftItem, GiftPostItem
+from .models import GiftItem, GiftPost, GiftPostItem
 
 #: Cặp phòng ban của 4 tuần, lặp lại (nguồn để rải cho 3 lượt mỗi tuần).
 ROTA = [
@@ -86,5 +86,13 @@ def pick_gift(tenant, department: str, exclude_ids=()) -> GiftItem | None:
 
 
 def gifts_already_scheduled(tenant) -> list[int]:
-    """Id mọi quà đã từng lên lịch - để không bao giờ gửi lại một món lần thứ hai."""
-    return list(GiftPostItem.objects.filter(tenant=tenant).values_list("gift_id", flat=True))
+    """Id mọi quà đã lên lịch - để không bao giờ gửi lại một món cho khách lần thứ hai.
+
+    Món đã đăng mà vẫn còn ``posted_count = 0`` là món chỉ mới vào nhóm THỬ, nên vẫn được
+    xếp lịch lại cho nhóm khách thật (anh Sơn 17/12/2026).
+    """
+    return list(
+        GiftPostItem.objects.filter(tenant=tenant)
+        .exclude(post__status=GiftPost.Status.SENT, gift__posted_count=0)
+        .values_list("gift_id", flat=True)
+    )
