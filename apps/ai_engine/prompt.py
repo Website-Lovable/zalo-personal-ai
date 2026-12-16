@@ -464,8 +464,8 @@ def zalobot_rules() -> list[str]:
             "say the meeting is booked or confirmed (lead next_step 'booking')."
         ),
         "When the contact wants a real person, an official quote or a booking, tell them "
-        "the sales consultant ('chuyên viên Quỳnh') will contact them soon, with no exact time; after that "
-        "the sales team takes over this chat.",
+        "the sales consultant ('chuyên viên Quỳnh') will contact them soon, with no exact "
+        "time; after that the sales team takes over this chat.",
     ]
 
 

@@ -345,9 +345,7 @@ class ZalobotAdapter(CRSAdapter):
         return str(out.get("task_id") or "")[:100]
 
 
-ADAPTERS = {
-    a.name: a for a in (MockAdapter, WebhookAdapter, ExternalLeadsAdapter, ZalobotAdapter)
-}
+ADAPTERS = {a.name: a for a in (MockAdapter, WebhookAdapter, ExternalLeadsAdapter, ZalobotAdapter)}
 
 
 def get_adapter(config: CRSSettings) -> CRSAdapter:

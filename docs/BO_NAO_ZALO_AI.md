@@ -2913,6 +2913,21 @@ giảm khoảng 60%.
 | V5.10-1 | Câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet (`AI_MODEL_ROUTING_ENABLED`) | code `routing` + `.env` |
 | V5.10-2 | Gửi kèm 16 tin gần nhất (trước 30), phần cũ đã có tóm tắt; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` |
 
+## Bổ sung V5.12 (16/12/2026): Zalobot tư vấn đào tạo AI in-house, ghi CRS, bàn giao sales
+
+Chỉ chạy trên kênh có id trong `ZALOBOT_CHANNEL_IDS` (kênh nhận nút Zalobot trên aitangtoc.com).
+Kênh khác không đổi. Nguồn: hồ sơ bàn giao Zalobot 16/12/2026 của anh Sơn.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.12-1 | Tin đầu tự giới thiệu là trợ lý AI của AI Tăng Tốc, trả lời câu khách hỏi trước rồi mới hỏi | prompt `zalobot_rules` |
+| V5.12-2 | Hỏi từng ý một, bỏ ý đã có: doanh nghiệp, phòng ban, số người học, việc tốn thời gian, thời điểm, vai trò; chỉ xin tên/SĐT khi khách tự muốn tư vấn hoặc đặt lịch | prompt `zalobot_rules` |
+| V5.12-3 | Chỉ gửi tài liệu đã duyệt (link trong `.env`), không có thì không viết link; giá chỉ nói yếu tố, báo giá chính thức chuyển sales | prompt + `.env` |
+| V5.12-4 | Không thấy lịch B2B thì hỏi hai khung giờ, nói sales xác nhận, KHÔNG bao giờ nói "đã đặt lịch"; CRS từ chối "confirmed" khi thiếu mã sự kiện lịch | prompt + CRS route |
+| V5.12-5 | Lead đi CRS nguồn riêng `zalobot`, một lead mỗi hội thoại, đọc lại sau khi ghi (chỉ HTTP 200 chưa đủ); lead mẫu gắn nhãn thử, không vào số liệu | code adapter `zalobot` |
+| V5.12-6 | Khách muốn gặp người, cần báo giá, gọi ngay hoặc đặt lịch: tạo phiếu bàn giao/việc trong CRS một lần, rồi AI dừng trả lời hội thoại đó `ZALOBOT_HANDOFF_PAUSE_HOURS` giờ | code `zalobot_handoff` |
+| V5.12-7 | Chăm sóc lại sau 24-36 giờ: KHÔNG làm trên Zalo cá nhân, vì quy tắc dự án chỉ trả lời người nhắn trước trong 24 giờ (guard `reply_window_passed`) | code guard (không đổi) |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3062,6 +3077,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.10-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
 | V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 | V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
+| V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
