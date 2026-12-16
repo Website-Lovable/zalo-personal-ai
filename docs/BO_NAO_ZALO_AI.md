@@ -2928,6 +2928,22 @@ Kênh khác không đổi. Nguồn: hồ sơ bàn giao Zalobot 16/12/2026 của 
 | V5.12-5 | Lead đi CRS nguồn riêng `zalobot`, một lead mỗi hội thoại, đọc lại sau khi ghi (chỉ HTTP 200 chưa đủ); lead mẫu gắn nhãn thử, không vào số liệu | code adapter `zalobot` |
 | V5.12-6 | Khách muốn gặp người, cần báo giá, gọi ngay hoặc đặt lịch: tạo phiếu bàn giao/việc trong CRS một lần, rồi AI dừng trả lời hội thoại đó `ZALOBOT_HANDOFF_PAUSE_HOURS` giờ | code `zalobot_handoff` |
 | V5.12-7 | Chăm sóc lại sau 24-36 giờ: KHÔNG làm trên Zalo cá nhân, vì quy tắc dự án chỉ trả lời người nhắn trước trong 24 giờ (guard `reply_window_passed`) | code guard (không đổi) |
+## Bổ sung V5.13 (16/12/2026): nhịp gửi theo số chữ, như người thật đang soạn tin
+
+Anh Sơn (16/12/2026): "hiện tại gửi quá nhanh, tùy theo số lượng ký tự mà zalo bot gửi, nếu nhiều
+chữ lâu, ít chữ thì nhanh, tạo cảm giác giống như người thật đang soạn tin ... tạo ảnh, làm thơ...
+thì lâu hơn chút ... để người dùng có cảm giác là Zalo bot đang soạn tin nhắn để họ chờ đợi".
+Nguyên nhân nhanh: V5.9 đặt tin ngắn 3-6 giây, tin dài 8-15 giây tính từ lúc khách nhắn (thời gian
+AI soạn đã tính vào), kênh tư vấn trần 15 giây, nên tin dài 200 chữ cũng ra sau khoảng 10 giây và
+"đang soạn tin" chỉ hiện vài giây. (V5.11 là bản kết nối 24/7; V5.12 là bản Zalobot làm song song;
+bản này lấy số tiếp theo.)
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.13-1 | Thời gian chờ tính theo số ký tự của câu trả lời: đọc tin 2-4 giây + gõ 5 ký tự/giây, cộng trừ ngẫu nhiên 20%, tối đa 60 giây. Ví dụ "Dạ vâng ạ" khoảng 4-6 giây, tin 100 ký tự khoảng 20-28 giây, tin 200 ký tự khoảng 35-50 giây. Thời gian AI soạn vẫn tính vào, nhưng sau khi soạn xong khách vẫn thấy "đang soạn tin" ít nhất 60% thời gian gõ (`AI_PERSONAL_REPLY_PACE_BY_LENGTH`, `AI_PERSONAL_REPLY_CHARS_PER_SECOND`) | code `pipeline.human_compose_seconds`, `_personal_human_delay` + `.env` |
+| V5.13-2 | Việc nặng chờ lâu hơn một chút: tạo ảnh/thiết kế, làm thơ, làm nhạc, xem video, tra cứu mạng cộng thêm 8-20 giây, tối đa 90 giây (`AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS`) | code `pipeline._heavy_request` |
+| V5.13-3 | "Đang soạn tin" hiện trên cửa sổ chat của khách suốt thời gian chờ, làm mới mỗi 4 giây, đến lúc gửi; có tin mới của khách hoặc chủ tiếp quản thì thôi | code `pipeline.typing_plan`, sidecar `typing` |
+| V5.13-4 | Kênh tư vấn đang tư vấn: trần chờ nâng từ 15 lên 60 giây (việc nặng 90 giây) để tin dài có thời gian gõ tự nhiên. Người lạ vẫn tối thiểu 5 giây; giới hạn chống spam giữ nguyên. Đặt `AI_PERSONAL_REPLY_PACE_BY_LENGTH=false` để quay về nhịp V5.9 | code `send_auto_reply` + `.env` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
@@ -3079,6 +3095,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 | V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
+| V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 
