@@ -39,6 +39,9 @@ class ZaloGroup(TenantScopedModel):
     # Chức danh của chủ tài khoản khi trợ lý nhắc tới trong nhóm ("GĐKD Học Viện AI"), để câu
     # tự giới thiệu đúng như chủ chốt 16/12/2026. Trống = chỉ gọi tên chủ như cũ.
     owner_title = models.CharField(max_length=120, blank=True)
+    # Cách gọi chủ tài khoản TRONG NHÓM ("Anh Sơn"), tách khỏi tên thật lưu ở hồ sơ chủ
+    # ("Nguyễn Thế Sơn") vì kênh nhắn riêng 1-1 vẫn dùng tên thật. Trống = lấy tên ở hồ sơ chủ.
+    owner_display = models.CharField(max_length=120, blank=True)
     # 0 = không giới hạn (mặc định, theo yêu cầu của chủ); đặt số > 0 để bật lại trần.
     max_replies_per_day = models.PositiveIntegerField(default=0)
     max_replies_per_hour = models.PositiveIntegerField(default=0)

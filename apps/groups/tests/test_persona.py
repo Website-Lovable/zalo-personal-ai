@@ -68,3 +68,24 @@ def test_group_prompt_forbids_selling_and_probing():
     assert "không tư vấn chủ động" in prompt
     assert "không chào" in prompt
     assert "không hỏi thăm để khơi gợi nhu cầu" in prompt
+
+
+def test_group_owner_display_overrides_profile_name():
+    """The 1-1 profile keeps the legal name; the group calls him "Anh Sơn" (seen on PC-02 16/12)."""
+    tenant = TenantFactory(name="Công ty test 2")
+    OwnerProfile.objects.update_or_create(tenant=tenant, defaults={"owner_name": "Nguyễn Thế Sơn"})
+    channel = ChannelFactory(tenant=tenant)
+    group = ZaloGroup.objects.create(
+        tenant=tenant,
+        channel=channel,
+        zalo_group_id="g-b2b-2",
+        name="CSKH ZALO B2B",
+        assistant_name="AI SoNai",
+        owner_display="Anh Sơn",
+        owner_title="GĐKD Học Viện AI",
+    )
+
+    prompt = build_group_reply_prompt(tenant, "Em là ai?", group)
+
+    assert "Em là AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI" in prompt
+    assert "Nguyễn Thế Sơn" not in prompt

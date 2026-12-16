@@ -121,17 +121,20 @@ function editGroupIntro(g) {
   return openDialog((close) => {
     const name = h("input", { type: "text", value: g.assistant_name || "", maxlength: 100, placeholder: "Ví dụ: AI SoNai", "aria-label": "Tên trợ lý trong nhóm" });
     const title = h("input", { type: "text", value: g.owner_title || "", maxlength: 120, placeholder: "Ví dụ: GĐKD Học Viện AI", "aria-label": "Chức danh của chủ" });
+    const owner = h("input", { type: "text", value: g.owner_display || "", maxlength: 120, placeholder: "Ví dụ: Anh Sơn", "aria-label": "Cách gọi chủ trong nhóm" });
     const preview = h("p", { class: "muted small" });
-    const refresh = () => { preview.textContent = `Trợ lý sẽ nói: “Em là ${name.value.trim() || "<tên trợ lý>"} - Trợ lý <tên của anh>${title.value.trim() ? " " + title.value.trim() : ""}”.`; };
-    name.addEventListener("input", refresh); title.addEventListener("input", refresh); refresh();
+    const refresh = () => { preview.textContent = `Trợ lý sẽ nói: “Em là ${name.value.trim() || "<tên trợ lý>"} - Trợ lý ${owner.value.trim() || "<tên của anh>"}${title.value.trim() ? " " + title.value.trim() : ""}”.`; };
+    name.addEventListener("input", refresh); title.addEventListener("input", refresh); owner.addEventListener("input", refresh); refresh();
     const ok = h("button", { type: "submit", class: "btn primary", text: "Lưu" });
     const cancel = h("button", { type: "button", class: "btn ghost", text: "Hủy" });
     cancel.addEventListener("click", () => close(null));
     const form = h("form", { class: "stack" },
       h("p", { class: "dialog-title", text: `Cách xưng hô trong nhóm “${groupLabel(g)}”` }),
-      field("Tên trợ lý trong nhóm", name), field("Chức danh của anh (để trống nếu chỉ gọi tên)", title),
+      field("Tên trợ lý trong nhóm", name),
+      field("Cách gọi anh trong nhóm (để trống thì lấy tên ở hồ sơ chủ)", owner),
+      field("Chức danh của anh (để trống nếu chỉ gọi tên)", title),
       preview, h("div", { class: "row dialog-actions" }, cancel, ok));
-    form.addEventListener("submit", (e) => { e.preventDefault(); close({ assistant_name: name.value.trim(), owner_title: title.value.trim() }); });
+    form.addEventListener("submit", (e) => { e.preventDefault(); close({ assistant_name: name.value.trim(), owner_title: title.value.trim(), owner_display: owner.value.trim() }); });
     return { body: form, focus: name };
   }).then(async (body) => {
     if (!body) return;
