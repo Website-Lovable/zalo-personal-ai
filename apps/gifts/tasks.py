@@ -66,7 +66,14 @@ def prepare_weekly_approval() -> None:
         lines.append(f"Bấm vào đây để duyệt cả hai: {approval_url(posts[0])}")
         lines.append("")
         lines.append(weekly_report_text(tenant))
-        services.notify_owner(tenant, "\n".join(lines))
+        status = services.notify_owner(tenant, "\n".join(lines))
+        if not str(status).startswith("zalo:ok"):
+            # Gửi hỏng (kênh báo tin đã ngắt, chưa cấu hình...) thì KHÔNG ghi là đã gửi,
+            # để lần chạy sau còn thử lại và anh không tưởng là đã nhận được link.
+            logger.warning(
+                "Gift weekly approval not delivered for tenant %s: %s", tenant.pk, status
+            )
+            continue
         program.last_approval_sent_at = timezone.now()
         program.save(update_fields=["last_approval_sent_at", "updated_at"])
 
