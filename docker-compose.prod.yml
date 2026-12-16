@@ -29,6 +29,9 @@ x-app: &app
     redis:
       condition: service_healthy
   networks: [backend]
+  # Bản sao file quà (.html) gửi kèm cho khách, dùng chung giữa web/worker/beat.
+  volumes:
+    - media:/app/media
   read_only: true
   tmpfs: [/tmp]
   security_opt: ["no-new-privileges:true"]
@@ -165,6 +168,7 @@ networks:
   backend: {}
 
 volumes:
+  media: {}
   pgdata: {}
   redisdata: {}
   caddy_data: {}

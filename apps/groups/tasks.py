@@ -131,3 +131,32 @@ def auto_send_group_draft(draft_id: int) -> None:
     if draft is None or draft.status != GroupReplyDraft.Status.PENDING:
         return
     _auto_send(draft)
+
+
+@shared_task(ignore_result=True)
+def remember_group_added(
+    channel_id: int, group_id: str, group_name: str, actor_id: str, actor_name: str
+) -> None:
+    """Trợ lý vừa được thêm vào một nhóm: nhớ nhóm đó và nhớ ai đã thêm.
+
+    Chỉ ghi nhận, KHÔNG tự bật và KHÔNG tự chào: nhóm mặc định tắt cho tới khi chủ bật "Tự
+    động gửi" (quyết định 02/12/2026). Lúc đó tin chào mới gửi, và nhắc đúng tên người này.
+    """
+    from apps.channels.models import Channel
+
+    from .services import get_or_create_group
+
+    channel = Channel.objects.filter(pk=channel_id).select_related("tenant").first()
+    if channel is None or not group_id:
+        return
+    group = get_or_create_group(channel, group_id, group_name)
+    fields = []
+    if actor_id and group.added_by_uid != actor_id:
+        group.added_by_uid = actor_id[:64]
+        fields.append("added_by_uid")
+    if actor_name and group.added_by_name != actor_name:
+        group.added_by_name = actor_name[:255]
+        fields.append("added_by_name")
+    if fields:
+        group.save(update_fields=[*fields, "updated_at"])
+    logger.info("Assistant added to group %s by %s", group.pk, actor_id or "?")

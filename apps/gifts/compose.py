@@ -61,22 +61,31 @@ def build_post_text(
     return "\n".join(lines)
 
 
-def intro_text() -> str:
+def intro_text(added_by: str = "", owner_title: str = "") -> str:
     """Tin tự giới thiệu lần đầu vào một nhóm mới.
 
-    Anh Sơn 16/12/2026: "Lần đầu tiên khi được đưa vào nhóm zalo, cần phải tự giới thiệu mình
-    là ai, vai trò của mình là gì, hỗ trợ cho mọi người những gì, mang đến giá trị gì cho mọi
-    người trong nhóm, lịch làm việc và gửi tự động thế nào... ngắn gọn xúc tích". Viết sẵn bằng
-    mã, không nhờ LLM, để không nhóm nào nhận một lời chào khác nhau hay có câu AI tự nghĩ.
+    Anh Sơn 16/12/2026: nói rõ mình là ai, ai đưa vào nhóm và giao nhiệm vụ gì, giúp được gì,
+    lịch quà và cách nhận quà - giọng thư ký/trợ lý giám đốc: chuyên nghiệp, lịch sự, nhanh
+    nhẹn, có chút dí dỏm, mà vẫn ngắn gọn. Viết sẵn bằng mã, không nhờ LLM, để không nhóm nào
+    nhận một lời chào khác nhau hay có câu AI tự nghĩ ra.
+
+    ``added_by`` là người vừa thêm trợ lý vào nhóm (đã gồm cả "@" khi @ được thật); để trống
+    thì nhắc chính chủ tài khoản (``owner_title``).
     """
+    who = (added_by or owner_title or "").strip()
+    sent_by = (
+        f"Em là trợ lý AI được {who} tạo ra và đưa vào trực nhóm mình, để:"
+        if who
+        else "Em được đưa vào trực nhóm mình, để:"
+    )
     lines = [
         f"Em chào cả nhà ạ! Em là {SIGNATURE_MARK}.",
         "",
-        "Em là trợ lý AI trực trong nhóm mình, để:",
+        sent_by,
         "• Trả lời nhanh câu hỏi anh chị đặt trong nhóm - cứ @ em hoặc nhắn thẳng vào nhóm ạ.",
         (
-            "• Tặng quà AI miễn phí: tài liệu, bộ câu lệnh, bảng mẫu dùng được ngay cho "
-            "từng phòng ban."
+            "• Trao giá trị thật về AI: tài liệu, bộ câu lệnh, bảng mẫu dùng được ngay cho "
+            "từng phòng ban, em tặng miễn phí."
         ),
         "",
         (
@@ -85,12 +94,12 @@ def intro_text() -> str:
         ),
         (
             f"Cách nhận: reply tin quà rồi soạn chữ QUÀ, hoặc gõ “@{NAME_MARK} QUÀ”. "
-            "Em gửi quà vào Zalo riêng, nên anh chị kết bạn với em một lần là xong ạ."
+            "Em gửi thẳng file quà vào Zalo riêng của anh chị, không cần làm gì thêm ạ."
         ),
         "",
         (
-            "Em chỉ trả lời khi được hỏi, không nhắn làm phiền ai và không chào bán gì. "
-            "Nhóm mình muốn em ngừng đăng thì nhắn chữ DỪNG, em dừng ngay ạ."
+            "Em trực cả ngày, chỉ nói khi được hỏi, không nhắn làm phiền ai và không chào bán "
+            "gì. Nhóm mình muốn em ngừng đăng thì nhắn chữ DỪNG, em dừng ngay ạ."
         ),
         f"— {SIGNATURE_MARK}",
     ]
@@ -104,19 +113,52 @@ def text_for_group(post_text: str, intro: str, assistant_name: str = "") -> str:
 
 
 def invite_text(member_name: str, intro: str) -> str:
-    """Tin reply mời người vừa xin quà kết bạn để nhận quà qua Zalo riêng."""
+    """Khi KHÔNG gửi riêng được (Zalo của khách chặn tin người lạ) thì mới mời kết bạn.
+
+    Anh Sơn 16/12/2026: không lấy việc kết bạn làm điều kiện nhận quà - chỉ khi Zalo của
+    khách chặn tin người lạ, nên quà không sang được, thì mới nói rõ lý do và nhờ kết bạn.
+    """
     who = member_name.strip() or "anh chị"
     return (
-        f"Dạ {who} kết bạn Zalo với em nhé, em gửi quà vào Zalo riêng của mình ạ. "
-        f"Kết bạn xong {who} nhắn em một tiếng là em gửi ngay.\n— {intro}"
+        f"Dạ em gửi quà vào Zalo riêng của {who} nhưng chưa sang được, vì Zalo của mình đang "
+        f"chặn tin nhắn từ người lạ ạ. {who} kết bạn với em một cái rồi nhắn em một tiếng, "
+        f"em gửi quà ngay ạ.\n— {intro}"
     )
 
 
-def delivery_text(gift: GiftItem, intro: str) -> str:
-    """Tin nhắn riêng kèm link quà, gửi khi chính khách đã nhắn trước."""
+def delivered_in_group_text(member_name: str, intro: str) -> str:
+    """Reply trong nhóm sau khi đã gửi quà: báo để khách mở Zalo riêng ra xem."""
+    who = member_name.strip() or "anh chị"
+    return (
+        f"Dạ em gửi quà vào Zalo riêng của {who} rồi ạ. {who} mở Zalo cá nhân kiểm tra giúp "
+        f"em nhé, file mở ra là xem được luôn, không cần cài gì thêm ạ.\n— {intro}"
+    )
+
+
+def delivery_text(gift: GiftItem, intro: str, *, with_file: bool = False) -> str:
+    """Tin nhắn riêng trao quà. Có file đính kèm thì không cần dán link lạ vào tin."""
+    if with_file:
+        return (
+            f"Dạ em gửi anh chị món quà đã xin trong nhóm ạ:\n"
+            f"{gift.title.strip()}\n"
+            "File em gửi ngay dưới đây, anh chị bấm vào là mở xem được luôn ạ. Chỗ nào chưa "
+            f"rõ thì cứ nhắn em.\n— {intro}"
+        )
     return (
         f"Dạ em gửi anh chị món quà đã xin trong nhóm ạ:\n"
         f"{gift.title.strip()}\n{gift.file_url}\n"
         "Anh chị mở bằng link này là xem được ngay. Chỗ nào chưa rõ thì nhắn em, "
         f"em hướng dẫn ạ.\n— {intro}"
+    )
+
+
+def closing_text(intro: str) -> str:
+    """Câu chốt sau lời cảm ơn, trước khi khép lại cuộc trò chuyện riêng.
+
+    Anh Sơn 16/12/2026: thả tim, nói một câu là em luôn sẵn lòng hỗ trợ, rồi kết thúc - trừ
+    khi khách hỏi sang tư vấn, khóa học, phần mềm hay giải pháp AI thì tư vấn tiếp.
+    """
+    return (
+        "Dạ em cảm ơn anh chị ạ. Em luôn ở đây, cần thêm tài liệu hay cần hỗ trợ gì về AI "
+        f"thì anh chị cứ nhắn em một tiếng, em lo ngay ạ.\n— {intro}"
     )

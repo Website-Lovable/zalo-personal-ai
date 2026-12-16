@@ -40,6 +40,7 @@ REASONS = {
     "video_watched": "AI đã xem video khách gửi.",
     "video_unseen": "AI không mở được video.",
     "video_heart": "Không xem được video nên thả tim.",
+    "gift_thanks_closed": "Khách cảm ơn sau khi nhận quà: thả tim và chốt một câu.",
     "web_search": "AI đã tra cứu trên mạng trước khi trả lời.",
     "web_search_cached": "AI dùng kết quả tra cứu đã lưu gần đây.",
     "web_search_failed": "Tra cứu trên mạng không ra kết quả.",

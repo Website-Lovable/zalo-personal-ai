@@ -25,6 +25,10 @@ class GiftItem(TenantScopedModel):
     gift_type = models.CharField(max_length=60, blank=True)
     #: Link to the gift itself (column "Link file"). Empty = cannot be handed out yet.
     file_url = models.URLField(max_length=500, blank=True)
+    #: Bản sao chính file quà (.html) nằm trong ứng dụng, để GỬI KÈM FILE chứ không chỉ gửi
+    #: link (anh Sơn 16/12/2026: link lạ làm khách sợ lừa đảo). Nạp bằng
+    #: ``manage.py import_gift_files``, hoặc tự tải một lần từ Drive rồi lưu lại.
+    file = models.FileField(upload_to="gifts/", blank=True, max_length=255)
     #: Only approved gifts may be posted; the sheet marks them "ĐÃ DUYỆT" or "BỎ".
     approved = models.BooleanField(default=False)
     approval_note = models.CharField(max_length=200, blank=True)
@@ -167,7 +171,7 @@ class GiftRequest(TenantScopedModel):
 
     class Status(models.TextChoices):
         ASKED = "asked", "Vừa xin trong nhóm"
-        INVITED = "invited", "Đã mời kết bạn"
+        INVITED = "invited", "Đã mời kết bạn (Zalo chặn tin người lạ)"
         DELIVERED = "delivered", "Đã gửi quà riêng"
         FAILED = "failed", "Không gửi được"
 
@@ -186,6 +190,10 @@ class GiftRequest(TenantScopedModel):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ASKED)
     asked_at = models.DateTimeField(auto_now_add=True)
     invited_at = models.DateTimeField(null=True, blank=True)
+    #: Đã reply trong nhóm báo "em gửi quà vào Zalo riêng rồi" (anh Sơn 16/12/2026).
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    #: Đã thả tim + chốt một câu sau lời cảm ơn, coi như xong lượt chăm sóc này.
+    closed_at = models.DateTimeField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
     note = models.CharField(max_length=255, blank=True)
 
