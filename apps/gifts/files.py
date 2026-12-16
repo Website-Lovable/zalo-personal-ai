@@ -101,26 +101,29 @@ def _download_from_drive(gift) -> bytes | None:
 
 
 def _download_one(gift, file_id: str) -> bytes | None:
-    import requests
+    # httpx, không phải requests: ``requests`` không nằm trong requirements.txt nên trên máy
+    # thật mọi lượt tải đều chết vì ModuleNotFoundError (test không bắt được, vì tests đặt
+    # GIFT_FILE_FETCH_FROM_DRIVE=False). Drive chuyển hướng sang googleusercontent nên phải
+    # bật follow_redirects.
+    import httpx
 
     url = f"https://drive.google.com/uc?export=download&id={file_id}"
-    try:
-        response = requests.get(url, timeout=30, stream=True)
-    except requests.RequestException as exc:
-        logger.warning("Gift %s download failed: %s", gift.pk, exc)
-        return None
-    if response.status_code != 200:
-        logger.warning("Gift %s download HTTP %s", gift.pk, response.status_code)
-        return None
     chunks: list[bytes] = []
     size = 0
-    for chunk in response.iter_content(64 * 1024):
-        chunks.append(chunk)
-        size += len(chunk)
-        if size > MAX_BYTES:
-            logger.warning("Gift %s download over %s bytes", gift.pk, MAX_BYTES)
-            response.close()
-            return None
+    try:
+        with httpx.stream("GET", url, timeout=30, follow_redirects=True) as response:
+            if response.status_code != 200:
+                logger.warning("Gift %s download HTTP %s", gift.pk, response.status_code)
+                return None
+            for chunk in response.iter_bytes(64 * 1024):
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    logger.warning("Gift %s download over %s bytes", gift.pk, MAX_BYTES)
+                    return None
+    except httpx.HTTPError as exc:
+        logger.warning("Gift %s download failed: %s", gift.pk, exc)
+        return None
     data = b"".join(chunks)
     if not data:
         return None
