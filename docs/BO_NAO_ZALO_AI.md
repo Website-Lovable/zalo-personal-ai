@@ -2965,6 +2965,7 @@ logic vụ việc thì vẫn thực thi gửi quà tặng cho khách". Quà lấ
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
 | V5.16-1 | Từ khóa nhận quà là "QUÀ": khách reply tin quà rồi soạn chữ QUÀ, hoặc gõ "@&lt;tên trợ lý> QUÀ". Hiểu mọi kiểu gõ cùng mạch nghĩa: QUA, Quạ, Quả, nhận quà, quà tặng, xin quà, Quà AI, hoa thường lẫn lộn, không dấu. Không nhầm với "hay quá", "hôm qua", "gửi qua Zalo", "kết quả" | code `apps/gifts/keywords.py` |
+| V5.16-1b | Tin thật từ Zalo mang sẵn phần "@Tên Trợ Lý" ở đầu, mà tên hiển thị trên Zalo ("Tro Ly Sonai") khác tên trợ lý đặt trong nhóm ("AI SoNai"). Phải bóc phần @ ra trước khi xét từ khóa, và lấy cả tên hiển thị của kênh làm tên trợ lý | code `apps/gifts/keywords.py` (strip_mentions) + `apps/gifts/services.py` (gift_names) |
 | V5.16-2 | Khách reply chữ QUÀ dưới tin quà nào thì nhận đúng món đó (nhận ra qua tin được trích dẫn); không trích dẫn tin nào thì nhận món mới nhất | code `apps/gifts/services.py` (item_for_message) |
 | V5.16-3 | Mỗi lượt gửi có thể gồm 2-3 món cho 2-3 phòng ban khác nhau (giai đoạn đầu để thu hút), mỗi món là MỘT tin riêng để người phòng nào đọc tin phòng đó; khi nhóm đã quen thì rút về 1 món/lượt | code `apps/gifts` (GiftPostItem, `GiftProgram.gifts_per_slot`) |
 | V5.16-4 | Một món quà chỉ được gửi đúng một lần, không bao giờ gửi lại (tránh phản cảm). Kho hết món hợp phòng ban nào thì lượt đó phòng ấy nghỉ, không bịa quà, không gửi lại món cũ | code `apps/gifts/rotation.py` (chỉ chọn quà `posted_count = 0`) |

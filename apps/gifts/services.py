@@ -35,10 +35,18 @@ class GiftFlowError(Exception):
 
 
 def gift_names(group) -> list[str]:
-    """Tên trợ lý trong nhóm đó, để "@AI SoNai QUÀ" được hiểu là xin quà."""
+    """Tên trợ lý trong nhóm đó, để "@AI SoNai QUÀ" được hiểu là xin quà.
+
+    Tên hiển thị trên Zalo (ví dụ "Tro Ly Sonai") thường KHÁC tên trợ lý đặt trong nhóm
+    ("AI SoNai"), mà khách @ theo tên hiển thị - nên phải lấy cả hai.
+    """
+    channel = getattr(group, "channel", None)
+    config = getattr(channel, "config", None) or {}
     return [
         (getattr(group, "assistant_name", "") or ""),
         group_assistant_name(group.tenant, group),
+        str(config.get("zalo_display_name") or ""),
+        (getattr(channel, "name", "") or ""),
     ]
 
 

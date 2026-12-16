@@ -317,6 +317,25 @@ def test_the_gift_word_is_recognised_however_it_is_typed():
         assert not services.is_gift_request(text, group), text
 
 
+def test_the_gift_word_is_recognised_after_a_zalo_mention():
+    """Lỗi thật 16/12: anh Sơn @ trợ lý theo TÊN HIỂN THỊ trên Zalo ("Tro Ly Sonai"), khác
+    tên trợ lý đặt trong nhóm ("AI SoNai"), nên tin "@Tro Ly Sonai QUÀ" bị bỏ qua và AI trả
+    lời thường. Mention phải được bóc ra trước khi xét từ khóa."""
+    group = _group()
+    for text in (
+        "@Tro Ly Sonai QUÀ",
+        "@Tro Ly Sonai quà",
+        "@Tro Ly Sonai cho em xin quà với",
+        "@Nguyễn Thế Sơn @Tro Ly Sonai QUÀ",
+    ):
+        assert services.is_gift_request(text, group), text
+    for text in (
+        "@Tro Ly Sonai bài này hay quá",
+        "@Tro Ly Sonai cho anh hỏi chút",
+    ):
+        assert not services.is_gift_request(text, group), text
+
+
 def test_stop_command_only_fires_on_the_shouted_word():
     assert services.is_stop_command("DỪNG")
     assert services.is_stop_command("mọi người ơi DỪNG lại nhé")  # còn chữ DỪNG viết hoa

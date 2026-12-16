@@ -117,17 +117,65 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", plain)).strip()
 
 
+#: Từ không bao giờ là một phần của tên được @, nên mention dừng ở đây.
+STOP_MENTION_WORDS = {
+    "qua",
+    "xin",
+    "nhan",
+    "tang",
+    "cho",
+    "em",
+    "minh",
+    "toi",
+    "tui",
+    "anh",
+    "chi",
+    "con",
+    "muon",
+    "lay",
+    "can",
+    "dung",
+}
+
+
+def strip_mentions(text: str) -> str:
+    """Bỏ phần "@Tên Trợ Lý" khỏi tin.
+
+    Zalo gửi mention về dưới dạng chữ thường ("@Tro Ly Sonai QUÀ"), mà tên hiển thị trên
+    Zalo có thể khác tên trợ lý đã đặt trong nhóm, nên không thể chỉ dựa vào danh sách tên.
+    Ở đây bỏ chữ bắt đầu bằng "@" cùng các chữ viết hoa đi liền sau nó - dừng lại ngay khi
+    gặp một chữ mang nghĩa xin quà ("QUÀ", "XIN"...) để không nuốt mất từ khóa.
+    """
+    tokens = (text or "").split()
+    kept: list[str] = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if not token.startswith("@"):
+            kept.append(token)
+            i += 1
+            continue
+        i += 1  # bỏ chính chữ có "@"
+        while i < len(tokens):
+            nxt = tokens[i]
+            plain = normalize(nxt)
+            if not plain or plain in STOP_MENTION_WORDS or not nxt[:1].isupper():
+                break
+            i += 1
+    return " ".join(kept)
+
+
 def _tokens_without_names(text: str, names=()) -> list[str]:
     """Bỏ tên trợ lý khỏi tin, vì "@AI SoNai QUÀ" là gõ đúng cú pháp anh dặn."""
     name_tokens = set()
     for name in names:
         name_tokens.update(normalize(name).split())
-    return [t for t in normalize(text).split() if t and t not in name_tokens]
+    return [t for t in normalize(strip_mentions(text)).split() if t and t not in name_tokens]
 
 
 def is_gift_request(text: str, names=()) -> bool:
     """Tin này có phải là xin quà không."""
-    plain = normalize(text)
+    plain = normalize(strip_mentions(text))
     if GIFT_WORD not in plain.split():
         return False
     if any(phrase in plain for phrase in NOT_ASK_PHRASES):
