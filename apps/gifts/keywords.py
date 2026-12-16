@@ -105,67 +105,9 @@ FILLERS = {
     "y",
 }
 
-#: Cụm nói rõ là bảo trợ lý dừng, rõ nghĩa kể cả trong câu dài.
-CLEAR_STOP_PHRASES = (
-    "dung gui",
-    "dung dang",
-    "dung tang qua",
-    "dung gui qua",
-    "dung nhan qua",
-    "ngung gui",
-    "ngung dang",
-)
-
-#: Cụm có chữ "dừng"/"dung" nhưng không phải bảo trợ lý dừng.
-NOT_STOP_PHRASES = (
-    "dung xe",
-    "dung lai xe",
-    "su dung",
-    "dung duoc",
-    "dung cu",
-    "dung thu",
-    "khong dung",
-    "dung hang",
-    "dung tien",
-    "dung chung",
-    "dung sai",
-    "dung roi",
-    "dung la",
-    "dung y",
-    "dung gio",
-    "dung hen",
-    "dung nguoi",
-    "dung cach",
-)
-
-#: Từ đệm cho lệnh dừng - có mặt cũng không làm tin mất nghĩa "bảo em dừng".
-STOP_FILLERS = {
-    "a",
-    "thoi",
-    "nua",
-    "trong",
-    "nhom",
-    "ak",
-    "anh",
-    "chi",
-    "cho",
-    "em",
-    "nhe",
-    "nha",
-    "oi",
-    "minh",
-    "lai",
-    "di",
-    "voi",
-    "giup",
-    "lam on",
-    "ban",
-    "bot",
-    "ai",
-    "zalo",
-    "nay",
-    "day",
-}
+#: Lệnh dừng của thành viên: anh Sơn chốt 17/12/2026 GIỮ NGUYÊN chữ DỪNG viết hoa, để một
+#: câu đời thường có chữ "dừng" không tắt chương trình của cả nhóm.
+STOP_PATTERN = re.compile(r"(?:^|\s)(DỪNG|DUNG LAI|DỪNG LẠI)(?:$|[\s.!,])")
 
 
 def has_phrase(plain: str, phrase: str) -> bool:
@@ -258,23 +200,8 @@ def is_gift_request(text: str, names=()) -> bool:
 def is_stop_command(text: str, names=()) -> bool:
     """Thành viên bảo trợ lý dừng đăng trong nhóm này.
 
-    Anh Sơn 16/12/2026: chữ DỪNG phải hiểu linh hoạt như chữ QUÀ, vì "khách bảo dừng mà không
-    dừng được thì mất lòng". Nhận cả chữ thường, không dấu, có từ đệm; nhưng không bắt nhầm
-    "dừng xe", "sử dụng", "đúng rồi" (bỏ dấu cũng thành "dung").
+    Anh Sơn chốt 17/12/2026 (thẻ quyết định): chỉ chữ DỪNG VIẾT HOA mới dừng. Bản nới cho chữ
+    thường đã được gỡ bỏ, vì "dừng xe", "dừng lại chỗ kia" dễ tắt nhầm chương trình cả nhóm.
+    ``names`` giữ lại cho khớp chữ ký, không dùng tới.
     """
-    plain = normalize(strip_mentions(text))
-    tokens = plain.split()
-    if "dung" not in tokens and "ngung" not in tokens:
-        return False
-    if any(has_phrase(plain, phrase) for phrase in NOT_STOP_PHRASES):
-        return False
-    if any(has_phrase(plain, phrase) for phrase in CLEAR_STOP_PHRASES):
-        return True
-    # "dừng lại", "thôi dừng" chỉ tính khi cả tin không còn ý nào khác, để câu đời thường
-    # như "dừng lại chỗ kia rồi gọi anh" không tắt chương trình của cả nhóm.
-    rest = [
-        t
-        for t in _tokens_without_names(text, names)
-        if t not in STOP_FILLERS and t not in {"dung", "ngung"}
-    ]
-    return not rest
+    return bool(STOP_PATTERN.search(text or ""))
