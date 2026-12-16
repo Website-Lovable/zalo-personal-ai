@@ -18,7 +18,14 @@ from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
 from apps.groups.persona import group_assistant_name, group_intro
 
 from . import keywords
-from .compose import SLOT_ORDER, build_post_text, delivery_text, invite_text, text_for_group
+from .compose import (
+    SLOT_ORDER,
+    build_post_text,
+    delivery_text,
+    intro_text,
+    invite_text,
+    text_for_group,
+)
 from .models import GiftPost, GiftPostItem, GiftProgram, GiftRequest
 from .rotation import departments_for, gifts_already_scheduled, pick_gift, week_start
 
@@ -150,6 +157,58 @@ def approve_week(tenant, week: date, *, by_token: str = "") -> list[GiftPost]:
             post.skip_reason = ""
             post.save(update_fields=["status", "approved_at", "skip_reason", "updated_at"])
     return posts
+
+
+def introduce_group(group: ZaloGroup) -> str:
+    """Tin tự giới thiệu lần đầu vào một nhóm, có nhắc cả nhóm (@All).
+
+    Chỉ gửi đúng một lần cho mỗi nhóm (``ZaloGroup.introduced_at``): một nhóm bị chào hai lần
+    đọc như spam. Trả về mã tin của Zalo, hoặc chuỗi rỗng nếu nhóm đã được chào rồi.
+    """
+    if group.introduced_at:
+        return ""
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        raise GiftFlowError("Kênh Zalo cá nhân chưa được cài đặt.") from None
+
+    text = text_for_group(
+        intro_text(),
+        group_intro(group.tenant, group),
+        group_assistant_name(group.tenant, group),
+    )
+    try:
+        result = get_adapter().send_group_text(
+            group.channel,
+            group.zalo_group_id,
+            text,
+            mention_uid="-1",
+            mention_name="All",
+        )
+    except RestrictionDetected as exc:
+        raise GiftFlowError(f"Zalo có dấu hiệu hạn chế: {exc}") from exc
+    except SidecarError as exc:
+        raise GiftFlowError(f"Không gửi được: {exc}") from exc
+    if not result.ok:
+        raise GiftFlowError(result.error or "Gửi thất bại.")
+    GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        zalo_msg_id=str(result.message_id)[:100],
+        zalo_cli_msg_id=str(result.cli_message_id)[:100],
+        text=text,
+        idempotency_key=f"zalogroup-out:intro:{group.pk}"[:255],
+        zalo_timestamp=timezone.now(),
+        data_origin=group.data_origin,
+    )
+    group.introduced_at = timezone.now()
+    group.save(update_fields=["introduced_at", "updated_at"])
+    return str(result.message_id)
 
 
 def post_item_to_group(item: GiftPostItem, group: ZaloGroup) -> str:

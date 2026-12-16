@@ -138,6 +138,20 @@ def post_gift_slot(slot: str) -> None:
 
 
 @shared_task(ignore_result=True)
+def introduce_group_task(group_id: int) -> None:
+    """Chào nhóm mới một lần, ngay khi chủ bật tự động gửi cho nhóm đó."""
+    group = ZaloGroup.objects.select_related("channel", "tenant").filter(pk=group_id).first()
+    if group is None or group.introduced_at or not group.auto_send or not group.is_active:
+        return
+    if not services.program_enabled(group.tenant):
+        return
+    try:
+        services.introduce_group(group)
+    except services.GiftFlowError as exc:
+        logger.warning("Could not introduce in group %s: %s", group.pk, exc)
+
+
+@shared_task(ignore_result=True)
 def post_gift_tuesday() -> None:
     post_gift_slot(GiftPost.Slot.TUE)
 
