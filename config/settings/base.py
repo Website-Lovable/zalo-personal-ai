@@ -614,7 +614,30 @@ AI_POEM_CHECK_ENABLED = env("AI_POEM_CHECK_ENABLED", "true").lower() == "true"
 AI_FORMAT_CHECK_ENABLED = env_bool("AI_FORMAT_CHECK_ENABLED", True)
 # Bộ não V5.0 Phần 5.2.4: on a consultant channel, once a customer is in conversation the
 # randomised "human" delay is capped so a lead is not lost waiting minutes. 0 = no cap.
-AI_CONSULTANT_MAX_DELAY_SECONDS = int(env("AI_CONSULTANT_MAX_DELAY_SECONDS", "15"))
+# V5.13 raised it from 15 s to 60 s so a long reply can take its natural typing time.
+AI_CONSULTANT_MAX_DELAY_SECONDS = int(env("AI_CONSULTANT_MAX_DELAY_SECONDS", "60"))
+# V5.13 (anh Sơn 16/12/2026 "gửi quá nhanh"): the wait follows the length of the reply, like
+# a person typing it: a short read (READ_MIN-MAX), then CHARS_PER_SECOND with +/- JITTER.
+# Heavy work (picture, poem, song, video, web lookup) adds HEAVY_EXTRA_MIN-MAX. "Typing..."
+# shows for the whole wait. False = the V5.9 ranges below.
+AI_PERSONAL_REPLY_PACE_BY_LENGTH = env_bool("AI_PERSONAL_REPLY_PACE_BY_LENGTH", True)
+AI_PERSONAL_REPLY_READ_MIN_SECONDS = float(env("AI_PERSONAL_REPLY_READ_MIN_SECONDS", "2"))
+AI_PERSONAL_REPLY_READ_MAX_SECONDS = float(env("AI_PERSONAL_REPLY_READ_MAX_SECONDS", "4"))
+AI_PERSONAL_REPLY_CHARS_PER_SECOND = float(env("AI_PERSONAL_REPLY_CHARS_PER_SECOND", "5"))
+AI_PERSONAL_REPLY_JITTER = float(env("AI_PERSONAL_REPLY_JITTER", "0.2"))
+AI_PERSONAL_REPLY_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_MAX_SECONDS", "60"))
+AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS = float(
+    env("AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS", "8")
+)
+AI_PERSONAL_REPLY_HEAVY_EXTRA_MAX_SECONDS = float(
+    env("AI_PERSONAL_REPLY_HEAVY_EXTRA_MAX_SECONDS", "20")
+)
+AI_PERSONAL_REPLY_HEAVY_MAX_SECONDS = int(env("AI_PERSONAL_REPLY_HEAVY_MAX_SECONDS", "90"))
+# After the draft is ready the customer still sees "typing..." for at least this share of the
+# typing time (a slow model never makes a long reply pop out at once).
+AI_PERSONAL_REPLY_TYPING_AFTER_DRAFT_SHARE = float(
+    env("AI_PERSONAL_REPLY_TYPING_AFTER_DRAFT_SHARE", "0.6")
+)
 # V5.9 (owner 13/12/2026 "thời gian phản hồi khá lâu"): ranges cut from 5-10 s / 2-5 min /
 # stranger 20 s to 3-6 s / 8-15 s / 5 s, measured from the contact's message (model time
 # counts towards it), and the floor after the draft from 5 s to 2 s.
@@ -632,7 +655,8 @@ AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS = int(env("AI_PERSONAL_REPLY_STRANGER_MIN
 AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD = int(
     env("AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD", "80")
 )
-ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "5"))
+# Zalo hides "typing..." a few seconds after the last signal: refresh it every N seconds.
+ZALO_PERSONAL_TYPING_PULSE_SECONDS = int(env("ZALO_PERSONAL_TYPING_PULSE_SECONDS", "4"))
 # Personal Zalo: the model may add one Zalo sticker (by keyword) after a reply.
 AI_STICKERS_ENABLED = env("AI_STICKERS_ENABLED", "true").lower() == "true"
 
