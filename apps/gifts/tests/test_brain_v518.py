@@ -272,3 +272,66 @@ def test_a_thank_you_from_someone_who_never_got_a_gift_is_left_to_the_ai():
 
     message = MessageFactory(conversation=conversation, content="cảm ơn em nhé")
     assert closing.handle_thanks(message, conversation) is False
+
+
+# --- lấy file quà từ Drive (đường chạy thật, không gọi ra mạng) -------------------------
+
+
+def _drive_stub(monkeypatch, handler):
+    """Thay đường ra mạng bằng một máy chủ giả, nhưng vẫn chạy đúng mã tải thật.
+
+    Phải chạy đúng mã đó: bản đầu dùng nhầm thư viện ``requests`` (dự án chỉ cài ``httpx``),
+    CI vẫn xanh vì test tắt hẳn đường tải, mà trên máy thật thì chết ngay (PC-02 17/12/2026).
+    """
+    import contextlib
+
+    import httpx
+
+    @contextlib.contextmanager
+    def stream(method, url, **kwargs):
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            with client.stream(method, url) as response:
+                yield response
+
+    monkeypatch.setattr(httpx, "stream", stream)
+
+
+def test_the_gift_file_is_fetched_from_drive_once_and_then_kept(monkeypatch, settings):
+    import httpx
+
+    settings.GIFT_FILE_FETCH_FROM_DRIVE = True
+    group = _group()
+    _, item = _sent_post(group, with_file=False)
+    asked = []
+
+    def handler(request):
+        asked.append(str(request.url))
+        return httpx.Response(200, content=b"<html>B-015 tai tu drive</html>")
+
+    _drive_stub(monkeypatch, handler)
+    data, name = gift_bytes(item.gift)
+    assert data == b"<html>B-015 tai tu drive</html>"
+    assert name.endswith(".html")
+    assert "1abcdefghijklmnopqrstuvwxyz" in asked[0]  # mã tách từ chính link quà
+
+    # Lần sau dùng bản đã lưu, không ra Drive nữa.
+    item.gift.refresh_from_db()
+    asked.clear()
+    assert gift_bytes(item.gift)[0] == b"<html>B-015 tai tu drive</html>"
+    assert asked == []
+
+
+def test_a_gift_not_shared_with_anyone_with_link_is_not_sent_as_a_broken_file(
+    monkeypatch, settings
+):
+    import httpx
+
+    settings.GIFT_FILE_FETCH_FROM_DRIVE = True
+    group = _group()
+    _, item = _sent_post(group, with_file=False)
+
+    def handler(request):
+        return httpx.Response(200, content=b"<html>...accounts.google.com/ServiceLogin...</html>")
+
+    _drive_stub(monkeypatch, handler)
+    assert gift_bytes(item.gift) is None
