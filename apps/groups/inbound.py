@@ -49,6 +49,7 @@ def handle_group_message(channel, event) -> bool:
             "group": group,
             "direction": direction,
             "zalo_msg_id": msg.message_id[:100],
+            "zalo_cli_msg_id": (getattr(msg, "cli_message_id", "") or "")[:100],
             "from_zalo_uid": msg.sender_id[:64],
             "from_name": msg.sender_name[:255],
             "text": msg.text or "",

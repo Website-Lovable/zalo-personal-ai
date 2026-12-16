@@ -54,6 +54,9 @@ class AdapterSendResult:
     ok: bool
     message_id: str = ""
     error: str = ""
+    #: Zalo đánh hai mã cho cùng một tin: ``message_id`` (mã máy chủ) và mã của máy gửi.
+    #: Tin trích dẫn do Zalo gửi về mang mã thứ hai, nên phải lưu lại mới tra ngược được.
+    cli_message_id: str = ""
 
 
 class RestrictionDetected(Exception):
@@ -151,6 +154,7 @@ class PersonalSessionAdapter(ABC):
         mention_uid: str = "",
         mention_name: str = "",
         quote_msg_id: str = "",
+        quote_cli_msg_id: str = "",
         quote_from_id: str = "",
         quote_text: str = "",
         quote_ts_ms: int = 0,
@@ -283,7 +287,11 @@ class SidecarAdapter(PersonalSessionAdapter):
         if data.get("restriction"):
             raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
         if status == 200 and data.get("ok"):
-            return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
+            return AdapterSendResult(
+                ok=True,
+                message_id=str(data.get("message_id", "")),
+                cli_message_id=str(data.get("cli_message_id", "")),
+            )
         return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
 
     def ensure_session(self, channel) -> str:
@@ -378,6 +386,7 @@ class SidecarAdapter(PersonalSessionAdapter):
         mention_uid="",
         mention_name="",
         quote_msg_id="",
+        quote_cli_msg_id="",
         quote_from_id="",
         quote_text="",
         quote_ts_ms=0,
@@ -390,6 +399,7 @@ class SidecarAdapter(PersonalSessionAdapter):
         if quote_msg_id:
             payload["quote"] = {
                 "msg_id": quote_msg_id,
+                "cli_msg_id": quote_cli_msg_id or quote_msg_id,
                 "from_id": quote_from_id,
                 "text": quote_text[:500],
                 "ts": quote_ts_ms,
@@ -401,7 +411,11 @@ class SidecarAdapter(PersonalSessionAdapter):
         if data.get("restriction"):
             raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
         if status == 200 and data.get("ok"):
-            return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
+            return AdapterSendResult(
+                ok=True,
+                message_id=str(data.get("message_id", "")),
+                cli_message_id=str(data.get("cli_message_id", "")),
+            )
         return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
 
     def list_groups(self, channel) -> list[dict]:

@@ -77,7 +77,7 @@ class GiftProgrammeView(APIView):
 
     @extend_schema(request=None, responses=GiftPostSerializer(many=True))
     def post(self, request):
-        """Soạn lịch tuần sau ngay bây giờ (không chờ 9h thứ Sáu) hoặc duyệt cả 2 bài."""
+        """Soạn lịch tuần này ngay bây giờ (không chờ 15h thứ Hai) hoặc duyệt cả 3 bài."""
         tenant = get_request_tenant(request)
         week = week_start(timezone.localdate() + timedelta(days=7))
         action = str(request.data.get("action") or "plan")

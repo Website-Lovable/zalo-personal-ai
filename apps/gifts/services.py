@@ -11,13 +11,14 @@ import secrets
 from datetime import date, timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
 from apps.groups.persona import group_assistant_name, group_intro
 
 from . import keywords
-from .compose import build_post_text, delivery_text, invite_text, text_for_group
+from .compose import SLOT_ORDER, build_post_text, delivery_text, invite_text, text_for_group
 from .models import GiftPost, GiftPostItem, GiftProgram, GiftRequest
 from .rotation import departments_for, gifts_already_scheduled, pick_gift, week_start
 
@@ -68,28 +69,30 @@ def eligible_groups(tenant) -> list[ZaloGroup]:
 
 
 def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
-    """Soạn (hoặc lấy lại) 2 lượt quà của một tuần, mỗi lượt vài món cho vài phòng ban.
+    """Soạn (hoặc lấy lại) 3 lượt quà của một tuần: 9h thứ Ba, thứ Năm, thứ Bảy.
 
-    Không gửi gì, chỉ ghi lịch ở trạng thái nháp chờ anh Sơn duyệt. Số món mỗi lượt lấy từ
-    ``GiftProgram.gifts_per_slot`` (giai đoạn đầu 2-3 món cho 2-3 phòng ban, sau rút về 1).
-    Quà đã gửi một lần thì không bao giờ được chọn lại.
+    Không gửi gì, chỉ ghi lịch ở trạng thái nháp chờ anh Sơn duyệt. Mỗi lượt MỘT món cho MỘT
+    phòng ban (anh Sơn 16/12: "tốt nhất là chỉ nên gửi 1 tin nhắn 1 quà thôi"); muốn nhiều hơn
+    thì chỉnh ``GiftProgram.gifts_per_slot``. Quà đã gửi một lần không bao giờ được chọn lại.
     """
-    week = week or week_start(timezone.localdate() + timedelta(days=3))
+    week = week or week_start(timezone.localdate())
     existing = list(GiftPost.objects.filter(tenant=tenant, week_start=week))
     if existing:
         return sorted(existing, key=lambda post: post.slot)
     program = GiftProgram.for_tenant(tenant)
     per_slot = max(1, program.gifts_per_slot)
-    mon_deps, thu_deps = departments_for(week, per_slot)
+    slot_departments = departments_for(week, per_slot)
     used: list[int] = gifts_already_scheduled(tenant)
     posts: list[GiftPost] = []
     sent_so_far = GiftPostItem.objects.filter(
         tenant=tenant, post__status=GiftPost.Status.SENT
     ).count()
-    for slot, departments, next_departments in (
-        (GiftPost.Slot.MON, mon_deps, thu_deps),
-        (GiftPost.Slot.THU, thu_deps, ()),
-    ):
+    plan = []
+    for position, slot in enumerate(SLOT_ORDER):
+        following = slot_departments[position + 1] if position + 1 < len(SLOT_ORDER) else ()
+        next_slot = SLOT_ORDER[position + 1] if position + 1 < len(SLOT_ORDER) else ""
+        plan.append((slot, slot_departments[position], following, next_slot))
+    for slot, departments, next_departments, next_slot in plan:
         post = GiftPost.objects.create(
             tenant=tenant,
             week_start=week,
@@ -119,6 +122,7 @@ def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
                     slot=slot,
                     department=department,
                     next_department=next_departments[0] if next_departments else "",
+                    next_slot=next_slot,
                     number=sent_so_far,
                 ),
                 data_origin=gift.data_origin,
@@ -184,6 +188,7 @@ def post_item_to_group(item: GiftPostItem, group: ZaloGroup) -> str:
         group=group,
         direction=GroupMessage.Direction.OUTBOUND,
         zalo_msg_id=str(result.message_id)[:100],
+        zalo_cli_msg_id=str(result.cli_message_id)[:100],
         text=text,
         # Mã tin này là chìa khoá: khách reply chữ QUÀ dưới tin nào thì nhận đúng món đó.
         idempotency_key=f"{GIFT_SENT_PREFIX}{item.pk}:{group.pk}"[:255],
@@ -198,12 +203,17 @@ def item_for_message(group: ZaloGroup, message: GroupMessage, now=None) -> GiftP
     """Khách xin món nào: ưu tiên tin quà mà họ reply vào, nếu không thì món mới nhất."""
     now = now or timezone.now()
     if message.quote_msg_id:
-        quoted = GroupMessage.objects.filter(
-            group=group,
-            direction=GroupMessage.Direction.OUTBOUND,
-            zalo_msg_id=message.quote_msg_id,
-            idempotency_key__startswith=GIFT_SENT_PREFIX,
-        ).first()
+        # Zalo trả tin trích dẫn theo mã của máy gửi (``cliMsgId``), còn lúc gửi mình nhận
+        # được mã máy chủ (``msgId``) - phải tra cả hai, nếu không không bao giờ khớp.
+        quoted = (
+            GroupMessage.objects.filter(
+                group=group,
+                direction=GroupMessage.Direction.OUTBOUND,
+                idempotency_key__startswith=GIFT_SENT_PREFIX,
+            )
+            .filter(Q(zalo_msg_id=message.quote_msg_id) | Q(zalo_cli_msg_id=message.quote_msg_id))
+            .first()
+        )
         if quoted is not None:
             item_id = quoted.idempotency_key[len(GIFT_SENT_PREFIX) :].split(":")[0]
             item = (
@@ -270,6 +280,7 @@ def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
             mention_uid=request.zalo_uid,
             mention_name=request.member_name or "anh chị",
             quote_msg_id=message.zalo_msg_id,
+            quote_cli_msg_id=message.zalo_cli_msg_id,
             quote_from_id=message.from_zalo_uid,
             quote_text=message.text,
             quote_ts_ms=int(message.zalo_timestamp.timestamp() * 1000)
@@ -289,6 +300,7 @@ def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
         group=group,
         direction=GroupMessage.Direction.OUTBOUND,
         zalo_msg_id=str(result.message_id)[:100],
+        zalo_cli_msg_id=str(result.cli_message_id)[:100],
         text=text,
         idempotency_key=f"zalogroup-out:invite:{request.pk}"[:255],
         zalo_timestamp=timezone.now(),

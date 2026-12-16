@@ -1,4 +1,4 @@
-"""Lịch chương trình quà: 9h thứ Hai / thứ Năm đăng bài, 9h thứ Sáu gửi chủ link duyệt.
+"""Lịch chương trình quà: 9h thứ Ba / thứ Năm / thứ Bảy đăng bài, 15h thứ Hai gửi chủ link duyệt.
 
 Giờ ở đây là giờ Việt Nam (``TIME_ZONE``). Nếu máy tắt đúng 9h thì lượt đó BỎ, không đăng bù
 muộn, và chủ được báo trước 9h15 (quyết định của chủ 16/12/2026).
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import random
-from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
@@ -44,12 +43,12 @@ def approval_url(post: GiftPost) -> str:
 
 @shared_task(ignore_result=True)
 def prepare_weekly_approval() -> None:
-    """9h thứ Sáu: soạn 2 bài của tuần sau và nhắn chủ một link duyệt cả hai."""
+    """15h thứ Hai: soạn 3 bài của chính tuần đó và nhắn chủ một link duyệt cả ba."""
     for tenant in _tenants_with_groups():
         program = GiftProgram.for_tenant(tenant)
         if not program.weekly_approval_enabled or not program.posts_enabled:
             continue
-        week = week_start(timezone.localdate() + timedelta(days=3))
+        week = week_start(timezone.localdate())
         try:
             posts = services.plan_week(tenant, week)
         except services.GiftFlowError as exc:
@@ -58,7 +57,7 @@ def prepare_weekly_approval() -> None:
         if all(post.status != GiftPost.Status.DRAFT for post in posts):
             continue
         lines = [
-            f"🎁 Quà AI tuần {week.strftime('%d/%m')} - anh duyệt giúp em cả 2 bài:",
+            f"🎁 Quà AI tuần {week.strftime('%d/%m')} - anh duyệt giúp em cả 3 bài:",
         ]
         for post in posts:
             for item in post.items.select_related("gift"):
@@ -66,7 +65,7 @@ def prepare_weekly_approval() -> None:
             if not post.items.exists():
                 lines.append(f"• {post.get_slot_display()}: {post.skip_reason or 'không có quà'}")
         lines.append("")
-        lines.append(f"Bấm vào đây để duyệt cả hai: {approval_url(posts[0])}")
+        lines.append(f"Bấm vào đây để duyệt cả ba: {approval_url(posts[0])}")
         lines.append("")
         lines.append(weekly_report_text(tenant))
         status = services.notify_owner(tenant, "\n".join(lines))
@@ -139,13 +138,18 @@ def post_gift_slot(slot: str) -> None:
 
 
 @shared_task(ignore_result=True)
-def post_gift_monday() -> None:
-    post_gift_slot(GiftPost.Slot.MON)
+def post_gift_tuesday() -> None:
+    post_gift_slot(GiftPost.Slot.TUE)
 
 
 @shared_task(ignore_result=True)
 def post_gift_thursday() -> None:
     post_gift_slot(GiftPost.Slot.THU)
+
+
+@shared_task(ignore_result=True)
+def post_gift_saturday() -> None:
+    post_gift_slot(GiftPost.Slot.SAT)
 
 
 @shared_task(ignore_result=True)

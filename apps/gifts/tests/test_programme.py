@@ -67,19 +67,23 @@ def _inbound(group, text, uid="u9", name="Chị Hoa", msg_id="m1"):
 # --- xoay vòng và soạn bài ------------------------------------------------------------
 
 
-def test_rota_covers_four_weeks_without_repeating_a_pair():
-    weeks = [departments_for(date(2026, 12, 21) + timedelta(days=7 * i)) for i in range(4)]
-    pairs = sorted((mon[0], thu[0]) for mon, thu in weeks)
-    assert pairs == sorted(ROTA)
-    # Tuần thứ 5 quay lại đầu vòng.
-    assert departments_for(date(2026, 12, 21) + timedelta(days=28)) == weeks[0]
+def test_each_week_has_three_slots_of_different_departments():
+    """Anh Sơn 16/12: 3 lượt một tuần (thứ Ba, thứ Năm, thứ Bảy), mỗi lượt một phòng ban."""
+    slots = departments_for(date(2026, 12, 21))
+    assert len(slots) == 3
+    assert all(len(slot) == 1 for slot in slots)
+    assert len({slot[0] for slot in slots}) == 3  # trong một tuần không phòng nào lặp
+    # Tuần sau vòng xoay dịch đi, tuần thứ 5 quay lại đầu vòng.
+    assert departments_for(date(2026, 12, 28)) != slots
+    assert departments_for(date(2026, 12, 21) + timedelta(days=28)) == slots
+    assert {dep for pair in ROTA for dep in pair} >= {slot[0] for slot in slots}
 
 
-def test_two_gifts_a_slot_never_names_the_same_department_twice():
-    """16/12: giai đoạn đầu mỗi lượt gửi 2-3 quà cho 2-3 phòng ban khác nhau."""
-    mon, thu = departments_for(date(2026, 12, 21), 3)
-    assert len(mon) == len(thu) == 3
-    assert len(set(mon) | set(thu)) == 6  # 6 phòng, không phòng nào trùng trong cùng tuần
+def test_more_than_one_gift_a_slot_never_names_the_same_department_twice():
+    """Vẫn chỉnh lên 2 món/lượt được, khi đó các phòng ban trong tuần không được trùng nhau."""
+    slots = departments_for(date(2026, 12, 21), 2)
+    assert [len(slot) for slot in slots] == [2, 2, 2]
+    assert len({dep for slot in slots for dep in slot}) == 6
 
 
 def test_week_start_is_always_monday():
@@ -109,9 +113,14 @@ def test_post_text_only_uses_the_gift_row_and_never_writes_at_all_itself():
     tenant = TenantFactory()
     gift = _gift(tenant)
     text = build_post_text(
-        gift, slot=GiftPost.Slot.MON, department="Kinh doanh", next_department="Kế toán", number=3
+        gift,
+        slot=GiftPost.Slot.TUE,
+        department="Kinh doanh",
+        next_department="Kế toán",
+        next_slot=GiftPost.Slot.THU,
+        number=3,
     )
-    assert "Quà AI 9h Thứ Hai · Quà số 03 · Dành cho phòng Kinh doanh" in text
+    assert "Quà AI 9h Thứ Ba · Quà số 03 · Dành cho phòng Kinh doanh" in text
     assert gift.title in text
     assert "soạn chữ QUÀ" in text
     assert "Thứ Năm tới: quà cho phòng Kế toán." in text
@@ -124,21 +133,26 @@ def test_post_text_only_uses_the_gift_row_and_never_writes_at_all_itself():
 # --- lịch tuần và duyệt ---------------------------------------------------------------
 
 
-def test_plan_week_makes_two_slots_of_two_gifts_and_waits_for_approval():
+def test_plan_week_makes_three_slots_of_one_gift_and_waits_for_approval():
+    """Anh Sơn 16/12: 3 lượt một tuần (thứ Ba, thứ Năm, thứ Bảy), mỗi lượt MỘT món."""
     tenant = TenantFactory()
     for i in range(6):
         _gift(tenant, f"#S-10{i}", department="Sales")
     posts = services.plan_week(tenant, date(2026, 12, 21))
-    assert [p.slot for p in posts] == [GiftPost.Slot.MON, GiftPost.Slot.THU]
+    assert [p.slot for p in posts] == [
+        GiftPost.Slot.TUE,
+        GiftPost.Slot.THU,
+        GiftPost.Slot.SAT,
+    ]
     items = GiftPostItem.objects.all()
-    assert items.count() == 4  # mặc định 2 quà mỗi lượt
-    assert len({item.gift_id for item in items}) == 4  # không món nào lặp
-    assert len({item.department for item in items}) == 4  # 4 phòng ban khác nhau
+    assert items.count() == 3  # mỗi lượt đúng một món
+    assert len({item.gift_id for item in items}) == 3  # không món nào lặp
+    assert len({item.department for item in items}) == 3  # 3 phòng ban khác nhau
     assert {p.status for p in posts} == {GiftPost.Status.DRAFT}
     assert all(len(p.approval_token) > 20 for p in posts)
     # Gọi lại không tạo thêm lịch
-    assert len(services.plan_week(tenant, date(2026, 12, 21))) == 2
-    assert GiftPost.objects.count() == 2 and GiftPostItem.objects.count() == 4
+    assert len(services.plan_week(tenant, date(2026, 12, 21))) == 3
+    assert GiftPost.objects.count() == 3 and GiftPostItem.objects.count() == 3
 
 
 def test_a_gift_already_scheduled_is_never_picked_again():
@@ -177,7 +191,11 @@ def test_approve_week_approves_both_posts_at_once():
         _gift(tenant, f"#S-40{i}", department="Sales")
     services.plan_week(tenant, date(2026, 12, 21))
     services.approve_week(tenant, date(2026, 12, 21))
-    assert list(GiftPost.objects.values_list("status", flat=True)) == ["approved", "approved"]
+    assert list(GiftPost.objects.values_list("status", flat=True)) == [
+        "approved",
+        "approved",
+        "approved",
+    ]
 
 
 def test_the_approval_link_approves_both_posts_without_logging_in(client):
@@ -188,18 +206,22 @@ def test_the_approval_link_approves_both_posts_without_logging_in(client):
 
     page = client.get(f"/qua-tuan/{posts[0].approval_token}/")
     assert page.status_code == 200
-    assert "Duyệt cả hai bài" in page.content.decode()
+    assert "Duyệt cả ba bài" in page.content.decode()
 
     done = client.post(f"/qua-tuan/{posts[0].approval_token}/")
     assert done.status_code == 200
-    assert list(GiftPost.objects.values_list("status", flat=True)) == ["approved", "approved"]
+    assert list(GiftPost.objects.values_list("status", flat=True)) == [
+        "approved",
+        "approved",
+        "approved",
+    ]
     assert client.get("/qua-tuan/khong-co-token-nay/").status_code == 404
 
 
 # --- đăng bài 9h ----------------------------------------------------------------------
 
 
-def _approved_post(group, slot=GiftPost.Slot.MON, week=None, gifts=4):
+def _approved_post(group, slot=GiftPost.Slot.TUE, week=None, gifts=4):
     tenant = group.tenant
     for i in range(gifts):
         _gift(tenant, f"#S-7{i:02d}", department="Sales")
@@ -443,10 +465,10 @@ def test_owner_sees_the_week_and_can_stop_the_whole_programme(client_a, tenant_a
     week = week_start(timezone.localdate() + timedelta(days=7))
 
     planned = client_a.post("/api/gifts/programme/", {"action": "plan"}, format="json")
-    assert planned.status_code == 200 and len(planned.json()) == 2
+    assert planned.status_code == 200 and len(planned.json()) == 3
 
     data = client_a.get("/api/gifts/programme/").json()
-    assert [p["week_start"] for p in data["next_week"]] == [str(week)] * 2
+    assert [p["week_start"] for p in data["next_week"]] == [str(week)] * 3
     assert data["program"]["posts_enabled"] is True
     assert "Báo cáo tuần" in data["report"]
 
@@ -591,7 +613,7 @@ def test_a_failed_approval_notice_is_not_recorded_as_sent(monkeypatch):
 
     tasks.prepare_weekly_approval()
 
-    assert GiftPost.objects.filter(tenant=group.tenant).count() == 2
+    assert GiftPost.objects.filter(tenant=group.tenant).count() == 3
     assert GiftProgram.for_tenant(group.tenant).last_approval_sent_at is None
 
     monkeypatch.setattr(tasks.services, "notify_owner", lambda tenant, text: "zalo:ok")

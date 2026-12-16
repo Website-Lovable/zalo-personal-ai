@@ -561,17 +561,22 @@ GIFT_PROGRAMME_ENABLED = env("GIFT_PROGRAMME_ENABLED", "true").lower() == "true"
 if GIFT_PROGRAMME_ENABLED:
     from celery.schedules import crontab as _gift_crontab
 
-    CELERY_BEAT_SCHEDULE["gifts-post-monday"] = {
-        "task": "apps.gifts.tasks.post_gift_monday",
-        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=1),
+    CELERY_BEAT_SCHEDULE["gifts-post-tuesday"] = {
+        "task": "apps.gifts.tasks.post_gift_tuesday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=2),
     }
     CELERY_BEAT_SCHEDULE["gifts-post-thursday"] = {
         "task": "apps.gifts.tasks.post_gift_thursday",
         "schedule": _gift_crontab(minute=0, hour=9, day_of_week=4),
     }
+    CELERY_BEAT_SCHEDULE["gifts-post-saturday"] = {
+        "task": "apps.gifts.tasks.post_gift_saturday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=6),
+    }
+    # 15h chiều thứ Hai: nhắn anh link duyệt cả 3 bài của chính tuần đó.
     CELERY_BEAT_SCHEDULE["gifts-weekly-approval"] = {
         "task": "apps.gifts.tasks.prepare_weekly_approval",
-        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=5),
+        "schedule": _gift_crontab(minute=0, hour=15, day_of_week=1),
     }
 
 CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
