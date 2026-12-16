@@ -429,7 +429,8 @@ test("restore keeps a live session instead of opening a second connection", asyn
       return api;
     },
   });
-  const manager = new SessionManager({ createZalo, emit: async () => {} });
+  // No in-place reopen here: this test is about Django restoring after a drop.
+  const manager = new SessionManager({ createZalo, emit: async () => {}, restartDelaysMs: [] });
   const session = JSON.stringify({ cookie: [], imei: "imei-1", userAgent: "UA" });
   assert.deepEqual(manager.state(KEY), { live: false });
   assert.equal((await manager.restore(KEY, session)).ok, true);
@@ -437,7 +438,7 @@ test("restore keeps a live session instead of opening a second connection", asyn
   assert.deepEqual(again, { ok: true, account_id: "acc-1", already: true });
   assert.equal(logins, 1);
   assert.equal(api.listener.started, true);
-  assert.deepEqual(manager.state(KEY), { live: true, account_id: "acc-1" });
+  assert.deepEqual(manager.state(KEY), { live: true, account_id: "acc-1", connected: true, last_alive_at: null, restarts: 0 });
   api.listener.emit("closed", 1006);
   assert.deepEqual(manager.state(KEY), { live: false });
 });
@@ -554,7 +555,9 @@ test("HTTP server rejects unsigned requests and serves signed ones", async () =>
       body: stateBody,
       headers: signedHeaders(SECRET, stateBody),
     });
-    assert.deepEqual(await state.json(), { live: true, account_id: "acc-1" });
+    const stateJson = await state.json();
+    assert.equal(stateJson.live, true);
+    assert.equal(stateJson.account_id, "acc-1");
     api.sendTypingEvent = async () => {};
     const typingBody = Buffer.from(JSON.stringify({ thread_id: "u1" }));
     const typing = await fetch(`${base}/v1/sessions/${KEY}/typing`, {
@@ -848,4 +851,189 @@ test("presence timers start on attach and stop with the session", async () => {
   const after = beats;
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(beats, after);
+});
+
+// --- 15/12/2026: AI went silent until the owner opened Zalo on the phone -------------------
+// The Zalo socket died without a close event, or closed abnormally, and messages sent in the
+// meantime were never seen. Probe + in-place reopen + catch-up.
+
+class ProbeListener extends EventEmitter {
+  constructor({ answers = true } = {}) {
+    super();
+    this.answers = answers;
+    this.starts = 0;
+    this.requests = 0;
+    this.history = [];
+    this.ws = null;
+  }
+  start() {
+    if (this.ws) throw new Error("Already started");
+    this.starts += 1;
+    const ws = { readyState: 1, terminated: false };
+    ws.terminate = () => {
+      ws.terminated = true;
+      this.ws = null;
+      setImmediate(() => this.emit("closed", 1006));
+    };
+    this.ws = ws;
+  }
+  stop() {
+    this.ws = null;
+  }
+  requestOldMessages(type) {
+    this.requests += 1;
+    if (this.answers) setImmediate(() => this.emit("old_messages", this.history, type));
+  }
+}
+
+function userMsg(id, ts, { isSelf = false } = {}) {
+  return {
+    type: 0,
+    threadId: "u1",
+    isSelf,
+    data: { msgId: id, uidFrom: isSelf ? "acc-1" : "u1", dName: "Khách", content: "Alo", ts: String(ts) },
+  };
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("catch-up: messages sent while the socket was down are forwarded, old ones are not", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (_key, event) => events.push(event),
+    catchupMs: 60 * 60_000,
+  });
+  const now = Date.now();
+  manager.attach(KEY, api, "acc-1", { catchupFrom: now - 60 * 60_000 });
+  listener.history = [
+    userMsg("new2", now - 60_000),
+    userMsg("old", now - 2 * 60 * 60_000),
+    userMsg("new1", now - 5 * 60_000),
+    { type: 1, threadId: "g1", data: { msgId: "g", ts: String(now) } },
+  ];
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  assert.deepEqual(
+    events.map((e) => e.message.msg_id),
+    ["new1", "new2"],
+  );
+  assert.ok(events.every((e) => e.message.catchup === true));
+  assert.equal(events[0].message.thread_type, "user");
+  manager.stop(KEY);
+});
+
+test("catch-up after a fresh QR login never reaches back before the login", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (_key, event) => events.push(event),
+    catchupMs: 60 * 60_000,
+  });
+  manager.attach(KEY, api, "acc-1"); // default catchupFrom = now
+  listener.history = [userMsg("before-login", Date.now() - 60_000)];
+  assert.equal(await manager.probe(KEY), "answered");
+  assert.equal(events.length, 0);
+  manager.stop(KEY);
+});
+
+test("a socket that stops answering is reopened in place, without a new login", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (_key, event) => events.push(event),
+    probeTimeoutMs: 10,
+    restartDelaysMs: [0, 0, 0],
+  });
+  manager.attach(KEY, api, "acc-1");
+  assert.equal(await manager.probe(KEY), "answered");
+  listener.answers = false; // half-open: no close event, nothing comes back
+  assert.equal(await manager.probe(KEY), "silent");
+  assert.equal(await manager.probe(KEY), "reopened");
+  await tick();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(listener.starts, 2);
+  assert.equal(manager.state(KEY).live, true);
+  assert.equal(events.length, 0); // no restriction: Django never had to step in
+  manager.stop(KEY);
+});
+
+test("a socket that never answered a probe is left alone", async () => {
+  const listener = new ProbeListener({ answers: false });
+  const api = { listener, getOwnId: () => "acc-1" };
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async () => {},
+    probeTimeoutMs: 5,
+  });
+  manager.attach(KEY, api, "acc-1");
+  for (let i = 0; i < 4; i += 1) assert.equal(await manager.probe(KEY), "silent");
+  assert.equal(listener.starts, 1);
+  manager.stop(KEY);
+});
+
+test("abnormal close reopens in place; only repeated failure tells Django", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (_key, event) => events.push(event),
+    restartDelaysMs: [0, 0],
+  });
+  manager.attach(KEY, api, "acc-1");
+  for (let i = 0; i < 2; i += 1) {
+    listener.ws = null;
+    listener.emit("closed", 1006);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.equal(listener.starts, 3);
+  assert.equal(events.length, 0);
+  listener.ws = null;
+  listener.emit("closed", 1006);
+  assert.equal(manager.state(KEY).live, false);
+  assert.equal(events[0].type, "restriction");
+  assert.equal(events[0].restriction.kind, "disconnected");
+});
+
+test("another Zalo Web/PC taking over (3000) or a kick (3003) is never reopened", async () => {
+  for (const code of [3000, 3003]) {
+    const listener = new ProbeListener();
+    const api = { listener, getOwnId: () => "acc-1" };
+    const events = [];
+    const manager = new SessionManager({
+      createZalo: () => ({}),
+      emit: async (_key, event) => events.push(event),
+      restartDelaysMs: [0],
+    });
+    manager.attach(KEY, api, "acc-1");
+    listener.emit("closed", code);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(listener.starts, 1);
+    assert.equal(events.length, 1);
+  }
+});
+
+test("a restored session catches up over the configured window", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const { createZalo } = fakeZaloFactory(api);
+  const events = [];
+  const manager = new SessionManager({
+    createZalo,
+    emit: async (_key, event) => events.push(event),
+    catchupMs: 3 * 60 * 60_000,
+  });
+  const result = await manager.restore(KEY, JSON.stringify({ cookie: [], imei: "imei-1", userAgent: "UA" }));
+  assert.equal(result.ok, true);
+  listener.history = [userMsg("missed-at-11-26", Date.now() - 2 * 60 * 60_000)];
+  assert.equal(await manager.probe(KEY), "answered");
+  assert.deepEqual(events.map((e) => e.message.msg_id), ["missed-at-11-26"]);
+  manager.stop(KEY);
 });

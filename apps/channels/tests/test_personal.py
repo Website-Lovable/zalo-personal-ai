@@ -1426,3 +1426,49 @@ def test_own_notes_thread_is_not_a_chat(enabled, live):
         "message": {"msg_id": "m1", "thread_id": "fake-zalo-account-1", "text": "🔔 Lead mới"},
     }
     assert get_provider(live).parse_events(payload) == []
+
+
+# --- 15/12/2026: catch-up after a reconnect ------------------------------------------------
+
+
+def _catchup_payload(ts_ms, *, catchup=True, msg_id="m-catchup"):
+    message = {
+        "thread_id": "u-khach",
+        "thread_type": "user",
+        "from_id": "u-khach",
+        "from_name": "Khách",
+        "msg_id": msg_id,
+        "text": "Tôi quan tâm học AI",
+        "ts": ts_ms,
+        "is_self": False,
+    }
+    if catchup:
+        message["catchup"] = True
+    return {"type": "message", "event_id": f"k:{msg_id}", "message": message}
+
+
+def test_catchup_message_after_login_is_kept(enabled, live):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    live.connected_at = timezone.now() - timedelta(days=1)
+    live.save()
+    sent = int((timezone.now() - timedelta(minutes=30)).timestamp() * 1000)
+    events = get_provider(live).parse_events(_catchup_payload(sent))
+    assert len(events) == 1
+    assert events[0].message.text == "Tôi quan tâm học AI"
+    assert events[0].dedupe_key == "m-catchup"  # same id as the live push: never answered twice
+
+
+def test_catchup_never_brings_back_history_from_before_the_login(enabled, live):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    live.connected_at = timezone.now()
+    live.save()
+    sent = int((timezone.now() - timedelta(minutes=30)).timestamp() * 1000)
+    assert get_provider(live).parse_events(_catchup_payload(sent)) == []
+    # A live push with the same age is unaffected (only catch-up is filtered).
+    assert len(get_provider(live).parse_events(_catchup_payload(sent, catchup=False))) == 1

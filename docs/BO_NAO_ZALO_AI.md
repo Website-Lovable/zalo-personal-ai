@@ -3061,6 +3061,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.9-1..3 Online 24/7 (ping có mặt + giữ phiên + lưu cookie mới), nhịp gửi 3-6 s / 8-15 s / người lạ 5 s | code `_personal_human_delay`, sidecar `presenceTick`/`saveSession` | (code, test_brain_v59.py, sidecar.test.js) |
 | V5.10-1 Chọn model theo câu (13/12/2026): câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ thì dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet. Quy tắc trả lời không đổi | code `routing` + `.env` | (code, test_routing.py) |
 | V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
+| V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

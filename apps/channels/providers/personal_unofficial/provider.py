@@ -130,6 +130,11 @@ class PersonalUnofficialProvider(ChannelProvider):
                 sent_at = datetime.fromtimestamp(int(msg["ts"]) / 1000, tz=UTC)
             except (TypeError, ValueError):
                 sent_at = None
+        connected_at = getattr(self.channel, "connected_at", None)
+        if msg.get("catchup") and sent_at and connected_at and sent_at < connected_at:
+            # Fetched after a reconnect (15/12/2026 catch-up) but older than this channel's
+            # Zalo login: history from before the assistant was connected, never answered.
+            return []
         attachment = _attachment(msg.get("attachment"))
         message_type = "text" if is_text else _MSG_TYPES.get(str(msg.get("msg_type") or ""))
         if not is_text and message_type is None:
