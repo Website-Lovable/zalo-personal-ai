@@ -87,8 +87,8 @@ def handle_group_message(channel, event) -> bool:
 def _handle_gift_programme(group, message) -> bool:
     """Chương trình quà bắt hai câu trong nhóm trước khi AI soạn trả lời.
 
-    "DỪNG" (bất kỳ thành viên nào) tạm dừng đúng nhóm đó; "XIN" dưới bài quà được ghi lại và
-    trả lời bằng lời mời kết bạn. Trả về True khi đã xử lý xong, để AI không trả lời chồng lên.
+    "DỪNG" (bất kỳ thành viên nào) tạm dừng đúng nhóm đó; "QUÀ" dưới bài quà được ghi lại và
+    trao quà vào Zalo riêng. Trả về True khi đã xử lý xong, để AI không trả lời chồng lên.
     """
     from apps.gifts import services as gift_services
 
@@ -103,7 +103,14 @@ def _handle_gift_programme(group, message) -> bool:
     request = gift_services.record_request(group, message)
     if request is None:
         return False
-    transaction.on_commit(lambda: gift_services.invite_requester(request, message))
+    # Không trao quà tức thì: chờ như một người thật vừa đọc tin rồi mới gõ (quy tắc thời
+    # gian V5.13), sau đó mới gửi quà riêng và reply trong nhóm.
+    wait = gift_services.serve_wait_seconds(request)
+    from apps.gifts.tasks import serve_gift_request
+
+    transaction.on_commit(
+        lambda: serve_gift_request.apply_async((request.pk, message.pk), countdown=wait)
+    )
     return True
 
 

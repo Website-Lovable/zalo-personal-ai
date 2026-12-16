@@ -15,17 +15,20 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
-from apps.groups.persona import group_assistant_name, group_intro
+from apps.groups.persona import group_assistant_name, group_intro, group_owner_name
 
 from . import keywords
 from .compose import (
     SLOT_ORDER,
     build_post_text,
+    closing_text,
+    delivered_in_group_text,
     delivery_text,
     intro_text,
     invite_text,
     text_for_group,
 )
+from .files import gift_bytes
 from .models import GiftItem, GiftPost, GiftPostItem, GiftProgram, GiftRequest
 from .rotation import (
     department_of,
@@ -39,6 +42,9 @@ logger = logging.getLogger(__name__)
 
 #: Trong bao lâu sau bài quà thì một tin "QUÀ" vẫn được tính cho bài đó.
 ASK_WINDOW = timedelta(days=4)
+
+#: Mã "thả tim" của Zalo (zca-js Reactions.HEART), xem ``apps.ai_engine.prompt.REACTIONS``.
+HEART_ICON = "/-heart"
 
 #: Khoá nhận ra tin quà của ứng dụng trong nhóm (kèm mã món quà và mã nhóm).
 GIFT_SENT_PREFIX = "zalogroup-out:gift:"
@@ -190,11 +196,17 @@ def introduce_group(group: ZaloGroup) -> str:
     except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
         raise GiftFlowError("Kênh Zalo cá nhân chưa được cài đặt.") from None
 
+    adder = (group.added_by_name or "").strip()
     text = text_for_group(
-        intro_text(),
+        intro_text(
+            added_by=f"@{adder}" if adder else "",
+            owner_title=group_owner_name(group.tenant, group),
+        ),
         group_intro(group.tenant, group),
         group_assistant_name(group.tenant, group),
     )
+    # @ thật người đã đưa trợ lý vào nhóm (nếu biết), ngoài @All ở đầu tin.
+    mentions = [{"uid": group.added_by_uid, "name": adder}] if adder and group.added_by_uid else []
     try:
         result = get_adapter().send_group_text(
             group.channel,
@@ -202,6 +214,7 @@ def introduce_group(group: ZaloGroup) -> str:
             text,
             mention_uid="-1",
             mention_name="All",
+            mentions=mentions,
         )
     except RestrictionDetected as exc:
         raise GiftFlowError(f"Zalo có dấu hiệu hạn chế: {exc}") from exc
@@ -330,8 +343,8 @@ def record_request(group: ZaloGroup, message: GroupMessage) -> GiftRequest | Non
     )
 
 
-def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
-    """Reply ngay dưới tin xin quà, mời kết bạn để nhận quà riêng (không @All)."""
+def _reply_in_group(request: GiftRequest, message: GroupMessage, text: str, tag: str) -> bool:
+    """Reply ngay dưới tin của người xin quà, có @ đúng người đó (không @All)."""
     try:
         from apps.channels.providers.personal_unofficial.adapter import (
             RestrictionDetected,
@@ -341,10 +354,9 @@ def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
     except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
         request.note = "Kênh Zalo cá nhân chưa được cài đặt."
         request.save(update_fields=["note", "updated_at"])
-        return
+        return False
 
     group = request.group
-    text = invite_text(request.member_name, group_intro(group.tenant, group))
     try:
         result = get_adapter().send_group_text(
             group.channel,
@@ -361,13 +373,13 @@ def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
             else 0,
         )
     except (RestrictionDetected, SidecarError) as exc:
-        request.note = f"Mời kết bạn lỗi: {exc}"[:255]
+        request.note = f"Reply trong nhóm lỗi: {exc}"[:255]
         request.save(update_fields=["note", "updated_at"])
-        return
+        return False
     if not result.ok:
-        request.note = f"Mời kết bạn lỗi: {result.error}"[:255]
+        request.note = f"Reply trong nhóm lỗi: {result.error}"[:255]
         request.save(update_fields=["note", "updated_at"])
-        return
+        return False
     GroupMessage.objects.create(
         tenant=group.tenant,
         group=group,
@@ -375,13 +387,50 @@ def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
         zalo_msg_id=str(result.message_id)[:100],
         zalo_cli_msg_id=str(result.cli_message_id)[:100],
         text=text,
-        idempotency_key=f"zalogroup-out:invite:{request.pk}"[:255],
+        idempotency_key=f"zalogroup-out:{tag}:{request.pk}"[:255],
         zalo_timestamp=timezone.now(),
         data_origin=group.data_origin,
     )
-    request.status = GiftRequest.Status.INVITED
-    request.invited_at = timezone.now()
-    request.save(update_fields=["status", "invited_at", "updated_at"])
+    return True
+
+
+def confirm_in_group(request: GiftRequest, message: GroupMessage) -> bool:
+    """Báo trong nhóm là quà đã sang Zalo riêng rồi, nhắc khách mở ra xem."""
+    group = request.group
+    text = delivered_in_group_text(request.member_name, group_intro(group.tenant, group))
+    sent = _reply_in_group(request, message, text, "delivered")
+    if sent:
+        request.confirmed_at = timezone.now()
+        request.note = ""
+        request.save(update_fields=["confirmed_at", "note", "updated_at"])
+    return sent
+
+
+def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
+    """Chỉ dùng khi KHÔNG gửi riêng được: nói rõ Zalo khách chặn tin người lạ, mời kết bạn.
+
+    Anh Sơn 16/12/2026: "việc kêu gọi kết bạn để nhận quà không mang tính bắt buộc" - nên
+    đây là đường dự phòng, không còn là bước bắt buộc của mọi lượt xin quà.
+    """
+    group = request.group
+    text = invite_text(request.member_name, group_intro(group.tenant, group))
+    if _reply_in_group(request, message, text, "invite"):
+        request.status = GiftRequest.Status.INVITED
+        request.invited_at = timezone.now()
+        request.save(update_fields=["status", "invited_at", "updated_at"])
+
+
+def serve_wait_seconds(request: GiftRequest) -> int:
+    """Bao nhiêu giây nữa mới trao quà: đúng nhịp người thật của bộ não V5.13.
+
+    Đọc tin vài giây rồi "gõ" theo độ dài tin sắp gửi, cộng thêm thời gian lấy file quà -
+    chứ không phải vừa thấy chữ QUÀ là bắn ra ngay (anh Sơn 16/12/2026).
+    """
+    from apps.ai_engine.pipeline import human_compose_seconds
+
+    group = request.group
+    text = delivered_in_group_text(request.member_name, group_intro(group.tenant, group))
+    return int(round(human_compose_seconds(text, heavy=True)))
 
 
 def pending_for_uid(tenant, channel, zalo_uid: str) -> GiftRequest | None:
@@ -400,7 +449,14 @@ def pending_for_uid(tenant, channel, zalo_uid: str) -> GiftRequest | None:
 
 
 def deliver_gift(request: GiftRequest, thread_id: str) -> bool:
-    """Gửi link quà vào Zalo riêng, chỉ khi chính khách đã nhắn trước (gọi từ signal)."""
+    """Gửi quà vào Zalo riêng: KÈM CHÍNH FILE .html, không chỉ gửi link.
+
+    Anh Sơn 16/12/2026: khách ngại bấm link lạ, nên gửi thẳng file để bấm vào là xem được.
+    Lấy không được file thì vẫn gửi link (thà bấm link còn hơn không nhận được quà).
+
+    Gửi được: True. Không gửi được (Zalo khách chặn tin người lạ, sidecar lỗi): False, lý do
+    nằm ở ``request.note`` - lượt gọi bên ngoài quyết định có mời kết bạn trong nhóm không.
+    """
     try:
         from apps.channels.providers.personal_unofficial.adapter import (
             RestrictionDetected,
@@ -414,9 +470,13 @@ def deliver_gift(request: GiftRequest, thread_id: str) -> bool:
         return False
 
     group = request.group
-    text = delivery_text(request.gift, group_intro(group.tenant, group))
+    adapter = get_adapter()
+    attachment = gift_bytes(request.gift)
+    text = delivery_text(
+        request.gift, group_intro(group.tenant, group), with_file=attachment is not None
+    )
     try:
-        result = get_adapter().send_text(group.channel, thread_id, text)
+        result = adapter.send_text(group.channel, thread_id, text)
     except (RestrictionDetected, SidecarError) as exc:
         request.status = GiftRequest.Status.FAILED
         request.note = f"Gửi quà riêng lỗi: {exc}"[:255]
@@ -427,11 +487,69 @@ def deliver_gift(request: GiftRequest, thread_id: str) -> bool:
         request.note = f"Gửi quà riêng lỗi: {result.error}"[:255]
         request.save(update_fields=["status", "note", "updated_at"])
         return False
+    if attachment is not None:
+        data, filename = attachment
+        try:
+            sent_file = adapter.send_file(group.channel, thread_id, data, filename)
+        except (RestrictionDetected, SidecarError) as exc:
+            sent_file = ""
+            logger.warning("Gift file for request %s failed: %s", request.pk, exc)
+        if not sent_file:
+            # Tin đã sang nhưng file thì không: gửi nốt link để khách vẫn có quà.
+            request.note = "File không gửi được, đã gửi link thay thế."[:255]
+            try:
+                adapter.send_text(
+                    group.channel,
+                    thread_id,
+                    delivery_text(request.gift, group_intro(group.tenant, group), with_file=False),
+                )
+            except (RestrictionDetected, SidecarError) as exc:
+                logger.warning("Gift link fallback for request %s failed: %s", request.pk, exc)
+    elif not request.gift.file_url:
+        request.note = "Món quà này chưa có file lẫn link."[:255]
     request.status = GiftRequest.Status.DELIVERED
     request.delivered_at = timezone.now()
-    request.note = ""
     request.save(update_fields=["status", "delivered_at", "note", "updated_at"])
     return True
+
+
+def close_after_thanks(request: GiftRequest, conversation, message) -> None:
+    """Khách cảm ơn sau khi nhận quà: thả tim, chốt một câu, rồi khép lượt này lại.
+
+    Anh Sơn 16/12/2026. Khách hỏi sang tư vấn / khóa học / phần mềm / giải pháp AI thì KHÔNG
+    đi đường này - luồng tư vấn bình thường chạy tiếp và vẫn xin nhu cầu + số điện thoại để
+    đẩy lead sang CRS.
+    """
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        return
+    adapter = get_adapter()
+    channel = conversation.channel
+    thread_id = conversation.contact.zalo_user_id
+    try:
+        adapter.react(
+            channel,
+            thread_id,
+            message.zalo_message_id,
+            message.zalo_cli_message_id,
+            HEART_ICON,
+        )
+    except (RestrictionDetected, SidecarError) as exc:  # thả tim hỏng không chặn câu chốt
+        logger.info("Heart on thanks failed (request %s): %s", request.pk, exc)
+    group = request.group
+    text = closing_text(group_intro(group.tenant, group))
+    try:
+        adapter.send_text(channel, thread_id, text)
+    except (RestrictionDetected, SidecarError) as exc:
+        logger.warning("Closing line failed (request %s): %s", request.pk, exc)
+        return
+    request.closed_at = timezone.now()
+    request.save(update_fields=["closed_at", "updated_at"])
 
 
 def stop_group(group: ZaloGroup, reason: str) -> None:

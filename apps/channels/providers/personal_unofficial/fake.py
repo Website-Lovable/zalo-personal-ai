@@ -51,6 +51,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     group_allowlists: dict[int, list[str]] = {}
     #: (channel_id, group_id, text actually sent, with the @mention prefix if any)
     group_sent: list[tuple] = []
+    group_mentions: list = []
     group_quotes: list[dict] = []
     #: scripted outcomes for the next group sends: "error" or a RestrictionDetected kind
     _group_script: list[str] = []
@@ -135,6 +136,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         quote_from_id="",
         quote_text="",
         quote_ts_ms=0,
+        mentions=None,
     ) -> AdapterSendResult:
         if FakePersonalAdapter._group_script:
             outcome = FakePersonalAdapter._group_script.pop(0)
@@ -142,6 +144,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
                 return AdapterSendResult(ok=False, error="fake group send error")
             raise RestrictionDetected(outcome, "fake restriction")
         sent_text = f"@{mention_name} {text}" if mention_uid and mention_name else text
+        FakePersonalAdapter.group_mentions.append(list(mentions or []))
         FakePersonalAdapter.group_sent.append((channel.pk, group_id, sent_text))
         if quote_msg_id:
             FakePersonalAdapter.group_quotes.append(
@@ -219,6 +222,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._script.clear()
         cls.group_allowlists.clear()
         cls.group_sent.clear()
+        cls.group_mentions.clear()
         cls.group_quotes.clear()
         cls._group_script.clear()
         cls.group_sync_results.clear()
