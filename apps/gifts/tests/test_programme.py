@@ -161,8 +161,15 @@ def test_a_gift_sent_only_to_a_test_group_can_be_used_again():
 def test_plan_week_makes_three_slots_of_one_gift_and_waits_for_approval():
     """Anh Sơn 16/12: 3 lượt một tuần (thứ Ba, thứ Năm, thứ Bảy), mỗi lượt MỘT món."""
     tenant = TenantFactory()
-    for i in range(6):
-        _gift(tenant, f"#S-10{i}", department="Sales")
+    for code, department, topic in (
+        ("#S-101", "Sales", "Chốt đơn trên Zalo"),
+        ("#B-101", "Kế toán", "Hóa đơn và thuế"),
+        ("#M-101", "Marketing", "Nội dung fanpage"),
+        ("#V-101", "Vận hành", "Quy trình workflow"),
+        ("#L-101", "Nhân sự", "Nội quy nhân viên"),
+        ("#G-101", "Ban giám đốc", "Kế hoạch tổng kết"),
+    ):
+        _gift(tenant, code, department=department, topic=topic)
     posts = services.plan_week(tenant, date(2026, 12, 21))
     assert [p.slot for p in posts] == [
         GiftPost.Slot.TUE,
@@ -178,6 +185,28 @@ def test_plan_week_makes_three_slots_of_one_gift_and_waits_for_approval():
     # Gọi lại không tạo thêm lịch
     assert len(services.plan_week(tenant, date(2026, 12, 21))) == 3
     assert GiftPost.objects.count() == 3 and GiftPostItem.objects.count() == 3
+
+
+def test_the_post_names_the_department_the_gift_is_really_for():
+    """Anh Sơn: "nội dung text phải đúng với quà tặng và đúng với phòng ban mình cần gửi".
+
+    Kho chỉ còn những món lệch với lịch xoay vòng thì phải ghi đúng phòng của MÓN QUÀ, không
+    dán nhãn phòng đến lượt lên một món của phòng khác.
+    """
+    tenant = TenantFactory()
+    _gift(tenant, "#B-014", department="Kế toán", topic="5 việc kế toán giao cho AI")
+    _gift(tenant, "#C-007", department="Vận hành", topic="AI điều khiển máy tính, quy trình")
+    _gift(tenant, "#B-015", department="Ban giám đốc", topic="Bảng ROI ngân sách, giám đốc")
+    services.plan_week(tenant, date(2026, 12, 28))
+    pairs = {
+        item.gift.code: item.department
+        for item in GiftPostItem.objects.select_related("gift").all()
+    }
+    assert pairs == {
+        "#B-014": "Kế toán",
+        "#C-007": "Vận hành",
+        "#B-015": "Ban giám đốc",
+    }
 
 
 def test_a_gift_already_scheduled_is_never_picked_again():

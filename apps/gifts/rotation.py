@@ -58,6 +58,27 @@ def departments_for(week: date, per_slot: int = 1) -> tuple[tuple[str, ...], ...
     )
 
 
+def department_of(gift: GiftItem, fallback: str = "") -> str:
+    """Phòng ban mà MÓN QUÀ này thực sự dành cho, đọc từ chính dòng quà.
+
+    Anh Sơn dặn: "Nội dung text gửi zalo phải đúng với quà tặng và đúng với phòng ban mà mình
+    cần gửi". Lịch xoay vòng chỉ nói thứ tự ưu tiên; khi kho không còn món hợp phòng đến lượt
+    thì phải ghi đúng phòng của món được chọn, không dán nhãn phòng khác lên quà.
+    """
+
+    def best_match(text: str) -> str:
+        text = text.lower()
+        best, best_score = "", 0
+        for department, hints in DEPARTMENT_HINTS.items():
+            score = sum(1 for hint in hints if hint.lower() in text)
+            if score > best_score:
+                best, best_score = department, score
+        return best
+
+    # Cột phòng ban của chính dòng quà là lời của chủ, thắng mọi suy đoán từ tiêu đề.
+    return best_match(gift.department) or best_match(f"{gift.topic} {gift.title}") or fallback
+
+
 def pick_gift(tenant, department: str, exclude_ids=()) -> GiftItem | None:
     """Món quà hợp bộ phận nhất chưa dùng gần đây.
 

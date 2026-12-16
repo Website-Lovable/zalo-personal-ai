@@ -26,8 +26,14 @@ from .compose import (
     invite_text,
     text_for_group,
 )
-from .models import GiftPost, GiftPostItem, GiftProgram, GiftRequest
-from .rotation import departments_for, gifts_already_scheduled, pick_gift, week_start
+from .models import GiftItem, GiftPost, GiftPostItem, GiftProgram, GiftRequest
+from .rotation import (
+    department_of,
+    departments_for,
+    gifts_already_scheduled,
+    pick_gift,
+    week_start,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,12 +100,27 @@ def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
     sent_so_far = GiftPostItem.objects.filter(
         tenant=tenant, post__status=GiftPost.Status.SENT
     ).count()
+    # Chọn quà TRƯỚC, rồi mới ghi phòng ban theo đúng món được chọn: lịch xoay vòng chỉ nói
+    # thứ tự ưu tiên, còn nhãn "dành cho phòng ..." phải đúng với nội dung món quà.
+    chosen: list[list[tuple[GiftItem, str]]] = []
+    for position, _slot in enumerate(SLOT_ORDER):
+        picked: list[tuple[GiftItem, str]] = []
+        for wanted in slot_departments[position]:
+            gift = pick_gift(tenant, wanted, exclude_ids=used)
+            if gift is None:
+                # "trường hợp quà sản xuất ra không có đủ thì ngày đó phòng ban theo lịch
+                # xoay vòng sẽ không được nhận" - bỏ qua phòng này, không bịa quà.
+                logger.info("No gift left for %s (tenant %s)", wanted, tenant.pk)
+                continue
+            used.append(gift.pk)
+            picked.append((gift, department_of(gift, wanted)))
+        chosen.append(picked)
     plan = []
     for position, slot in enumerate(SLOT_ORDER):
-        following = slot_departments[position + 1] if position + 1 < len(SLOT_ORDER) else ()
+        following = chosen[position + 1] if position + 1 < len(SLOT_ORDER) else []
         next_slot = SLOT_ORDER[position + 1] if position + 1 < len(SLOT_ORDER) else ""
-        plan.append((slot, slot_departments[position], following, next_slot))
-    for slot, departments, next_departments, next_slot in plan:
+        plan.append((slot, chosen[position], following, next_slot))
+    for slot, picks, next_picks, next_slot in plan:
         post = GiftPost.objects.create(
             tenant=tenant,
             week_start=week,
@@ -108,14 +129,7 @@ def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
             data_origin=getattr(tenant, "data_origin", "real"),
         )
         order = 0
-        for department in departments:
-            gift = pick_gift(tenant, department, exclude_ids=used)
-            if gift is None:
-                # "trường hợp quà sản xuất ra không có đủ thì ngày đó phòng ban theo lịch
-                # xoay vòng sẽ không được nhận" - bỏ qua phòng này, không bịa quà.
-                logger.info("No gift left for %s (tenant %s)", department, tenant.pk)
-                continue
-            used.append(gift.pk)
+        for gift, department in picks:
             order += 1
             sent_so_far += 1
             GiftPostItem.objects.create(
@@ -128,7 +142,7 @@ def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
                     gift,
                     slot=slot,
                     department=department,
-                    next_department=next_departments[0] if next_departments else "",
+                    next_department=next_picks[0][1] if next_picks else "",
                     next_slot=next_slot,
                     number=sent_so_far,
                 ),
