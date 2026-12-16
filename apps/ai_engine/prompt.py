@@ -71,6 +71,9 @@ LEAD_FIELDS = (
     "need_group",
     "problem",
     "summary",
+    "department",
+    "headcount",
+    "timeline",
 )
 LEAD_SCHEMA = {
     "type": "object",
@@ -78,9 +81,10 @@ LEAD_SCHEMA = {
         "wants_consultation": {"type": "boolean"},
         "gave_phone": {"type": "boolean"},
         "call_now": {"type": "boolean"},
+        "next_step": {"type": "string", "enum": ["", "booking", "human", "quote", "declined"]},
         **{name: {"type": "string"} for name in LEAD_FIELDS},
     },
-    "required": ["wants_consultation", "gave_phone", "call_now", *LEAD_FIELDS],
+    "required": ["wants_consultation", "gave_phone", "call_now", "next_step", *LEAD_FIELDS],
     "additionalProperties": False,
 }
 
@@ -414,6 +418,57 @@ def always_on(channel) -> bool:
     return speaks_as(channel) == AIControl.SpeakAs.CONSULTANT
 
 
+def zalobot_pilot(channel) -> bool:
+    """This channel answers the website's Zalobot button (pilot: in-house AI training)."""
+    return channel is not None and channel.pk in settings.ZALOBOT_CHANNEL_IDS
+
+
+def zalobot_rules() -> list[str]:
+    """Bổ sung V5.12 (16/12/2026): consult flow of the Zalobot pilot on aitangtoc.com."""
+    docs = [
+        f"{label}: {url}"
+        for label, url in (
+            ("one-page training outline for HR to get approval", settings.ZALOBOT_DOC_OUTLINE_URL),
+            ("checklist of training needs per department", settings.ZALOBOT_DOC_CHECKLIST_URL),
+        )
+        if url
+    ]
+    booking = settings.ZALOBOT_BOOKING_URL
+    return [
+        "Zalobot pilot: this chat came from the Zalo button on aitangtoc.com. In your first "
+        "reply say openly you are an AI assistant of AI Tăng Tốc, e.g. 'Em là trợ lý AI của "
+        "AI Tăng Tốc' (with your assistant name in front when you have one), then answer what "
+        "they asked before asking anything. The pilot is about in-house AI training for a "
+        "company's staff.",
+        "Ask one missing item per message, in this order, and skip any item the chat already "
+        "answered: company name, department to train, number of people to train, the work "
+        "that takes the most time today, when they want to start, their role.",
+        "Ask for a name and phone number only when the contact wants a consultation or a "
+        "booking and offers to be contacted; never insist, and accept a no.",
+        (
+            "Approved documents you may send, only when they fit the need (paste the link "
+            "as is): " + "; ".join(docs) + ". Send nothing else as a document."
+            if docs
+            else "There is no approved document link yet: never write a link; say the sales "
+            "team will send the outline or checklist."
+        ),
+        "Prices: explain what a quote depends on (number of learners, departments, sessions, "
+        "on-site or online) and never give a number; an official quote goes to sales "
+        "(lead next_step 'quote').",
+        (
+            f"Booking: give this verified B2B booking link for a 20-minute call: {booking}. "
+            "Never say the meeting is booked yourself; the booking page confirms it."
+            if booking
+            else "Booking: you cannot see the B2B calendar. When they want to meet, ask which "
+            "two time slots suit them, say the sales team will confirm the time, and never "
+            "say the meeting is booked or confirmed (lead next_step 'booking')."
+        ),
+        "When the contact wants a real person, an official quote or a booking, tell them "
+        "the sales consultant ('chuyên viên Quỳnh') will contact them soon, with no exact "
+        "time; after that the sales team takes over this chat.",
+    ]
+
+
 def _section(title: str, rules: list[str]) -> str:
     return f"### {title}\n" + "\n".join(f"- {r}" for r in rules)
 
@@ -504,6 +559,8 @@ def _rules_block(
         _section("Phần 20. Poems", POETRY_RULES),
         _section("Phần 22. Maths and humour", brain.CALC_RULES + brain.HUMOUR_RULES),
     ]
+    if zalobot_pilot(channel):
+        sections.append(_section("Bổ sung V5.12. Zalobot: in-house AI training", zalobot_rules()))
     if consultant:
         # Phần 0.6: the consulting core is loaded only where customers are consulted.
         title = _owner_title(name, owner)
@@ -531,10 +588,14 @@ LEAD_RULE = (
     "did not say it: full_name (their name as they gave it), company, role (their job "
     "title), field (their business sector), scale (staff, branches, revenue...), need_group "
     "(a 2-4 word need category such as 'Đào tạo AI', 'Trợ lý AI bán hàng'), problem (what "
-    "they want to solve), summary (one short sentence for the owner); call_now true only "
-    "when they ask to be called right away or as soon as possible. Never guess or invent a "
-    "lead field. In every other case wants_consultation false, call_now false, gave_phone "
-    "as seen, all text fields ''."
+    "they want to solve), summary (one short sentence for the owner), department (the team "
+    "to train), headcount (how many people would learn), timeline (when they want to start); "
+    "call_now true only when they ask to be called right away or as soon as possible; "
+    "next_step 'booking' when they want to book a consultation, 'human' when they want to "
+    "talk to a real person, 'quote' when they want an official price, 'declined' when they "
+    "say no, '' otherwise. Never guess or invent a lead field. In every other case "
+    "wants_consultation false, call_now false, next_step '', gave_phone as seen, all text "
+    "fields ''."
 )
 
 

@@ -17,3 +17,10 @@ def notify_lead_task(lead_id: int):
     from .services import notify_new_lead
 
     notify_new_lead(lead_id)
+
+
+@shared_task(ignore_result=True)
+def zalobot_handoff_task(lead_id: int):
+    from .services import zalobot_handoff
+
+    zalobot_handoff(lead_id)

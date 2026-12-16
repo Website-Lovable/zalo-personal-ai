@@ -19,13 +19,28 @@ from apps.conversations.models import Conversation, Message
 from common.audit import log_action
 from common.models import DataOrigin
 
-from .adapters import CRSError, get_adapter
+from .adapters import CRSError, get_adapter, is_pilot
 from .models import CRSLead, CRSSettings
 
 logger = logging.getLogger(__name__)
 
 TRANSCRIPT_MESSAGES = 30
-LEAD_TEXT_FIELDS = ("full_name", "company", "role", "need_group", "field", "scale", "problem")
+LEAD_TEXT_FIELDS = (
+    "full_name",
+    "company",
+    "role",
+    "need_group",
+    "field",
+    "scale",
+    "problem",
+    "department",
+    "headcount",
+    "timeline",
+)
+#: Zalobot pilot: what the contact wants next (prompt.LEAD_SCHEMA "next_step").
+NEXT_STEPS = ("booking", "human", "quote", "declined")
+#: next_step -> handoff reason in the CRS; "booking" opens a "confirm the time" task instead.
+HANDOFF_REASONS = {"human": "wants_human", "quote": "needs_quote"}
 MAX_ATTEMPTS = 3
 # A Vietnamese phone number as people type it: 0912 345 678, 0912.345.678, +84 912345678.
 _PHONE = re.compile(r"(?<![\d])(?:\+?84|0)[\s.\-]?(?:\d[\s.\-]?){8,9}\d?(?![\d])")
@@ -126,7 +141,11 @@ def _merge_into_recent(tenant, phone: str, fields: dict, lead: dict) -> bool:
         return False
     changed = []
     for key, value in fields.items():
-        if key == "call_now":
+        if key == "next_step":
+            if value and value != recent.next_step and recent.next_step != "declined":
+                recent.next_step = value
+                changed.append(key)
+        elif key == "call_now":
             if value and not recent.call_now:
                 recent.call_now = True
                 changed.append(key)
@@ -140,6 +159,9 @@ def _merge_into_recent(tenant, phone: str, fields: dict, lead: dict) -> bool:
     if changed:
         recent.save(update_fields=changed)
         log_action("crs.lead_merged", obj=recent, changes={"fields": changed})
+        if {"next_step", "call_now"} & set(changed):
+            pk = recent.pk
+            transaction.on_commit(lambda: _enqueue_handoff(pk))
     return True
 
 
@@ -164,6 +186,8 @@ def capture_lead(conversation: Conversation, message: Message, lead: dict) -> CR
     fields = {k: str(lead.get(k) or "")[:255] for k in LEAD_TEXT_FIELDS}
     fields["full_name"] = (fields["full_name"] or conversation.contact.display_name)[:255]
     fields["call_now"] = lead.get("call_now") is True
+    step = str(lead.get("next_step") or "")
+    fields["next_step"] = step if step in NEXT_STEPS else ""
     if _merge_into_recent(conversation.tenant, phone, fields, lead):
         return None  # already pushed + announced lately: no second CRS push, no second notice
     previous = (
@@ -212,6 +236,12 @@ def _enqueue(lead_id: int, countdown: int = 0) -> None:
     push_lead_task.apply_async(args=[lead_id], countdown=countdown)
 
 
+def _enqueue_handoff(lead_id: int) -> None:
+    from .tasks import zalobot_handoff_task
+
+    zalobot_handoff_task.delay(lead_id)
+
+
 def _enqueue_notify(lead_id: int) -> None:
     from .tasks import notify_lead_task
 
@@ -235,11 +265,11 @@ def push_lead(lead_id: int) -> CRSLead | None:
     if not enabled() or config is None or not config.enabled:
         return _hold(lead, "crs_disabled")
     demo = lead.data_origin == DataOrigin.DEMO
-    if config.test_mode and not demo:
+    if test_mode(config, lead) and not demo:
         return _hold(lead, "test_mode: chỉ gửi lead mẫu cho tới khi anh duyệt chạy thật")
-    if demo and not config.test_mode and config.adapter != "mock":
+    if demo and not test_mode(config, lead) and config.adapter != "mock":
         return _hold(lead, "demo_lead_in_live_crs")  # rule 6: demo never mixes with real
-    adapter = get_adapter(config)
+    adapter = get_adapter(config, lead)
     lead.attempts += 1
     try:
         existing = adapter.find_by_phone(lead.phone)
@@ -275,7 +305,81 @@ def push_lead(lead_id: int) -> CRSLead | None:
         obj=lead,
         changes={"lead_id": lead.pk, "adapter": adapter.name, "crs_id": lead.crs_lead_id},
     )
+    if adapter.name == "zalobot":
+        zalobot_handoff(lead.pk)
     return lead  # the owner was already told when the lead came in
+
+
+def docs_sent(lead: CRSLead) -> list[str]:
+    """Approved pilot documents whose link the AI already sent in this conversation."""
+    docs = {
+        "Đề cương đào tạo 1 trang": settings.ZALOBOT_DOC_OUTLINE_URL,
+        "Checklist nhu cầu theo phòng ban": settings.ZALOBOT_DOC_CHECKLIST_URL,
+    }
+    if lead.conversation_id is None:
+        return []
+    sent = Message.objects.filter(
+        tenant=lead.tenant,
+        conversation_id=lead.conversation_id,
+        direction=Message.Direction.OUTBOUND,
+    ).values_list("content", flat=True)
+    text = "\n".join(c or "" for c in sent)
+    return [name for name, url in docs.items() if url and url in text]
+
+
+def zalobot_handoff(lead_id: int) -> str:
+    """Pilot: hand the lead to sales in the CRS once, then keep the AI quiet in that chat.
+
+    booking -> "confirm the B2B time" task (no calendar yet: never told "booked");
+    human / quote / call_now -> handoff ticket for the lead's owner (Quỳnh for new leads).
+    Idempotent: the CRS dedupes by event id and ``handoff_status`` stops a second send here.
+    """
+    from apps.ai_engine import control
+
+    lead = CRSLead.objects.select_related("tenant", "conversation").filter(pk=lead_id).first()
+    if lead is None or lead.status != CRSLead.Status.SENT or lead.handoff_status == "sent":
+        return ""
+    config = CRSSettings.objects.for_tenant(lead.tenant).first()
+    if config is None or not is_pilot(lead):
+        return ""
+    step = "human" if lead.call_now and lead.next_step in ("", "declined") else lead.next_step
+    if step not in ("booking", *HANDOFF_REASONS):
+        return ""
+    adapter = get_adapter(config, lead)
+    try:
+        if step == "booking":
+            task_id = adapter.booking_requested(lead)
+        else:
+            task_id = adapter.handoff(lead, HANDOFF_REASONS[step], docs_sent(lead))
+    except CRSError as exc:
+        lead.handoff_status = f"failed:{exc}"[:200]
+        lead.save(update_fields=["handoff_status", "updated_at"])
+        log_action("crs.handoff_failed", obj=lead, changes={"lead_id": lead.pk, "error": str(exc)})
+        if exc.retry:
+            from .tasks import zalobot_handoff_task
+
+            zalobot_handoff_task.apply_async(args=[lead.pk], countdown=exc.retry_after or 120)
+        return lead.handoff_status
+    lead.handoff_status = "sent"
+    lead.crs_task_id = task_id
+    lead.save(update_fields=["handoff_status", "crs_task_id", "updated_at"])
+    log_action(
+        "crs.handoff_sent", obj=lead, changes={"lead_id": lead.pk, "step": step, "task": task_id}
+    )
+    if lead.conversation is not None:
+        # Sales takes it from here: the AI stops answering and nurturing this chat.
+        control.take_over(
+            lead.conversation, minutes=settings.ZALOBOT_HANDOFF_PAUSE_HOURS * 60, auto=True
+        )
+    return "sent"
+
+
+def test_mode(config: CRSSettings, lead: CRSLead | None = None) -> bool:
+    """Test mode in force for this lead: the pilot has its own switch, so turning the pilot
+    on for one channel never holds the tenant's other real leads."""
+    if is_pilot(lead):
+        return bool(getattr(settings, "ZALOBOT_TEST_MODE", True))
+    return config.test_mode
 
 
 def _hold(lead: CRSLead, reason: str) -> CRSLead:
@@ -300,7 +404,7 @@ def _returning(lead: CRSLead, config: CRSSettings | None) -> bool:
 
 def summary_text(lead: CRSLead, config: CRSSettings | None = None) -> str:
     held = lead.status == CRSLead.Status.HELD or (
-        config is not None and config.test_mode and lead.data_origin != DataOrigin.DEMO
+        config is not None and test_mode(config, lead) and lead.data_origin != DataOrigin.DEMO
     )
     if lead.status == CRSLead.Status.FAILED:
         head = "⚠️ Lead này CHƯA vào được CRS, anh nhập tay giúp em"
