@@ -492,3 +492,24 @@ def test_the_private_message_of_the_requester_triggers_the_hand_over(
         )
 
     assert queued == [(request.pk, "u9")]
+
+
+def test_a_failed_approval_notice_is_not_recorded_as_sent(monkeypatch):
+    """Kênh báo tin ngắt kết nối (PC-02 16/12) thì không được ghi là đã gửi link duyệt."""
+    from apps.gifts import tasks
+
+    group = _group()
+    _gift(group.tenant, "#S-009", department="Sales")
+    _gift(group.tenant, "#K-006", department="Kế toán")
+    monkeypatch.setattr(
+        tasks.services, "notify_owner", lambda tenant, text: "zalo:failed:channel_not_active"
+    )
+
+    tasks.prepare_weekly_approval()
+
+    assert GiftPost.objects.filter(tenant=group.tenant).count() == 2
+    assert GiftProgram.for_tenant(group.tenant).last_approval_sent_at is None
+
+    monkeypatch.setattr(tasks.services, "notify_owner", lambda tenant, text: "zalo:ok")
+    tasks.prepare_weekly_approval()
+    assert GiftProgram.for_tenant(group.tenant).last_approval_sent_at is not None
