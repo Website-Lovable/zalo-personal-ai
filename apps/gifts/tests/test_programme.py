@@ -10,7 +10,13 @@ from apps.gifts import services
 from apps.gifts.compose import build_post_text
 from apps.gifts.models import GiftItem, GiftPost, GiftPostItem, GiftProgram, GiftRequest
 from apps.gifts.report import weekly_report_text
-from apps.gifts.rotation import ROTA, departments_for, pick_gift, week_start
+from apps.gifts.rotation import (
+    ROTA,
+    departments_for,
+    gifts_already_scheduled,
+    pick_gift,
+    week_start,
+)
 from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
 from tests.factories import ChannelFactory, TenantFactory
 
@@ -128,6 +134,25 @@ def test_post_text_only_uses_the_gift_row_and_never_writes_at_all_itself():
     assert "@All" not in text
     # không có con số, giá hay cam kết nào do AI tự nghĩ
     assert "triệu" not in text and "%" not in text
+
+
+def test_a_gift_sent_only_to_a_test_group_can_be_used_again():
+    from apps.gifts import tasks
+
+    """Anh Sơn 17/12: nhóm TEST thì được dùng lại quà; chỉ nhóm khách thật mới khóa món đó."""
+    FakePersonalAdapter.reset()
+    group = _group()
+    group.is_test = True
+    group.save(update_fields=["is_test"])
+    post = _approved_post(group)
+    item = _first_item(post)
+    tasks.post_gift_slot(post.slot)
+    item.gift.refresh_from_db()
+    assert item.gift.posted_count == 0  # không khóa vì chỉ vào nhóm thử
+    post.refresh_from_db()
+    assert post.status == GiftPost.Status.SENT
+    # Món đó vẫn được xếp cho tuần sau.
+    assert item.gift_id not in gifts_already_scheduled(group.tenant)
 
 
 # --- lịch tuần và duyệt ---------------------------------------------------------------

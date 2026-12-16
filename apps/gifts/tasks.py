@@ -129,9 +129,13 @@ def post_gift_slot(slot: str) -> None:
         post.sent_at = timezone.now()
         post.posted_groups = len(groups)
         post.save(update_fields=["status", "sent_at", "posted_groups", "updated_at"])
+        if all(group.is_test for group in groups):
+            # Lượt này chỉ vào nhóm thử: không khóa món quà, để còn dùng cho nhóm khách thật.
+            logger.info("Gift post %s went to test groups only; gifts stay available", post.pk)
+            continue
         now_ts = timezone.now()
         for item in items:
-            # Khoá món quà lại: đã gửi một lần thì không bao giờ chọn lại.
+            # Khoá món quà lại: đã gửi vào nhóm khách thật thì không bao giờ chọn lại.
             item.gift.posted_count = item.gift.posted_count + 1
             item.gift.last_posted_at = now_ts
             item.gift.save(update_fields=["posted_count", "last_posted_at", "updated_at"])
