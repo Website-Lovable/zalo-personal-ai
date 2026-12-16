@@ -67,7 +67,8 @@ function giftSection(programme) {
     h("h2", { text: "Quà AI 9h thứ Hai / thứ Năm" }),
     p.posts_enabled ? null : h("div", { class: "banner warn small", text: "Chương trình quà đang dừng: không bài nào được đăng, kể cả bài đã duyệt." }),
     h("div", { class: "row" },
-      h("div", { class: "grow small muted", text: "Lịch " + weekLabel }),
+      h("div", { class: "grow small muted", text: `Lịch ${weekLabel} · mỗi lượt ${p.gifts_per_slot || 1} quà cho ${p.gifts_per_slot || 1} phòng ban` }),
+      can("owner") ? giftsPerSlotPicker(p) : null,
       can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("plan", "Đã soạn lịch tuần sau."), text: "Soạn lịch tuần sau" }) : null,
       can("owner") ? h("button", { class: "btn small ghost", onclick: () => run("approve", "Đã duyệt cả hai bài."), text: "Duyệt cả hai bài" }) : null,
       can("owner") ? h("button", { class: "btn small" + (p.posts_enabled ? " ghost danger-text" : " primary"), onclick: toggleProgramme, text: p.posts_enabled ? "Dừng chương trình quà" : "Bật lại chương trình quà" }) : null),
@@ -77,14 +78,30 @@ function giftSection(programme) {
     programme.report ? h("div", { class: "quote small", text: programme.report }) : null);
 }
 
+// Số quà mỗi lượt: giai đoạn đầu 2-3 cho 2-3 phòng ban, khi nhóm đã quen thì rút về 1.
+function giftsPerSlotPicker(p) {
+  const select = h("select", { "aria-label": "Số quà mỗi lượt gửi", class: "group-filter" },
+    [1, 2, 3].map((n) => h("option", { value: String(n), selected: n === (p.gifts_per_slot || 1) ? true : null, text: n + " quà/lượt" })));
+  select.addEventListener("change", async () => {
+    try {
+      await api("/api/gifts/programme/", { method: "PATCH", body: { gifts_per_slot: Number(select.value) } });
+      toast("Đã đổi số quà mỗi lượt. Lịch tuần sau soạn lại sẽ theo số này.");
+      viewGroups();
+    } catch (e) { toast(e.message, "error"); }
+  });
+  return select;
+}
+
 function giftPostCard(post) {
   const kind = { draft: "warn", approved: "info", sent: "ok", skipped: "" }[post.status] || "";
+  const items = post.items || [];
   return h("article", { class: "card stack-tight" },
     h("div", { class: "row" },
-      h("strong", { class: "grow", text: post.slot_label + " · " + (post.department || "chưa chọn phòng ban") }),
+      h("strong", { class: "grow", text: post.slot_label + " · " + (items.length ? items.length + " quà" : "chưa có quà") }),
       chip(post.status_label, kind)),
-    h("div", { class: "small", text: post.gift_code + " — " + post.gift_title }),
-    h("div", { class: "quote", text: post.post_text }),
+    items.map((item) => h("div", { class: "stack-tight" },
+      h("div", { class: "small", text: `Phòng ${item.department || "—"} · ${item.gift_code} — ${item.gift_title}` }),
+      h("div", { class: "quote", text: item.post_text }))),
     post.skip_reason ? h("div", { class: "banner warn small", text: "Bỏ lượt: " + post.skip_reason }) : null,
     post.sent_at ? h("div", { class: "row small muted" }, h("span", { class: "grow", text: `Đã đăng vào ${fmtNum(post.posted_groups)} nhóm` }), h("span", { text: fmtTime(post.sent_at) })) : null);
 }

@@ -12,6 +12,8 @@ SLOT_LABEL = {GiftPost.Slot.MON: "Thứ Hai", GiftPost.Slot.THU: "Thứ Năm"}
 
 #: Ký tự đánh dấu chỗ ký tên; mỗi nhóm có cách xưng hô riêng nên chữ ký ghép lúc gửi.
 SIGNATURE_MARK = "{chu_ky}"
+#: Chỗ giữ tên trợ lý trong câu hướng dẫn gõ "@<tên> QUÀ" - cũng ghép theo từng nhóm.
+NAME_MARK = "{ten_tro_ly}"
 
 
 def build_post_text(
@@ -35,7 +37,10 @@ def build_post_text(
         lines.append(f"• Dạng quà: {gift.gift_type.strip().lower()}")
     lines += [
         "",
-        "Anh chị cần thì reply XIN ngay dưới tin này nhé, em gửi vào Zalo riêng ạ.",
+        (
+            "Anh chị cần thì reply tin này và soạn chữ QUÀ, "
+            f"hoặc gõ “@{NAME_MARK} QUÀ”, em gửi vào Zalo riêng ạ."
+        ),
     ]
     if next_department:
         other = "Thứ Năm" if slot == GiftPost.Slot.MON else "Thứ Hai"
@@ -44,9 +49,10 @@ def build_post_text(
     return "\n".join(lines)
 
 
-def text_for_group(post_text: str, intro: str) -> str:
-    """Thay chỗ giữ chữ ký bằng cách xưng hô của chính nhóm đó."""
-    return post_text.replace(SIGNATURE_MARK, intro)
+def text_for_group(post_text: str, intro: str, assistant_name: str = "") -> str:
+    """Thay chỗ giữ chữ ký và tên trợ lý bằng cách xưng hô của chính nhóm đó."""
+    name = assistant_name.strip() or intro.split(" - ")[0].removeprefix("Em là ").strip()
+    return post_text.replace(SIGNATURE_MARK, intro).replace(NAME_MARK, name)
 
 
 def invite_text(member_name: str, intro: str) -> str:

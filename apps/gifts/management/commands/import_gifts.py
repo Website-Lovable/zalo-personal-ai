@@ -11,6 +11,7 @@ so it can never be posted by mistake.
 from __future__ import annotations
 
 import csv
+from datetime import datetime
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
@@ -27,7 +28,26 @@ COLUMNS = {
     "approval": "Trạng thái duyệt",
     "file_url": "Link file",
 }
+#: Cột không bắt buộc: nguồn quà trên Drive (thư mục "Kết quả" theo ngày, file .html).
+OPTIONAL_COLUMNS = {
+    "source_file_id": "Mã file Drive",
+    "source_folder": "Thư mục ngày",
+    "produced_on": "Ngày sản xuất",
+}
 APPROVED_MARK = "ĐÃ DUYỆT"
+
+
+def _date(value: str | None):
+    """Đọc ngày kiểu 17.12.2026 / 17/12/2026 / 2026-12-17; không đọc được thì bỏ qua."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    for fmt in ("%d.%m.%Y", "%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 def _clean(value: str | None, limit: int) -> str:
@@ -56,6 +76,9 @@ def parse_rows(path: Path) -> list[dict]:
                     "file_url": _clean(raw.get(COLUMNS["file_url"]), 500),
                     "approved": approval.upper().startswith(APPROVED_MARK),
                     "approval_note": approval[:200],
+                    "source_file_id": _clean(raw.get(OPTIONAL_COLUMNS["source_file_id"]), 120),
+                    "source_folder": _clean(raw.get(OPTIONAL_COLUMNS["source_folder"]), 160),
+                    "produced_on": _date(raw.get(OPTIONAL_COLUMNS["produced_on"])),
                 }
             )
         return rows

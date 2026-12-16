@@ -100,6 +100,10 @@ class PersonalSessionAdapter(ABC):
         """Send the first Zalo sticker found for ``keyword``. Returns its message id or ""."""
         return ""
 
+    def accept_friend(self, channel, user_id: str) -> bool:
+        """Đồng ý một lời mời kết bạn (khách trong nhóm chủ động kết bạn để nhận quà)."""
+        return False
+
     def send_file(self, channel, thread_id: str, data: bytes, filename: str) -> str:
         """Send a file (a recorded song, ``apps.music``) 1-1. Returns its message id or ""."""
         return ""
@@ -317,6 +321,17 @@ class SidecarAdapter(PersonalSessionAdapter):
         payload = {"thread_id": thread_id, "msg_id": msg_id, "cli_msg_id": cli_msg_id, "icon": icon}
         try:
             _, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/react", payload)
+        except SidecarError:
+            return False
+        return bool((data or {}).get("ok"))
+
+    def accept_friend(self, channel, user_id: str) -> bool:
+        try:
+            _, data = self._request(
+                "POST",
+                f"/v1/sessions/{self._key(channel)}/friendAccept",
+                {"user_id": str(user_id)},
+            )
         except SidecarError:
             return False
         return bool((data or {}).get("ok"))

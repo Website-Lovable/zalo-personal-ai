@@ -1,4 +1,4 @@
-"""Luồng chương trình quà: đăng bài 9h, nhận "XIN", mời kết bạn, trao quà riêng, lệnh DỪNG.
+"""Luồng chương trình quà: đăng bài 9h, nhận "QUÀ", mời kết bạn, trao quà riêng, lệnh DỪNG.
 
 Mọi thứ ở đây chỉ chạm vào nhóm đang "Đang chạy" + "Tự động gửi" và chỉ khi công tắc chung
 ``GiftProgram.posts_enabled`` còn bật (quyết định của chủ 16/12/2026).
@@ -7,7 +7,6 @@ Mọi thứ ở đây chỉ chạm vào nhóm đang "Đang chạy" + "Tự độ
 from __future__ import annotations
 
 import logging
-import re
 import secrets
 from datetime import date, timedelta
 
@@ -15,43 +14,40 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
-from apps.groups.persona import group_intro
+from apps.groups.persona import group_assistant_name, group_intro
 
+from . import keywords
 from .compose import build_post_text, delivery_text, invite_text, text_for_group
-from .models import GiftPost, GiftProgram, GiftRequest
-from .rotation import departments_for, gifts_used_recently, pick_gift, week_start
+from .models import GiftPost, GiftPostItem, GiftProgram, GiftRequest
+from .rotation import departments_for, gifts_already_scheduled, pick_gift, week_start
 
 logger = logging.getLogger(__name__)
 
-#: Cách thành viên xin quà. "XIN" đứng một mình (kèm vài từ đệm), hoặc "xin quà"/"cho em xin".
-#: Cố ý KHÔNG bắt "xin chào", "xin lỗi", "xin phép" — đó là câu xã giao, không phải xin quà.
-_ASK_PATTERNS = (
-    re.compile(
-        r"^\s*(?:em|mình|tôi|con)?\s*xin(?:\s+(?:qu[àa]|ạ|a|với|voi|nh[ée]|nha|nhá|1|một))*"
-        r"\s*[.!…]*$",
-        re.IGNORECASE,
-    ),
-    re.compile(r"xin\s+qu[àa]", re.IGNORECASE),
-    re.compile(r"cho\s+(?:em|mình|tôi|con)\s+xin", re.IGNORECASE),
-)
-
-#: Lệnh dừng của bất kỳ thành viên nào: chữ DỪNG viết hoa đứng riêng (tránh "dừng lại một chút").
-_STOP_PATTERN = re.compile(r"(?:^|\s)(DỪNG|DUNG LAI|DỪNG LẠI)(?:$|[\s.!,])")
-
-#: Trong bao lâu sau bài quà thì một tin "XIN" vẫn được tính cho bài đó.
+#: Trong bao lâu sau bài quà thì một tin "QUÀ" vẫn được tính cho bài đó.
 ASK_WINDOW = timedelta(days=4)
+
+#: Khoá nhận ra tin quà của ứng dụng trong nhóm (kèm mã món quà và mã nhóm).
+GIFT_SENT_PREFIX = "zalogroup-out:gift:"
 
 
 class GiftFlowError(Exception):
     """Lý do (tiếng Việt) một bước của chương trình quà không chạy được."""
 
 
-def is_gift_request(text: str) -> bool:
-    return any(pattern.search(text or "") for pattern in _ASK_PATTERNS)
+def gift_names(group) -> list[str]:
+    """Tên trợ lý trong nhóm đó, để "@AI SoNai QUÀ" được hiểu là xin quà."""
+    return [
+        (getattr(group, "assistant_name", "") or ""),
+        group_assistant_name(group.tenant, group),
+    ]
+
+
+def is_gift_request(text: str, group=None) -> bool:
+    return keywords.is_gift_request(text, names=gift_names(group) if group else ())
 
 
 def is_stop_command(text: str) -> bool:
-    return bool(_STOP_PATTERN.search(text or ""))
+    return keywords.is_stop_command(text)
 
 
 def eligible_groups(tenant) -> list[ZaloGroup]:
@@ -64,40 +60,68 @@ def eligible_groups(tenant) -> list[ZaloGroup]:
 
 
 def plan_week(tenant, week: date | None = None) -> list[GiftPost]:
-    """Soạn (hoặc lấy lại) 2 bài quà của một tuần. Không gửi gì, chỉ ghi lịch ở trạng thái nháp."""
+    """Soạn (hoặc lấy lại) 2 lượt quà của một tuần, mỗi lượt vài món cho vài phòng ban.
+
+    Không gửi gì, chỉ ghi lịch ở trạng thái nháp chờ anh Sơn duyệt. Số món mỗi lượt lấy từ
+    ``GiftProgram.gifts_per_slot`` (giai đoạn đầu 2-3 món cho 2-3 phòng ban, sau rút về 1).
+    Quà đã gửi một lần thì không bao giờ được chọn lại.
+    """
     week = week or week_start(timezone.localdate() + timedelta(days=3))
     existing = list(GiftPost.objects.filter(tenant=tenant, week_start=week))
     if existing:
         return sorted(existing, key=lambda post: post.slot)
-    mon_dep, thu_dep = departments_for(week)
-    used = gifts_used_recently(tenant)
+    program = GiftProgram.for_tenant(tenant)
+    per_slot = max(1, program.gifts_per_slot)
+    mon_deps, thu_deps = departments_for(week, per_slot)
+    used: list[int] = gifts_already_scheduled(tenant)
     posts: list[GiftPost] = []
-    sent_so_far = GiftPost.objects.filter(tenant=tenant, status=GiftPost.Status.SENT).count()
-    for index, (slot, department, next_department) in enumerate(
-        ((GiftPost.Slot.MON, mon_dep, thu_dep), (GiftPost.Slot.THU, thu_dep, ""))
+    sent_so_far = GiftPostItem.objects.filter(
+        tenant=tenant, post__status=GiftPost.Status.SENT
+    ).count()
+    for slot, departments, next_departments in (
+        (GiftPost.Slot.MON, mon_deps, thu_deps),
+        (GiftPost.Slot.THU, thu_deps, ()),
     ):
-        gift = pick_gift(tenant, department, exclude_ids=used)
-        if gift is None:
-            raise GiftFlowError("Kho quà chưa có món nào đủ điều kiện đăng (ĐÃ DUYỆT + có link).")
-        used = list(used) + [gift.pk]
-        posts.append(
-            GiftPost.objects.create(
+        post = GiftPost.objects.create(
+            tenant=tenant,
+            week_start=week,
+            slot=slot,
+            approval_token=secrets.token_urlsafe(32)[:43],
+            data_origin=getattr(tenant, "data_origin", "real"),
+        )
+        order = 0
+        for department in departments:
+            gift = pick_gift(tenant, department, exclude_ids=used)
+            if gift is None:
+                # "trường hợp quà sản xuất ra không có đủ thì ngày đó phòng ban theo lịch
+                # xoay vòng sẽ không được nhận" - bỏ qua phòng này, không bịa quà.
+                logger.info("No gift left for %s (tenant %s)", department, tenant.pk)
+                continue
+            used.append(gift.pk)
+            order += 1
+            sent_so_far += 1
+            GiftPostItem.objects.create(
                 tenant=tenant,
-                week_start=week,
-                slot=slot,
+                post=post,
                 gift=gift,
                 department=department,
+                order=order,
                 post_text=build_post_text(
                     gift,
                     slot=slot,
                     department=department,
-                    next_department=next_department,
-                    number=sent_so_far + index + 1,
+                    next_department=next_departments[0] if next_departments else "",
+                    number=sent_so_far,
                 ),
-                approval_token=secrets.token_urlsafe(32)[:43],
                 data_origin=gift.data_origin,
             )
-        )
+        if order == 0:
+            post.status = GiftPost.Status.SKIPPED
+            post.skip_reason = "Kho quà không còn món nào chưa gửi."
+            post.save(update_fields=["status", "skip_reason", "updated_at"])
+        posts.append(post)
+    if all(post.status == GiftPost.Status.SKIPPED for post in posts):
+        raise GiftFlowError("Kho quà chưa có món nào đủ điều kiện đăng (ĐÃ DUYỆT + có link).")
     return posts
 
 
@@ -108,7 +132,7 @@ def approve_week(tenant, week: date, *, by_token: str = "") -> list[GiftPost]:
         raise GiftFlowError("Tuần này chưa có lịch quà.")
     now = timezone.now()
     for post in posts:
-        if post.status == GiftPost.Status.DRAFT:
+        if post.status == GiftPost.Status.DRAFT and post.items.exists():
             post.status = GiftPost.Status.APPROVED
             post.approved_at = now
             post.skip_reason = ""
@@ -116,8 +140,8 @@ def approve_week(tenant, week: date, *, by_token: str = "") -> list[GiftPost]:
     return posts
 
 
-def post_to_group(post: GiftPost, group: ZaloGroup) -> str:
-    """Đăng bài quà vào một nhóm, có nhắc cả nhóm (@All). Trả về mã tin của Zalo."""
+def post_item_to_group(item: GiftPostItem, group: ZaloGroup) -> str:
+    """Đăng MỘT món quà vào một nhóm, có nhắc cả nhóm (@All). Trả về mã tin của Zalo."""
     try:
         from apps.channels.providers.personal_unofficial.adapter import (
             RestrictionDetected,
@@ -127,7 +151,11 @@ def post_to_group(post: GiftPost, group: ZaloGroup) -> str:
     except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
         raise GiftFlowError("Kênh Zalo cá nhân chưa được cài đặt.") from None
 
-    text = text_for_group(post.post_text, group_intro(group.tenant, group))
+    text = text_for_group(
+        item.post_text,
+        group_intro(group.tenant, group),
+        group_assistant_name(group.tenant, group),
+    )
     try:
         result = get_adapter().send_group_text(
             group.channel,
@@ -149,42 +177,62 @@ def post_to_group(post: GiftPost, group: ZaloGroup) -> str:
         direction=GroupMessage.Direction.OUTBOUND,
         zalo_msg_id=str(result.message_id)[:100],
         text=text,
-        idempotency_key=f"zalogroup-out:gift:{post.pk}:{group.pk}"[:255],
+        # Mã tin này là chìa khoá: khách reply chữ QUÀ dưới tin nào thì nhận đúng món đó.
+        idempotency_key=f"{GIFT_SENT_PREFIX}{item.pk}:{group.pk}"[:255],
         zalo_timestamp=timezone.now(),
         data_origin=group.data_origin,
     )
+    GiftPostItem.objects.filter(pk=item.pk).update(posted_groups=item.posted_groups + 1)
     return str(result.message_id)
 
 
-def latest_post_for(group: ZaloGroup, now=None) -> GiftPost | None:
-    """Bài quà gần nhất đã đăng mà một tin "XIN" trong nhóm này đang nói tới."""
+def item_for_message(group: ZaloGroup, message: GroupMessage, now=None) -> GiftPostItem | None:
+    """Khách xin món nào: ưu tiên tin quà mà họ reply vào, nếu không thì món mới nhất."""
     now = now or timezone.now()
+    if message.quote_msg_id:
+        quoted = GroupMessage.objects.filter(
+            group=group,
+            direction=GroupMessage.Direction.OUTBOUND,
+            zalo_msg_id=message.quote_msg_id,
+            idempotency_key__startswith=GIFT_SENT_PREFIX,
+        ).first()
+        if quoted is not None:
+            item_id = quoted.idempotency_key[len(GIFT_SENT_PREFIX) :].split(":")[0]
+            item = (
+                GiftPostItem.objects.filter(pk=item_id, tenant=group.tenant)
+                .select_related("gift", "post")
+                .first()
+            )
+            if item is not None:
+                return item
     return (
-        GiftPost.objects.filter(
+        GiftPostItem.objects.filter(
             tenant=group.tenant,
-            status=GiftPost.Status.SENT,
-            sent_at__gte=now - ASK_WINDOW,
+            post__status=GiftPost.Status.SENT,
+            post__sent_at__gte=now - ASK_WINDOW,
         )
-        .order_by("-sent_at")
+        .select_related("gift", "post")
+        .order_by("-post__sent_at", "-order")
         .first()
     )
 
 
 def record_request(group: ZaloGroup, message: GroupMessage) -> GiftRequest | None:
-    """Ghi một lượt xin quà. Trùng người + trùng bài trong cùng tuần thì không ghi thêm."""
-    post = latest_post_for(group)
-    if post is None:
+    """Ghi một lượt xin quà. Cùng người xin lại đúng món đó thì không ghi thêm."""
+    item = item_for_message(group, message)
+    if item is None:
         return None
     existing = GiftRequest.objects.filter(
-        tenant=group.tenant, group=group, post=post, zalo_uid=message.from_zalo_uid
+        tenant=group.tenant, group=group, item=item, zalo_uid=message.from_zalo_uid
     ).first()
     if existing is not None:
         return None
     return GiftRequest.objects.create(
         tenant=group.tenant,
         group=group,
-        post=post,
-        gift=post.gift,
+        post=item.post,
+        item=item,
+        gift=item.gift,
         zalo_uid=message.from_zalo_uid,
         member_name=message.from_name,
         data_origin=group.data_origin,

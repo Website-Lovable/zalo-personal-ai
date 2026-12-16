@@ -2970,6 +2970,21 @@ phần nhóm B2B mang số V5.14, nên bản này lấy số tiếp theo là V5.
 | V5.15-4 | Ai nhắn "XIN" dưới bài quà thì được trả lời ngay dưới tin đó, mời kết bạn để nhận quà riêng. Quà KHÔNG bao giờ được đẩy vào tin riêng trước; chỉ khi chính người đó nhắn vào Zalo riêng thì mới gửi link quà cho họ | code `apps/gifts/services.py`, `apps/gifts/signals.py` |
 | V5.15-5 | Bất kỳ thành viên nào nhắn "DỪNG" (viết hoa) thì nhóm đó được tạm dừng ngay, tắt tự động gửi và báo chủ. Công tắc chung trên trang Nhóm Zalo dừng cả chương trình ở mọi nhóm | code `apps/gifts/services.py` (stop_group), `GiftProgram.posts_enabled` |
 
+## Bổ sung V5.16 (16/12/2026): từ khóa QUÀ, mỗi lượt vài món, quà không gửi lại lần hai
+
+Anh Sơn 16/12/2026 sửa lại chương trình quà: "Nên thay từ XIN bằng từ QUÀ... Cần linh hoạt quy
+tắc cú pháp soạn tin... dù viết hoa hay viết thường, dù lỗi chính tả có sai, nhưng đúng mạch
+logic vụ việc thì vẫn thực thi gửi quà tặng cho khách". Quà lấy từ thư mục "Kết quả" trên Drive
+(file .html theo từng ngày sản xuất), không dùng kho cũ nữa.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.16-1 | Từ khóa nhận quà là "QUÀ": khách reply tin quà rồi soạn chữ QUÀ, hoặc gõ "@&lt;tên trợ lý> QUÀ". Hiểu mọi kiểu gõ cùng mạch nghĩa: QUA, Quạ, Quả, nhận quà, quà tặng, xin quà, Quà AI, hoa thường lẫn lộn, không dấu. Không nhầm với "hay quá", "hôm qua", "gửi qua Zalo", "kết quả" | code `apps/gifts/keywords.py` |
+| V5.16-2 | Khách reply chữ QUÀ dưới tin quà nào thì nhận đúng món đó (nhận ra qua tin được trích dẫn); không trích dẫn tin nào thì nhận món mới nhất | code `apps/gifts/services.py` (item_for_message) |
+| V5.16-3 | Mỗi lượt gửi có thể gồm 2-3 món cho 2-3 phòng ban khác nhau (giai đoạn đầu để thu hút), mỗi món là MỘT tin riêng để người phòng nào đọc tin phòng đó; khi nhóm đã quen thì rút về 1 món/lượt | code `apps/gifts` (GiftPostItem, `GiftProgram.gifts_per_slot`) |
+| V5.16-4 | Một món quà chỉ được gửi đúng một lần, không bao giờ gửi lại (tránh phản cảm). Kho hết món hợp phòng ban nào thì lượt đó phòng ấy nghỉ, không bịa quà, không gửi lại món cũ | code `apps/gifts/rotation.py` (chỉ chọn quà `posted_count = 0`) |
+| V5.16-5 | Nguồn quà là thư mục "Kết quả" trên Drive: file .html trong thư mục theo ngày sản xuất. Nội dung tin đăng phải đúng với quà và đúng phòng ban được tặng, viết từ chính nội dung file quà | quy trình chuẩn bị quà hằng tuần + `import_gifts` (cột "Mã file Drive", "Thư mục ngày", "Ngày sản xuất") |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu

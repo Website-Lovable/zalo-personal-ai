@@ -39,6 +39,8 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     reactions: list[tuple] = []
     #: (channel_id, thread_id, keyword)
     stickers: list[tuple] = []
+    #: (channel_id, user_id) mỗi lần đồng ý kết bạn
+    friends_accepted: list[tuple] = []
     #: (channel_id, thread_id, jpeg bytes, width, height)
     images: list[tuple] = []
     #: (channel_id, thread_id, file bytes, filename)
@@ -193,6 +195,10 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     def fail_next_sync(cls, *messages: str):
         cls._sync_script.extend(messages)
 
+    def accept_friend(self, channel, user_id: str) -> bool:
+        self.friends_accepted.append((channel.pk, str(user_id)))
+        return True
+
     @classmethod
     def reset(cls):
         cls.live.clear()
@@ -202,6 +208,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls.sent.clear()
         cls.reactions.clear()
         cls.stickers.clear()
+        cls.friends_accepted.clear()
         cls.images.clear()
         cls.files.clear()
         cls._script.clear()
