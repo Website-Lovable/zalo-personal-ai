@@ -15,7 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import GroupMessage
-from .services import APP_SENT_PREFIX, RATE_REASONS, decide, get_or_create_group, mark_removed
+from .services import RATE_REASONS, decide, get_or_create_group, mark_removed
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +40,14 @@ def handle_group_message(channel, event) -> bool:
     direction = (
         GroupMessage.Direction.OUTBOUND if event.outbound else GroupMessage.Direction.INBOUND
     )
-    if event.outbound and _is_echo_of_app_reply(group, msg):
-        return False
+    if event.outbound:
+        echo_of = _app_reply_echoed_back(group, msg)
+        if echo_of is not None:
+            # Zalo dội tin của chính mình trở lại, và bản dội NÀY mới mang mã ``cliMsgId`` -
+            # mã mà một tin trích dẫn trỏ tới. Lúc gửi Zalo chỉ trả ``msgId``, nên không ghi
+            # lại ở đây thì "khách reply dưới tin quà nào" mãi mãi không tra ra được.
+            _remember_cli_msg_id(echo_of, msg)
+            return False
     message, created = GroupMessage.objects.get_or_create(
         idempotency_key=f"zalogroup:{group.pk}:{direction}:{msg.message_id}"[:255],
         defaults={
@@ -87,7 +93,7 @@ def _handle_gift_programme(group, message) -> bool:
     from apps.gifts import services as gift_services
 
     text = message.text or ""
-    if gift_services.is_stop_command(text):
+    if gift_services.is_stop_command(text, group):
         gift_services.stop_group(group, text)
         return True
     if not gift_services.is_gift_request(text, group):
@@ -101,18 +107,37 @@ def _handle_gift_programme(group, message) -> bool:
     return True
 
 
-def _is_echo_of_app_reply(group, msg) -> bool:
-    """Zalo echoes the assistant's own send back as an outbound event; it is the same reply,
-    not a second one typed by the owner."""
+def _app_reply_echoed_back(group, msg):
+    """Tin này có phải bản dội lại của chính tin ứng dụng vừa gửi không.
+
+    Zalo gửi tin của mình trở lại dưới dạng sự kiện outbound; đó vẫn là một tin, không phải
+    tin thứ hai do chủ gõ. Trả về dòng đã lưu lúc gửi (để ghi thêm mã ``cliMsgId``), hoặc None.
+    """
     sent = GroupMessage.objects.filter(
-        group=group,
-        direction=GroupMessage.Direction.OUTBOUND,
-        idempotency_key__startswith=APP_SENT_PREFIX,
-    )
-    if msg.message_id and sent.filter(zalo_msg_id=msg.message_id).exists():
-        return True
+        group=group, direction=GroupMessage.Direction.OUTBOUND
+    ).exclude(idempotency_key__startswith="zalogroup:")
+    if msg.message_id:
+        match = sent.filter(zalo_msg_id=msg.message_id).first()
+        if match is not None:
+            return match
+    if not msg.text:
+        return None
     since = timezone.now() - timedelta(minutes=5)
-    return bool(msg.text) and sent.filter(text=msg.text, created_at__gte=since).exists()
+    return sent.filter(text=msg.text, created_at__gte=since).order_by("-created_at").first()
+
+
+def _remember_cli_msg_id(message, msg) -> None:
+    """Ghi mã ``cliMsgId`` của bản dội vào đúng dòng tin đã gửi."""
+    cli = (getattr(msg, "cli_message_id", "") or "")[:100]
+    fields = []
+    if cli and message.zalo_cli_msg_id != cli:
+        message.zalo_cli_msg_id = cli
+        fields.append("zalo_cli_msg_id")
+    if msg.message_id and not message.zalo_msg_id:
+        message.zalo_msg_id = msg.message_id[:100]
+        fields.append("zalo_msg_id")
+    if fields:
+        message.save(update_fields=[*fields, "updated_at"])
 
 
 def handle_group_removed(channel, event) -> bool:

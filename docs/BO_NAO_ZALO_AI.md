@@ -3000,6 +3000,7 @@ các thứ 3, thứ 5 và thứ 7 hàng tuần. Lịch duyệt thì gửi anh qu
 | V5.17-3 | Link duyệt cả 3 bài của tuần gửi anh qua Zalo lúc 15h chiều thứ Hai (thay cho 9h thứ Sáu), bấm một lần duyệt cả ba | beat `gifts-weekly-approval` + `/qua-tuan/<token>/` |
 | V5.17-4 | Khách gõ "@&lt;tên trợ lý> QUÀ" mà không reply tin nào thì nhận món quà đăng gần nhất trong chính nhóm đó; có reply thì nhận đúng món của tin được reply | code `apps/gifts/services.py` (item_for_message) |
 | V5.17-4b | Lần đầu được đưa vào một nhóm (chủ bật tự động gửi), trợ lý tự giới thiệu MỘT lần: mình là ai, làm được gì cho nhóm, lịch quà 9h thứ Ba/Năm/Bảy, cách nhận quà (reply + QUÀ hoặc "@&lt;tên> QUÀ", nhận qua Zalo riêng), và chữ DỪNG để dừng. Ngắn gọn, viết sẵn bằng mã, không chào lại lần hai | code `apps/gifts/compose.py::intro_text` + `services.introduce_group` + `ZaloGroup.introduced_at` |
+| V5.17-4c | Chữ DỪNG hiểu linh hoạt như chữ QUÀ: "dừng", "Dừng lại", "thôi dừng đi em", "ngưng gửi nhé" đều dừng chương trình quà trong nhóm đó. Không bắt nhầm "dừng xe", "sử dụng", "đúng rồi", hay câu đời thường có chữ dừng lẫn trong đó | code `apps/gifts/keywords.py::is_stop_command` |
 | V5.17-5 | Tin trích dẫn do Zalo gửi về mang mã `cliMsgId`, khác mã nhận được lúc gửi, nên mỗi tin nhóm phải lưu cả hai mã mới tra đúng món | code `apps/groups` (`GroupMessage.zalo_cli_msg_id`) + sidecar |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
