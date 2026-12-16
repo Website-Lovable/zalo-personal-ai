@@ -63,6 +63,8 @@ def handle_group_message(channel, event) -> bool:
         return False
     if event.outbound:
         return True  # the owner typed in the group directly; nothing to draft
+    if _handle_gift_programme(group, message):
+        return True
     decision = decide(group, message)
     if decision.should_reply or decision.reason in RATE_REASONS:
         # Over budget still drafts: auto-send then holds it with the reason on the draft
@@ -72,6 +74,29 @@ def handle_group_message(channel, event) -> bool:
         transaction.on_commit(lambda: generate_group_reply_draft.delay(message.pk))
     else:
         logger.info("Group message %s: staying silent (%s)", message.pk, decision.reason)
+    return True
+
+
+def _handle_gift_programme(group, message) -> bool:
+    """Chương trình quà bắt hai câu trong nhóm trước khi AI soạn trả lời.
+
+    "DỪNG" (bất kỳ thành viên nào) tạm dừng đúng nhóm đó; "XIN" dưới bài quà được ghi lại và
+    trả lời bằng lời mời kết bạn. Trả về True khi đã xử lý xong, để AI không trả lời chồng lên.
+    """
+    from apps.gifts import services as gift_services
+
+    text = message.text or ""
+    if gift_services.is_stop_command(text):
+        gift_services.stop_group(group, text)
+        return True
+    if not gift_services.is_gift_request(text):
+        return False
+    if not gift_services.program_enabled(group.tenant):
+        return False
+    request = gift_services.record_request(group, message)
+    if request is None:
+        return False
+    transaction.on_commit(lambda: gift_services.invite_requester(request, message))
     return True
 
 
