@@ -33,7 +33,12 @@ class SyncGroupsRequestSerializer(serializers.Serializer):
     channel = serializers.IntegerField(required=False)
 
 
-class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+class ZaloGroupViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
     """Danh sách nhóm Zalo và công tắc bật/tắt (rule 2: tenant phải xác nhận rủi ro).
 
     Groups are created only from the sidecar webhook (``services.get_or_create_group``), never
@@ -50,6 +55,9 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         "disable": "owner",
         "sync": "admin",
         "auto_send": "owner",
+        # Cách trợ lý tự giới thiệu trong nhóm: chỉ chủ tài khoản được đổi.
+        "update": "owner",
+        "partial_update": "owner",
     }
 
     def get_queryset(self):

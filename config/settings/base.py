@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.contacts",
     "apps.conversations",
     "apps.groups",
+    "apps.gifts",
     "apps.design",
     "apps.music",
     "apps.ai_engine",

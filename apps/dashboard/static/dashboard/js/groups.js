@@ -115,6 +115,34 @@ function groupModeText(g) {
     : "Chờ duyệt: trợ lý soạn bản nháp, anh bấm Gửi thì tin mới vào nhóm.";
 }
 
+// Cách trợ lý tự giới thiệu trong NHÓM này (chủ chốt 16/12/2026): tên trợ lý + chức danh của
+// chủ, ví dụ "Em là AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI". Kênh nhắn riêng 1-1 không đổi.
+function editGroupIntro(g) {
+  return openDialog((close) => {
+    const name = h("input", { type: "text", value: g.assistant_name || "", maxlength: 100, placeholder: "Ví dụ: AI SoNai", "aria-label": "Tên trợ lý trong nhóm" });
+    const title = h("input", { type: "text", value: g.owner_title || "", maxlength: 120, placeholder: "Ví dụ: GĐKD Học Viện AI", "aria-label": "Chức danh của chủ" });
+    const preview = h("p", { class: "muted small" });
+    const refresh = () => { preview.textContent = `Trợ lý sẽ nói: “Em là ${name.value.trim() || "<tên trợ lý>"} - Trợ lý <tên của anh>${title.value.trim() ? " " + title.value.trim() : ""}”.`; };
+    name.addEventListener("input", refresh); title.addEventListener("input", refresh); refresh();
+    const ok = h("button", { type: "submit", class: "btn primary", text: "Lưu" });
+    const cancel = h("button", { type: "button", class: "btn ghost", text: "Hủy" });
+    cancel.addEventListener("click", () => close(null));
+    const form = h("form", { class: "stack" },
+      h("p", { class: "dialog-title", text: `Cách xưng hô trong nhóm “${groupLabel(g)}”` }),
+      field("Tên trợ lý trong nhóm", name), field("Chức danh của anh (để trống nếu chỉ gọi tên)", title),
+      preview, h("div", { class: "row dialog-actions" }, cancel, ok));
+    form.addEventListener("submit", (e) => { e.preventDefault(); close({ assistant_name: name.value.trim(), owner_title: title.value.trim() }); });
+    return { body: form, focus: name };
+  }).then(async (body) => {
+    if (!body) return;
+    try {
+      await api(`/api/groups/${g.id}/`, { method: "PATCH", body });
+      toast("Đã lưu cách xưng hô cho nhóm này.");
+      viewGroups();
+    } catch (e) { toast(e.message, "error"); }
+  });
+}
+
 function groupCard(g) {
   const statusKind = { active: "ok", paused: "warn", removed: "danger", off: "" }[g.status] || "";
   const busy = (btn, on, text) => { btn.disabled = on; if (text) btn.textContent = text; };
@@ -159,7 +187,8 @@ function groupCard(g) {
       pendingBtn,
       h("button", { class: "btn small ghost", onclick: () => showGroupDrafts(g, g.pending_drafts ? "pending" : "sent"), text: "Xem tin của nhóm" }),
       g.status !== "removed" && can("owner") ? h("button", { class: "btn small" + (g.status === "active" ? " ghost danger-text" : " primary"), onclick: toggle, text: g.status === "active" ? "Tạm dừng" : "Bật trợ lý" }) : null,
-      g.status === "active" && can("owner") ? h("button", { class: "btn small ghost", onclick: toggleAutoSend, text: g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi" }) : null));
+      g.status === "active" && can("owner") ? h("button", { class: "btn small ghost", onclick: toggleAutoSend, text: g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi" }) : null,
+      g.status !== "removed" && can("owner") ? h("button", { class: "btn small ghost", onclick: () => editGroupIntro(g), text: "Cách xưng hô" }) : null));
 }
 
 // Why a pending reply did not go out on its own, in words the owner can act on.

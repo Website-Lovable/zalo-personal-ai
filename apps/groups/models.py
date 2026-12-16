@@ -36,6 +36,9 @@ class ZaloGroup(TenantScopedModel):
     # Mẫu ngành / cách xưng hô (đào tạo, spa, bất động sản...); giữ tối giản cho bản 2 ngày.
     industry = models.CharField(max_length=30, default="training")
     assistant_name = models.CharField(max_length=100, blank=True)
+    # Chức danh của chủ tài khoản khi trợ lý nhắc tới trong nhóm ("GĐKD Học Viện AI"), để câu
+    # tự giới thiệu đúng như chủ chốt 16/12/2026. Trống = chỉ gọi tên chủ như cũ.
+    owner_title = models.CharField(max_length=120, blank=True)
     # 0 = không giới hạn (mặc định, theo yêu cầu của chủ); đặt số > 0 để bật lại trần.
     max_replies_per_day = models.PositiveIntegerField(default=0)
     max_replies_per_hour = models.PositiveIntegerField(default=0)

@@ -33,7 +33,9 @@ def generate_group_reply_draft(group_message_id: int) -> None:
             [
                 LLMMessage(
                     role="user",
-                    content=build_group_reply_prompt(message.tenant, message.text[:2000]),
+                    content=build_group_reply_prompt(
+                        message.tenant, message.text[:2000], message.group
+                    ),
                 )
             ],
             max_tokens=300,

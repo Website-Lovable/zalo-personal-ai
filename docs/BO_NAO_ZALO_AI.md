@@ -2913,6 +2913,17 @@ giảm khoảng 60%.
 | V5.10-1 | Câu chat đơn giản trả lời bằng Haiku 5.5 tắt thinking; ảnh, video, thơ, nhạc, thiết kế, việc dài, giá/tiền/hợp đồng, khách sắp mua hoặc đòi gặp người, tin dài trên 300 chữ dùng Sonnet 5.5 effort low; Haiku từ chối hoặc hết chỗ thì chạy lại trên Sonnet (`AI_MODEL_ROUTING_ENABLED`) | code `routing` + `.env` |
 | V5.10-2 | Gửi kèm 16 tin gần nhất (trước 30), phần cũ đã có tóm tắt; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` |
 
+## Bổ sung V5.12 (16/12/2026): trợ lý trong nhóm Zalo B2B chỉ trao giá trị
+
+Chủ chốt 16/12/2026 cho chương trình "Quà AI 9h Thứ Hai - Thứ Năm" ở các nhóm khách B2B sau đào
+tạo. Hai thay đổi chỉ áp cho tin trong NHÓM; kênh nhắn riêng 1-1 giữ nguyên cách xưng hô cũ.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.12-1 | Trong nhóm, trợ lý tự giới thiệu đúng câu "Em là <tên trợ lý của nhóm> - Trợ lý <tên chủ> <chức danh>", ví dụ "Em là AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI"; xưng "em", gọi người trong nhóm là "anh chị". Tên và chức danh đặt theo từng nhóm (Nhóm Zalo › tên trợ lý, chức danh của chủ), không lấy tên của kênh 1-1 | code `apps/groups/persona.py` |
+| V5.12-2 | Trong nhóm chỉ trao giá trị: trả lời điều được hỏi và trao quà khi có người xin. Không tư vấn chủ động, không giới thiệu dịch vụ hay khóa học, không chào bán, không hỏi thăm để khơi gợi nhu cầu, không xin số điện thoại. Ai tự hỏi về dịch vụ thì trả lời ngắn rồi mời nhắn riêng. Lý do: chưa có sản phẩm và gói cao hơn cho B2B, chèo kéo gây phản cảm | code `apps/groups/persona.py` |
+| V5.12-3 | Kho quà là bảng riêng của từng tenant, nạp từ Google Sheets của chính tenant đó; quà không ở trạng thái ĐÃ DUYỆT hoặc không có link file thì không bao giờ được đăng | code `apps/gifts` (import_gifts) |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu

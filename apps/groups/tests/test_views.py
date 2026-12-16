@@ -308,3 +308,43 @@ def test_held_auto_send_draft_exposes_why_it_was_held(client_a, tenant_a):
     _draft(group, hold_reason="Không gửi được: mất kết nối")
     row = client_a.get("/api/group-drafts/?status=pending").json()["results"][0]
     assert row["hold_reason"] == "Không gửi được: mất kết nối"
+
+
+def test_owner_can_set_how_the_assistant_introduces_itself(client_a, tenant_a):
+    """16/12/2026: tên trợ lý và chức danh của chủ đặt riêng cho từng nhóm."""
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, zalo_group_id="g-intro")
+
+    res = client_a.patch(
+        f"/api/groups/{group.id}/",
+        {"assistant_name": "AI SoNai", "owner_title": "GĐKD Học Viện AI"},
+        format="json",
+    )
+
+    assert res.status_code == 200
+    group.refresh_from_db()
+    assert group.assistant_name == "AI SoNai"
+    assert group.owner_title == "GĐKD Học Viện AI"
+
+
+def test_staff_cannot_change_how_the_assistant_introduces_itself(tenant_a, admin_a):
+    from conftest import auth_client
+
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, zalo_group_id="g-intro-2")
+
+    res = auth_client(admin_a).patch(
+        f"/api/groups/{group.id}/", {"assistant_name": "Ai đó"}, format="json"
+    )
+
+    assert res.status_code == 403
+    group.refresh_from_db()
+    assert group.assistant_name == ""
+
+
+def test_patch_cannot_reach_another_tenants_group(client_a, tenant_b):
+    group = _group(tenant_b, status=GroupStatus.ACTIVE, zalo_group_id="g-other")
+
+    res = client_a.patch(f"/api/groups/{group.id}/", {"assistant_name": "X"}, format="json")
+
+    assert res.status_code == 404
+    group.refresh_from_db()
+    assert group.assistant_name == ""
