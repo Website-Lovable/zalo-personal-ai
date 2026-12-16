@@ -44,15 +44,27 @@ def file_name_for(gift) -> str:
     return f"{name[:90].strip()}.html"
 
 
+def drive_file_ids(gift) -> list[str]:
+    """Mã file trên Drive để thử, theo thứ tự: mã tách từ chính link quà, rồi cột "Mã file".
+
+    Link quà đáng tin hơn: cột "Mã file Drive" trong bảng của chủ có dòng bị cắt mất đuôi khi
+    sao chép, tải về sẽ 404.
+    """
+    ids: list[str] = []
+    for pattern in (r"/d/([A-Za-z0-9_-]{20,})", r"[?&]id=([A-Za-z0-9_-]{20,})"):
+        match = re.search(pattern, gift.file_url or "")
+        if match:
+            ids.append(match.group(1))
+    stored = (gift.source_file_id or "").strip()
+    if stored and stored not in ids:
+        ids.append(stored)
+    return ids
+
+
 def drive_file_id(gift) -> str:
-    """Mã file trên Drive, lấy từ cột đã nhập hoặc tách ra từ chính link quà."""
-    if (gift.source_file_id or "").strip():
-        return gift.source_file_id.strip()
-    match = re.search(r"/d/([A-Za-z0-9_-]{20,})", gift.file_url or "")
-    if match:
-        return match.group(1)
-    match = re.search(r"[?&]id=([A-Za-z0-9_-]{20,})", gift.file_url or "")
-    return match.group(1) if match else ""
+    """Mã file đáng tin nhất (dùng cho log và test)."""
+    ids = drive_file_ids(gift)
+    return ids[0] if ids else ""
 
 
 def gift_bytes(gift) -> tuple[bytes, str] | None:
@@ -81,9 +93,14 @@ def gift_bytes(gift) -> tuple[bytes, str] | None:
 
 
 def _download_from_drive(gift) -> bytes | None:
-    file_id = drive_file_id(gift)
-    if not file_id:
-        return None
+    for file_id in drive_file_ids(gift):
+        data = _download_one(gift, file_id)
+        if data is not None:
+            return data
+    return None
+
+
+def _download_one(gift, file_id: str) -> bytes | None:
     import requests
 
     url = f"https://drive.google.com/uc?export=download&id={file_id}"
