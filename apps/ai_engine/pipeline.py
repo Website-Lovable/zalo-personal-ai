@@ -809,8 +809,46 @@ def _superseded(run: AIReplyLog) -> bool:
     ).exists()
 
 
+def human_compose_seconds(text: str, *, heavy: bool = False, is_stranger: bool = False) -> float:
+    """V5.13 (anh Sơn 16/12/2026): how long a real person takes to read and type ``text``.
+
+    A short read (``AI_PERSONAL_REPLY_READ_MIN/MAX_SECONDS``), then the characters at
+    ``AI_PERSONAL_REPLY_CHARS_PER_SECOND`` with +/- ``AI_PERSONAL_REPLY_JITTER`` randomness:
+    few words go out fast, many words take longer. Making a picture, a poem, a song, watching a
+    video or looking something up (``heavy``) adds ``AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN/MAX``.
+    Capped at ``AI_PERSONAL_REPLY_MAX_SECONDS`` (heavy: ``AI_PERSONAL_REPLY_HEAVY_MAX_SECONDS``).
+    """
+    rnd = random.uniform  # noqa: S311 - cosmetic delay
+    read = rnd(
+        settings.AI_PERSONAL_REPLY_READ_MIN_SECONDS, settings.AI_PERSONAL_REPLY_READ_MAX_SECONDS
+    )
+    jitter = max(0.0, settings.AI_PERSONAL_REPLY_JITTER)
+    typing = typing_seconds(text) * rnd(1 - jitter, 1 + jitter)
+    total = read + typing
+    cap = settings.AI_PERSONAL_REPLY_MAX_SECONDS
+    if heavy:
+        total += rnd(
+            settings.AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS,
+            settings.AI_PERSONAL_REPLY_HEAVY_EXTRA_MAX_SECONDS,
+        )
+        cap = settings.AI_PERSONAL_REPLY_HEAVY_MAX_SECONDS
+    if is_stranger:
+        total = max(total, settings.AI_PERSONAL_REPLY_STRANGER_MIN_SECONDS)
+    return min(total, cap) if cap else total
+
+
+def typing_seconds(text: str) -> float:
+    """Seconds a person needs to type ``text`` on a phone (no randomness)."""
+    return len(text or "") / max(0.5, settings.AI_PERSONAL_REPLY_CHARS_PER_SECOND)
+
+
 def _personal_human_delay(
-    text: str, received_at=None, now=None, *, is_stranger: bool = False
+    text: str,
+    received_at=None,
+    now=None,
+    *,
+    is_stranger: bool = False,
+    heavy: bool = False,
 ) -> int:
     """Seconds to wait before sending ``text`` on personal Zalo (Kickoff 3 #3).
 
@@ -830,6 +868,21 @@ def _personal_human_delay(
     legacy_target = settings.AI_PERSONAL_REPLY_AT_SECONDS
     if legacy_target:
         return max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, int(legacy_target - elapsed))
+    if settings.AI_PERSONAL_REPLY_PACE_BY_LENGTH:
+        # V5.13: the time the model took counts as "reading", but once the draft is ready the
+        # customer still sees "typing..." for a share of the typing time, so a long reply never
+        # pops out right after a slow model.
+        target = human_compose_seconds(text, heavy=heavy, is_stranger=is_stranger)
+        share = max(0.0, min(1.0, settings.AI_PERSONAL_REPLY_TYPING_AFTER_DRAFT_SHARE))
+        floor = max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, typing_seconds(text) * share)
+        limit = (
+            settings.AI_PERSONAL_REPLY_HEAVY_MAX_SECONDS
+            if heavy
+            else settings.AI_PERSONAL_REPLY_MAX_SECONDS
+        )
+        if limit:
+            floor = min(floor, limit)
+        return int(round(max(floor, target - elapsed)))
     if settings.AI_PERSONAL_REPLY_SINGLE_MAX_SECONDS:
         needs_thought = len(text or "") > settings.AI_PERSONAL_REPLY_THOUGHT_CHAR_THRESHOLD
         if needs_thought:
@@ -860,11 +913,35 @@ def _consulting_in_progress(conversation: Conversation) -> bool:
     return inbound >= 2
 
 
+# Reply-log reasons that mean the AI did slow work for this reply (V5.13).
+_HEAVY_REASONS = ("poem_", "video_watched", "web_search", "design_")
+
+
+def _heavy_request(run: AIReplyLog, reasons: list[str]) -> bool:
+    """A picture, poem, song, watched video or web lookup: a person would take longer."""
+    if any(str(r).startswith(_HEAVY_REASONS) for r in reasons):
+        return True
+    from apps.design.models import DesignImage
+    from apps.music.models import Song
+
+    return (
+        DesignImage.objects.filter(reply_log=run).exists()
+        or Song.objects.filter(reply_log=run).exists()
+    )
+
+
 def typing_plan(text: str, send_in: int) -> list[int]:
-    """Countdowns (seconds) at which to show "typing...": it starts as long before the send as
-    the reply takes to type, and is refreshed every pulse until the send."""
+    """Countdowns (seconds) at which to show "typing...", refreshed every pulse until the send.
+
+    V5.13: "typing..." shows for the whole wait, from right after the draft until the send, so
+    the customer sees the AI is writing and waits. Before V5.13 it started only as long before
+    the send as the reply takes to type.
+    """
     if send_in <= 0:
         return []
+    pulse = max(1, settings.ZALO_PERSONAL_TYPING_PULSE_SECONDS)
+    if settings.AI_PERSONAL_REPLY_PACE_BY_LENGTH:
+        return list(range(0, send_in, pulse))
     cps = max(1, settings.ZALO_PERSONAL_TYPING_CHARS_PER_SECOND)
     typing_for = min(send_in, max(2, round(len(text or "") / cps)))
     pulse = max(1, settings.ZALO_PERSONAL_TYPING_PULSE_SECONDS)
@@ -988,8 +1065,13 @@ def send_auto_reply(run: AIReplyLog, attempt: int = 0, *, delayed: bool = False)
             run.draft,
             received_at=message.created_at,
             is_stranger=conversation.contact.relationship_type == "unknown",
+            heavy=(heavy := _heavy_request(run, decision.reasons)),
         )
+        if heavy:
+            decision.reasons.append("heavy_delay")
         cap = settings.AI_CONSULTANT_MAX_DELAY_SECONDS
+        if heavy and cap:
+            cap = max(cap, settings.AI_PERSONAL_REPLY_HEAVY_MAX_SECONDS)
         if cap and wait > cap and _consulting_in_progress(conversation):
             # V5.0 Phần 5.2.4: a customer mid-consultation is not kept waiting minutes.
             wait = max(settings.ZALO_PERSONAL_MIN_REPLY_DELAY_SECONDS, cap)
