@@ -1,0 +1,115 @@
+name: zalo-ai-staging
+
+x-django: &django
+  image: zalo-ai-staging:web
+  networks: [sandbox]
+  environment: &django-env
+    DJANGO_SETTINGS_MODULE: config.settings.development
+    DEBUG: "false"
+    ALLOWED_HOSTS: localhost,127.0.0.1,web
+    PUBLIC_BASE_URL: http://web:8000
+    DATABASE_URL: postgres://staging:${STAGING_POSTGRES_PASSWORD:?run the staging launcher}@db:5432/staging
+    REDIS_URL: redis://redis:6379/0
+    CACHE_BACKEND: redis
+    CHANNEL_LAYER: redis
+    CELERY_TASK_ALWAYS_EAGER: "false"
+    SECRET_KEY: ${STAGING_DJANGO_KEY:?run the staging launcher}
+    JWT_SECRET_KEY: ${STAGING_JWT_KEY:?run the staging launcher}
+    ENCRYPTION_KEY: ${STAGING_FERNET_KEY:?run the staging launcher}
+    LLM_PROVIDER: mock
+    ZALO_CHANNEL_BACKEND: mock
+    ZALO_PERSONAL_UNOFFICIAL_ENABLED: "false"
+    ZALO_PERSONAL_SESSION_CHECK_SECONDS: "0"
+    AIVA_INTEGRATION_MODE: "off"
+    CRS_INTEGRATION_ENABLED: "false"
+    BILLING_ENABLED: "false"
+    CLUSTER_ENABLED: "false"
+    AI_IMAGE_ENABLED: "false"
+    AI_MUSIC_ENABLED: "false"
+    AI_WEB_SEARCH_ENABLED: "false"
+    STT_BACKEND: "off"
+    EMAIL_HOST: ""
+    WEEKLY_VALUE_EMAIL_ENABLED: "false"
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+    networks: [sandbox]
+    environment:
+      POSTGRES_DB: staging
+      POSTGRES_USER: staging
+      POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?run the staging launcher}
+    volumes:
+      - staging-db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, staging, -d, staging]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    networks: [sandbox]
+    tmpfs: [/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    <<: *django
+    environment:
+      <<: *django-env
+      STAGING_DEMO_PASSWORD: ${STAGING_DEMO_PASSWORD:?run the staging launcher}
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py migrate --noinput
+        python manage.py shell -c 'import os; from django.core.management import call_command; call_command("seed_demo", password=os.environ["STAGING_DEMO_PASSWORD"])'
+        exec daphne -b 0.0.0.0 -p 8000 config.asgi:application
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz/', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    <<: *django
+    command: [celery, -A, config, worker, --loglevel=INFO, --concurrency=2]
+    depends_on:
+      web:
+        condition: service_healthy
+
+  beat:
+    <<: *django
+    command: [celery, -A, config, beat, --loglevel=INFO, --schedule=/tmp/staging-celerybeat]
+    depends_on:
+      web:
+        condition: service_healthy
+
+  sidecar:
+    image: zalo-ai-staging:sidecar
+    network_mode: none
+    environment:
+      ZALO_PERSONAL_SIDECAR_SECRET: ${STAGING_SIDECAR_KEY:?run the staging launcher}
+      # This endpoint lacks a leader marker, so the Sidecar fence stays on standby.
+      ZALO_PERSONAL_CLUSTER_STATUS_URL: http://127.0.0.1:3100/healthz
+    healthcheck:
+      test: [CMD, wget, -Y, "off", -qO-, "http://127.0.0.1:3100/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+networks:
+  sandbox:
+    internal: true
+
+volumes:
+  staging-db:

@@ -124,6 +124,19 @@ jobs:
           export DATABASE_URL=postgres://u:p@localhost:5432/x ALLOWED_HOSTS=zalo-ai.example.com
           python manage.py check --deploy --fail-level WARNING
 
+  staging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and start isolated staging
+        run: bash deploy/scripts/staging.sh up
+      - name: Verify web, broker, worker, beat and Sidecar
+        run: bash deploy/scripts/staging.sh smoke
+      - name: Stop staging
+        if: always()
+        run: |
+          if test -f .env.staging; then bash deploy/scripts/staging.sh down; fi
+
   deploy-config:
     # Production images build, and every deployment/monitoring config file parses.
     runs-on: ubuntu-latest
