@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 
 from django.conf import settings
 from django.core.files.base import ContentFile
@@ -37,11 +38,22 @@ _DRIVE_BLOCK_MARKS = (
 
 
 def file_name_for(gift) -> str:
-    """Tên file khách nhìn thấy trong Zalo: "QUA C-006 Bang ROI ngan sach AI.html"."""
+    """Tên file khách nhìn thấy trong Zalo: "QUA C-006 Bang ROI ngan sach AI.html".
+
+    Bỏ dấu tiếng Việt: tên file đi qua nhiều tầng (sidecar, Zalo, máy khách) và dấu dễ bị
+    hỏng thành ký tự lạ; chữ không dấu vẫn đọc được tên món quà.
+    """
     code = (gift.code or "").strip().lstrip("#").replace(" ", "-")
-    title = re.sub(r"[\\/:*?\"<>|\r\n]+", " ", (gift.title or "").strip())
+    title = _plain(gift.title or "")
     name = f"QUA {code} {title}".strip()
     return f"{name[:90].strip()}.html"
+
+
+def _plain(text: str) -> str:
+    """Bỏ dấu và bỏ ký tự không hợp lệ trong tên file."""
+    stripped = unicodedata.normalize("NFD", text.replace("Đ", "D").replace("đ", "d"))
+    plain = "".join(ch for ch in stripped if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 .,()-]+", " ", plain)).strip()
 
 
 def drive_file_ids(gift) -> list[str]:
