@@ -100,8 +100,19 @@ def _handle_gift_programme(group, message) -> bool:
         return False
     if not gift_services.program_enabled(group.tenant):
         return False
+    item = gift_services.item_for_message(group, message)
+    if item is None:
+        # Chưa có bài quà nào đang mở: nói một câu gọn thay vì để AI trả lời lúng túng
+        # ("em chưa có thông tin cụ thể về món quà..." - anh Sơn gặp 17/12/2026).
+        transaction.on_commit(lambda: gift_services.say_no_gift_open(group, message))
+        return True
     request = gift_services.record_request(group, message)
     if request is None:
+        # Đã xin đúng món này rồi: nhắc xem Zalo riêng (một lần), không im lặng.
+        existing = gift_services.request_of(group, message, item)
+        if existing is not None:
+            transaction.on_commit(lambda: gift_services.say_already_sent(existing, message))
+            return True
         return False
     # Không trao quà tức thì: chờ như một người thật vừa đọc tin rồi mới gõ (quy tắc thời
     # gian V5.13), sau đó mới gửi quà riêng và reply trong nhóm.

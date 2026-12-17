@@ -10,6 +10,10 @@ const MAX_BODY = 64 * 1024;
 const MAX_IMAGE_BODY = 6 * 1024 * 1024;
 // A recorded song (apps/music) travels as base64 mp3: ~1.5 MB for 75 s, capped above that.
 const MAX_FILE_BODY = 12 * 1024 * 1024;
+// Tên file được phép gửi 1-1: không có dấu gạch chéo, không ký tự điều khiển, đuôi nằm trong
+// danh sách. Trước đây chỉ nhận ".mp3" nên file quà .html bị từ chối (lộ ra 17/12/2026: khách
+// nhận được link thay vì file).
+const ALLOWED_FILE_NAME = /^[^\\/\u0000-\u001f]{1,100}\.(?:mp3|html|htm|pdf|docx|xlsx|png|jpg|jpeg)$/i;
 const KEY = "[0-9a-fA-F-]{36}";
 const ROUTES = [
   ["POST", new RegExp(`^/v1/sessions/(${KEY})/login$`), "login"],
@@ -223,7 +227,10 @@ export function createServer({ manager, secret, toleranceSeconds = 300, fence = 
           const threadId = String(payload.thread_id ?? "");
           const filename = String(payload.filename ?? "").trim();
           const data = typeof payload.data === "string" ? Buffer.from(payload.data, "base64") : null;
-          if (!threadId || !data || !data.length || !/^[\w.-]{1,80}\.mp3$/.test(filename)) {
+          // Allowed kinds: an mp3 the assistant recorded (apps/music) and the .html gift file
+          // sent in a private chat (apps/gifts). The name is checked, not the bytes: no path
+          // separator, no control character, one of these extensions.
+          if (!threadId || !data || !data.length || !ALLOWED_FILE_NAME.test(filename)) {
             return reply(res, 400, { error: "missing_fields" });
           }
           const result = await manager.sendFile(key, threadId, data, filename);

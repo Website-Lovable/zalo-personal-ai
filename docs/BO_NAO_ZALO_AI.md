@@ -3024,6 +3024,22 @@ tặng (file .html)"; và tin chào phải nói rõ ai đưa trợ lý vào nhó
 | V5.18-6 | Khách cảm ơn sau khi nhận quà: thả tim vào tin đó, nói một câu chốt (em luôn sẵn lòng hỗ trợ, cần gì cứ nhắn) rồi khép cuộc trò chuyện riêng lại; khách cảm ơn thêm lần nữa thì chỉ thả tim | code `apps/gifts/closing.py` + `services.close_after_thanks` |
 | V5.18-7 | Trừ khi khách hỏi sang tư vấn, khóa học, phần mềm hay giải pháp AI: lúc đó KHÔNG khép lại, tư vấn tiếp, xin nhu cầu và số điện thoại để đẩy lead sang CRS theo luồng sẵn có | code `apps/gifts/keywords.py::asks_about_services` + luồng lead CRS |
 
+## Bổ sung V5.19 (17/12/2026): file quà phải đi trước lời nhắn, không rơi về link
+
+Chạy thử thật ngày 17/12 trong nhóm TEST NHÓM ZALO B2B: khách gõ QUÀ, trợ lý chờ đúng nhịp người
+thật rồi nhắn riêng, nhưng anh Sơn báo "đã nhận được quà, nhưng vẫn ở dạng link tải google drive".
+Nguyên nhân: cửa nhận file của sidecar chỉ cho qua tên file đuôi .mp3, nên file .html tên tiếng Việt
+có dấu cách bị từ chối, Django tưởng gửi file hỏng và rơi xuống đường dự phòng gửi link - khách nhận
+hai tin, tin nào cũng chỉ có link.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.19-1 | Gửi FILE TRƯỚC rồi mới gửi lời nhắn. Nếu file không gửi được thì chỉ gửi đúng MỘT tin (bản có link dự phòng), không bao giờ để khách nhận hai tin cho một món quà | code `apps/gifts/services.py::deliver_gift` |
+| V5.19-2 | Tên file gửi đi bỏ dấu tiếng Việt và sidecar nhận các đuôi quà thật (.html, .htm, .pdf, .docx, .xlsx, ảnh, .mp3), không chỉ .mp3 | code `apps/gifts/files.py::file_name_for` + sidecar `ALLOWED_FILE_NAME` |
+| V5.19-3 | Khách gõ QUÀ lúc chưa có bài quà nào đang mở: trả lời gọn một câu rằng chưa có quà, lịch đăng quà là khi nào - không lúng túng, không soạn tin dài | code `apps/gifts/services.py::say_no_gift_open` + `compose.no_open_gift_text` |
+| V5.19-4 | Khách xin lại đúng món đã nhận: nhắc một lần rằng em đã gửi vào Zalo riêng rồi, không gửi lại món cũ | code `apps/gifts/services.py::say_already_sent` + `compose.already_sent_text` |
+| V5.19-5 | Tin reply trong nhóm sau khi trao quà gọi "anh chị", không lặp tên đầy đủ của khách hai lần | code `apps/gifts/compose.py::delivered_in_group_text` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3176,6 +3192,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
 | V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |
+| V5.19-1..5 Quà gửi đi là CHÍNH FILE (17/12/2026): file đi trước lời nhắn, file hỏng thì chỉ một tin có link, tên file bỏ dấu và sidecar nhận đủ đuôi quà, chưa có bài quà hay xin lại món cũ thì trả lời gọn một câu | code `apps/gifts` (`services.deliver_gift`, `files.file_name_for`), sidecar `ALLOWED_FILE_NAME` | (code, test_brain_v518.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

@@ -108,6 +108,13 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         return f"fake-image-{uuid.uuid4().hex[:8]}"
 
     def send_file(self, channel, thread_id, data, filename) -> str:
+        if FakePersonalAdapter._script:
+            # Một Zalo chặn tin người lạ thì từ chối cả file lẫn chữ.
+            outcome = FakePersonalAdapter._script[0]
+            if outcome == "error":
+                return ""
+            FakePersonalAdapter._script.pop(0)
+            raise RestrictionDetected(outcome, "fake restriction")
         FakePersonalAdapter.files.append((channel.pk, thread_id, data, filename))
         return f"fake-file-{uuid.uuid4().hex[:8]}"
 
