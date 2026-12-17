@@ -440,7 +440,8 @@ def test_stop_command_only_fires_on_the_shouted_word():
         assert not services.is_stop_command(text, group), text
 
 
-def test_a_member_asking_gets_an_invite_reply_not_the_gift():
+def test_the_invite_reply_is_only_for_a_zalo_that_blocks_strangers():
+    """V5.18-3: kết bạn không còn là điều kiện - chỉ nói khi gửi riêng không sang được."""
     FakePersonalAdapter.reset()
     group = _group()
     post = _approved_post(group)
@@ -457,6 +458,7 @@ def test_a_member_asking_gets_an_invite_reply_not_the_gift():
     assert request.status == GiftRequest.Status.INVITED
     invite = FakePersonalAdapter.group_sent[-1][2]
     assert "kết bạn" in invite
+    assert "chặn tin nhắn từ người lạ" in invite  # nói rõ vì sao mới phải kết bạn
     assert _first_item(post).gift.file_url not in invite  # quà không bao giờ lộ trong nhóm
     # xin lần hai cùng một bài thì không ghi thêm lượt
     assert services.record_request(group, _inbound(group, "QUÀ", msg_id="m-xin2")) is None
@@ -610,8 +612,10 @@ def test_the_gift_word_in_a_real_group_message_never_reaches_the_ai_drafting(
     assert handled is True
     assert drafted == []  # không nhờ LLM trả lời câu "QUÀ"
     request = GiftRequest.objects.get()
-    assert request.status == GiftRequest.Status.INVITED
-    assert "kết bạn" in FakePersonalAdapter.group_sent[-1][2]
+    # V5.18-1: quà sang thẳng Zalo riêng, rồi báo lại trong nhóm - không bắt kết bạn.
+    assert request.status == GiftRequest.Status.DELIVERED
+    assert "Zalo riêng" in FakePersonalAdapter.group_sent[-1][2]
+    assert FakePersonalAdapter.sent  # tin riêng kèm quà đã gửi
 
 
 def test_a_shouted_stop_in_a_real_group_message_pauses_the_group(

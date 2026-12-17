@@ -231,3 +231,91 @@ def handle_friend_request(channel_id: int, zalo_uid: str) -> None:
         logger.warning("Accept friend %s failed: %s", zalo_uid, exc)
         return
     logger.info("Friend request from %s: %s", zalo_uid, "accepted" if accepted else "not accepted")
+
+
+@shared_task(ignore_result=True)
+def serve_gift_request(request_id: int, group_message_id: int) -> None:
+    """Một lượt xin quà trong nhóm: gửi quà vào Zalo riêng rồi báo lại trong nhóm.
+
+    Anh Sơn 16/12/2026: không bắt khách kết bạn mới được nhận quà - cứ reply/gõ "QUÀ" là em
+    gửi thẳng vào Zalo riêng, xong reply trong nhóm báo họ mở Zalo cá nhân ra xem. Chỉ khi
+    Zalo của khách chặn tin người lạ (gửi riêng không sang được) thì mới nhờ họ kết bạn.
+
+    Nhịp gửi theo đúng quy tắc thời gian V5.13: đọc tin vài giây rồi "gõ" theo độ dài tin,
+    chứ không bắn ra tức thì ("hiện tại anh đang thấy sau khi reply QUÀ lập tức gửi luôn,
+    không giống hành vi của người thật").
+    """
+    from apps.groups.models import GroupMessage
+
+    request = (
+        GiftRequest.objects.select_related("gift", "group", "group__channel", "tenant")
+        .filter(pk=request_id)
+        .first()
+    )
+    message = GroupMessage.objects.filter(pk=group_message_id).first()
+    if request is None or message is None:
+        return
+    if request.status in (GiftRequest.Status.DELIVERED, GiftRequest.Status.INVITED):
+        return  # một lần chạy trước đã lo xong lượt này
+    group = request.group
+    if not group.is_active or not services.program_enabled(group.tenant):
+        return
+    sent = services.deliver_gift(request, request.zalo_uid)
+    if sent:
+        services.confirm_in_group(request, message)
+        return
+    # Không gửi riêng được: nói rõ lý do trong nhóm và mời kết bạn (đường dự phòng).
+    services.invite_requester(request, message)
+
+
+@shared_task(ignore_result=True)
+def close_gift_conversation(request_id: int, message_id: int) -> None:
+    """Khách cảm ơn sau khi nhận quà: thả tim + một câu chốt rồi khép lượt này lại."""
+    from apps.conversations.models import Message
+
+    request = (
+        GiftRequest.objects.select_related("gift", "group", "group__channel", "tenant")
+        .filter(pk=request_id)
+        .first()
+    )
+    message = (
+        Message.objects.select_related("conversation", "conversation__contact")
+        .filter(pk=message_id)
+        .first()
+    )
+    if request is None or message is None or request.closed_at:
+        return
+    services.close_after_thanks(request, message.conversation, message)
+
+
+@shared_task(ignore_result=True)
+def heart_only(message_id: int) -> None:
+    """Chỉ thả tim vào tin của khách, không nói thêm (cuộc thoại đã được chốt)."""
+    from apps.conversations.models import Message
+
+    message = (
+        Message.objects.select_related("conversation", "conversation__contact")
+        .filter(pk=message_id)
+        .first()
+    )
+    if message is None:
+        return
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        return
+    conversation = message.conversation
+    try:
+        get_adapter().react(
+            conversation.channel,
+            conversation.contact.zalo_user_id,
+            message.zalo_message_id,
+            message.zalo_cli_message_id,
+            services.HEART_ICON,
+        )
+    except (RestrictionDetected, SidecarError) as exc:
+        logger.info("Heart-only reaction failed for message %s: %s", message_id, exc)

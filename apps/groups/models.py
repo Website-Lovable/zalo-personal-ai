@@ -58,6 +58,10 @@ class ZaloGroup(TenantScopedModel):
     #: Nhóm để thử, không phải nhóm khách thật. Quà gửi vào nhóm thử KHÔNG bị khóa, nên
     #: vẫn dùng lại được cho nhóm khách sau này (anh Sơn 17/12/2026).
     is_test = models.BooleanField(default=False)
+    #: Ai đã thêm trợ lý vào nhóm này (sự kiện "join" của Zalo). Tin chào nhắc đúng người đó
+    #: và @ họ thật (anh Sơn 16/12/2026: "nhắc đến việc anh đưa vào nhóm và giao nhiệm vụ").
+    added_by_uid = models.CharField(max_length=64, blank=True)
+    added_by_name = models.CharField(max_length=255, blank=True)
     removed_at = models.DateTimeField(null=True, blank=True)  # bị mời ra khỏi nhóm
 
     class Meta:

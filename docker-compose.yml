@@ -20,6 +20,10 @@ x-app: &app
   env_file:
     - path: .env
       required: false
+  # Bản sao file quà (.html) gửi kèm cho khách: web, worker và beat dùng chung một chỗ, và
+  # chỗ đó phải sống qua mỗi lần dựng lại (nếu mất thì phải tải lại từ Drive).
+  volumes:
+    - media:/app/media
   depends_on:
     db:
       condition: service_healthy
@@ -120,4 +124,5 @@ services:
         condition: service_healthy
 
 volumes:
+  media:
   pgdata:

@@ -135,6 +135,9 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# File do ứng dụng giữ (bản sao file quà .html gửi kèm cho khách). Không phục vụ ra web: chỉ
+# đọc lên để gửi qua Zalo, nên không cần MEDIA_URL.
+MEDIA_ROOT = Path(env("MEDIA_ROOT", "") or (BASE_DIR / "media"))
 
 # --- REST framework / JWT / OpenAPI -------------------------------------------------
 REST_FRAMEWORK = {
@@ -578,6 +581,13 @@ if GIFT_PROGRAMME_ENABLED:
         "task": "apps.gifts.tasks.prepare_weekly_approval",
         "schedule": _gift_crontab(minute=0, hour=15, day_of_week=1),
     }
+
+# Gửi kèm CHÍNH FILE quà (.html) trong tin riêng, không chỉ gửi link (16/12/2026). Chưa có
+# bản sao trong ứng dụng thì tải một lần từ Drive rồi lưu lại; tắt cờ này khi máy không ra
+# được Drive và quà luôn được nạp sẵn bằng ``manage.py import_gift_files``.
+GIFT_FILE_FETCH_FROM_DRIVE = env("GIFT_FILE_FETCH_FROM_DRIVE", "true").lower() == "true"
+# Khách cảm ơn sau khi nhận quà: thả tim + một câu chốt rồi khép cuộc trò chuyện riêng lại.
+GIFT_CLOSE_AFTER_THANKS = env("GIFT_CLOSE_AFTER_THANKS", "true").lower() == "true"
 
 CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
     "task": "apps.memory.tasks.purge_expired_emotional_task",

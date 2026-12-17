@@ -30,6 +30,8 @@ const LOGIN_KEEP_MS = 10 * 60_000;
 // zca-js GroupEventType values we react to (see node_modules/zca-js/dist/models/GroupEvent.js).
 const GROUP_EVENT_REMOVE_MEMBER = "remove_member";
 const GROUP_EVENT_BLOCK_MEMBER = "block_member";
+//: zca-js GroupEventType.JOIN - someone added a member (this account included) to a group.
+const GROUP_EVENT_JOIN = "join";
 
 function threadTypeFor(type) {
   return type === THREAD_GROUP ? "group" : "user";
@@ -430,8 +432,34 @@ export class SessionManager {
     });
     listener.on("group_event", (groupEvent) => {
       const allowed = this.groupAllowlists.get(key);
-      if (!isGroupAllowed(allowed, groupEvent.threadId)) return;
       const kind = String(groupEvent.type ?? "");
+      // Being ADDED to a group is told to Django even for a group not on the allowlist (a new
+      // group never is yet): only the group id, its name and who did the adding leave this
+      // process - never a message. Django keeps the group off until the owner turns it on,
+      // and the intro message then names the person who brought the assistant in.
+      if (kind === GROUP_EVENT_JOIN) {
+        const joined = Array.isArray(groupEvent.data?.updateMembers)
+          ? groupEvent.data.updateMembers
+          : [];
+        if (!joined.some((m) => String(m?.id ?? m) === String(accountId))) return;
+        const actorId = String(groupEvent.data?.sourceId ?? "");
+        if (!actorId || actorId === String(accountId)) return;
+        this.actorName(entry, actorId)
+          .then((actorName) =>
+            this.emit(key, {
+              type: "group_event",
+              account_id: accountId,
+              thread_id: String(groupEvent.threadId),
+              event: "added_to_group",
+              group_name: String(groupEvent.data?.groupName ?? "").slice(0, 255),
+              actor_id: actorId,
+              actor_name: actorName,
+            }),
+          )
+          .catch(() => {});
+        return;
+      }
+      if (!isGroupAllowed(allowed, groupEvent.threadId)) return;
       if (kind !== GROUP_EVENT_REMOVE_MEMBER && kind !== GROUP_EVENT_BLOCK_MEMBER) return;
       const removed = Array.isArray(groupEvent.data?.updateMembers)
         ? groupEvent.data.updateMembers.map((m) => String(m?.id ?? m))
@@ -573,10 +601,22 @@ export class SessionManager {
     }
   }
 
+  // The display name of whoever added this account to a group, so the intro message can @ them
+  // by name. Best effort: an unknown name only means the intro names the owner instead.
+  async actorName(entry, actorId) {
+    try {
+      const info = await entry.api.getUserInfo(actorId);
+      const profile = info?.changed_profiles?.[actorId] ?? Object.values(info?.changed_profiles ?? {})[0];
+      return String(profile?.displayName ?? profile?.zaloName ?? "").slice(0, 255);
+    } catch {
+      return "";
+    }
+  }
+
   // Group reply with an optional @mention and an optional quoted message (Phase: Nhóm Zalo).
   // ``mentionUid``/``mentionName`` put one @name at the very start of ``text``, which is how
   // every reply in a group is meant to read (always addressed to the person who asked).
-  async sendGroup(key, threadId, text, { mentionUid, mentionName, quote } = {}) {
+  async sendGroup(key, threadId, text, { mentionUid, mentionName, quote, mentions } = {}) {
     const entry = this.sessions.get(key);
     if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
     const content = { msg: text };
@@ -584,6 +624,18 @@ export class SessionManager {
       const label = `@${mentionName}`;
       content.msg = `${label} ${text}`;
       content.mentions = [{ uid: String(mentionUid), pos: 0, len: label.length }];
+    }
+    // Django may ask for more @mentions inside the body (the intro message names whoever
+    // added the assistant to the group). The label "@<name>" is already written in the text,
+    // so the position is found here, after the optional "@All " prefix was prepended.
+    for (const extra of Array.isArray(mentions) ? mentions : []) {
+      const uid = String(extra?.uid ?? "");
+      const name = String(extra?.name ?? "");
+      if (!uid || !name) continue;
+      const label = `@${name}`;
+      const pos = content.msg.indexOf(label, mentionUid && mentionName ? 1 : 0);
+      if (pos < 0) continue;
+      content.mentions = [...(content.mentions ?? []), { uid, pos, len: label.length }];
     }
     // zca-js reads ``content``/``msgType`` of the quoted message; leaving them out made every
     // quoted group send throw a TypeError ("reading 'thumb'") and the reply silently never

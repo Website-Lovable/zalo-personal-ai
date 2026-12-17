@@ -148,12 +148,26 @@ export function createServer({ manager, secret, toleranceSeconds = 300, fence = 
             payload.quote && typeof payload.quote === "object"
               ? {
                   msg_id: String(payload.quote.msg_id ?? ""),
+                  // Zalo quotes by the sender's own id (cliMsgId); dropping it here made every
+                  // quote fall back to msgId, which the Zalo client does not match.
+                  cli_msg_id: String(payload.quote.cli_msg_id ?? ""),
                   from_id: String(payload.quote.from_id ?? ""),
                   text: String(payload.quote.text ?? "").slice(0, 500),
                   ts: Number(payload.quote.ts) || 0,
                 }
               : undefined;
-          const result = await manager.sendGroup(key, threadId, text, { mentionUid, mentionName, quote });
+          const mentions = Array.isArray(payload.mentions)
+            ? payload.mentions
+                .filter((m) => m && m.uid && m.name)
+                .slice(0, 10)
+                .map((m) => ({ uid: String(m.uid), name: String(m.name).slice(0, 100) }))
+            : undefined;
+          const result = await manager.sendGroup(key, threadId, text, {
+            mentionUid,
+            mentionName,
+            quote,
+            mentions,
+          });
           return reply(res, result.status, result.body);
         }
         case "groupAllowlist": {

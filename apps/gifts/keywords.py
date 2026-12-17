@@ -205,3 +205,134 @@ def is_stop_command(text: str, names=()) -> bool:
     ``names`` giữ lại cho khớp chữ ký, không dùng tới.
     """
     return bool(STOP_PATTERN.search(text or ""))
+
+
+#: Lời cảm ơn sau khi nhận quà (anh Sơn 16/12/2026: thả tim rồi chốt một câu là xong).
+THANKS_WORDS = {
+    "cam",
+    "on",
+    "thanks",
+    "thank",
+    "you",
+    "tks",
+    "thks",
+    "ty",
+    "oke",
+    "ok",
+    "okie",
+    "tuyet",
+    "hay",
+    "xin",
+    "biet",
+    "qua",
+    "nhieu",
+    "lam",
+    "huu",
+    "ich",
+    "tot",
+    "dep",
+    "chuan",
+    "great",
+    "good",
+    "nice",
+    "roi",
+    "haha",
+    "hihi",
+    "vang",
+    "day",
+    "oi",
+    "wa",
+    "um",
+    "u",
+}
+
+#: Cụm chắc chắn là cảm ơn, tính cả trong câu dài ("cảm ơn em nhiều nhé").
+THANKS_PHRASES = (
+    "cam on",
+    "cam ta",
+    "thank you",
+    "thanks",
+    "tks",
+    "da nhan duoc",
+    "nhan duoc roi",
+)
+
+#: Khách hỏi sang tư vấn / khóa học / phần mềm / giải pháp AI -> KHÔNG kết thúc, tư vấn tiếp
+#: rồi xin nhu cầu + số điện thoại để đẩy lead sang CRS (anh Sơn 16/12/2026).
+CONSULT_PHRASES = (
+    "tu van",
+    "khoa hoc",
+    "hoc phi",
+    "dao tao",
+    "giai phap",
+    "phan mem",
+    "ung dung ai",
+    "ap dung ai",
+    "trien khai",
+    "bao gia",
+    "chi phi",
+    "dich vu",
+    "hop tac",
+    "lop hoc",
+    "dang ky hoc",
+    "demo",
+    "cong cu",
+    "chatbot",
+    "tro ly ai",
+    "agent",
+    "automation",
+    "tu dong hoa",
+    "lam sao",
+    "the nao",
+    "huong dan",
+    "co the giup",
+)
+
+#: Từ để hỏi: một tin có chúng thì không còn là lời cảm ơn thuần.
+QUESTION_WORDS = {
+    "gi",
+    "sao",
+    "nao",
+    "bao",
+    "khong",
+    "ko",
+    "a",  # chỉ xét cùng dấu "?" ở dưới
+    "the",
+    "co",
+    "duoc",
+    "may",
+    "dau",
+    "khi",
+    "ai",
+}
+
+
+def asks_about_services(text: str) -> bool:
+    """Khách hỏi sang tư vấn, khóa học, phần mềm hay giải pháp AI."""
+    plain = normalize(text)
+    return any(has_phrase(plain, phrase) for phrase in CONSULT_PHRASES)
+
+
+def is_thanks(text: str) -> bool:
+    """Tin này chỉ là lời cảm ơn (không kèm câu hỏi, không hỏi sang chuyện khác).
+
+    Trả lời cho một lời cảm ơn thuần là thả tim + một câu chốt rồi dừng; còn tin vừa cảm ơn
+    vừa hỏi ("cảm ơn em, bên mình có khóa học nào không?") thì vẫn là một câu hỏi.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if "?" in raw:
+        return False
+    if asks_about_services(raw):
+        return False
+    plain = normalize(raw)
+    if not plain:
+        # Tin chỉ có emoji (❤️, 👍) cũng tính là một lời cảm ơn.
+        return bool(re.search(r"[\U0001F300-\U0001FAFF☀-➿❤]", raw))
+    if not any(has_phrase(plain, phrase) for phrase in THANKS_PHRASES):
+        return False
+    if is_gift_request(raw):
+        return False  # "cảm ơn em, cho xin quà" vẫn là một lượt xin quà
+    rest = [t for t in plain.split() if t not in THANKS_WORDS and t not in FILLERS]
+    return not rest

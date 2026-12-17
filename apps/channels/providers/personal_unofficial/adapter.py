@@ -158,6 +158,7 @@ class PersonalSessionAdapter(ABC):
         quote_from_id: str = "",
         quote_text: str = "",
         quote_ts_ms: int = 0,
+        mentions: list[dict] | None = None,
     ) -> AdapterSendResult:
         """Reply in a group, @-mentioning the person who asked. Raise ``RestrictionDetected``
         on restriction signs, same as ``send_text``."""
@@ -390,12 +391,22 @@ class SidecarAdapter(PersonalSessionAdapter):
         quote_from_id="",
         quote_text="",
         quote_ts_ms=0,
+        mentions=None,
     ) -> AdapterSendResult:
         path = f"/v1/sessions/{self._key(channel)}/groups/send"
         payload = {"thread_id": group_id, "text": text}
         if mention_uid and mention_name:
             payload["mention_uid"] = mention_uid
             payload["mention_name"] = mention_name
+        # @ thêm người khác ngay trong thân tin: sidecar tìm đúng chữ "@<tên>" đã viết sẵn
+        # trong ``text`` và gắn mã người đó vào (tin chào nhắc người đưa trợ lý vào nhóm).
+        extra = [
+            {"uid": str(m.get("uid") or ""), "name": str(m.get("name") or "")}
+            for m in (mentions or [])
+            if m.get("uid") and m.get("name")
+        ]
+        if extra:
+            payload["mentions"] = extra
         if quote_msg_id:
             payload["quote"] = {
                 "msg_id": quote_msg_id,

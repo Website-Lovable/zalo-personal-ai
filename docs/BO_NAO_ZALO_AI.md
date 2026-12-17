@@ -2990,6 +2990,25 @@ các thứ 3, thứ 5 và thứ 7 hàng tuần. Lịch duyệt thì gửi anh qu
 | V5.17-4e | Nhãn "dành cho phòng ..." trong bài quà phải đúng với chính món quà (đọc cột phòng ban của dòng quà), không dán nhãn phòng đang đến lượt lên một món của phòng khác. Lịch xoay vòng chỉ nói thứ tự ưu tiên | code `apps/gifts/rotation.py::department_of` + `services.plan_week` chọn quà trước, ghi phòng sau |
 | V5.17-5 | Tin trích dẫn do Zalo gửi về mang mã `cliMsgId`, khác mã nhận được lúc gửi, nên mỗi tin nhóm phải lưu cả hai mã mới tra đúng món | code `apps/groups` (`GroupMessage.zalo_cli_msg_id`) + sidecar |
 
+## Bổ sung V5.18 (16/12/2026): trao quà thẳng vào Zalo riêng, kèm file, thả tim rồi khép lại
+
+Anh Sơn sau khi tự nhận quà thật trong nhóm CSKH ZALO B2B: "việc kêu gọi kết bạn để nhận quà
+không mang tính bắt buộc, nếu mang lại giá trị cho họ thì họ sẽ tự kết bạn"; "lưu ý thời gian
+gửi đừng gửi quá nhanh, hiện tại anh đang thấy sau khi reply QUÀ lập tức gửi luôn, không giống
+hành vi của người thật"; "quà gửi cho khách hiện tại đang ở dạng link, phải bấm vào để xem, điều
+này gây tâm lý lo sợ bị lừa đảo... anh yêu cầu em gửi tin nhắn riêng cho khách kèm cả file quà
+tặng (file .html)"; và tin chào phải nói rõ ai đưa trợ lý vào nhóm, giọng thư ký/trợ lý giám đốc.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.18-1 | Không lấy việc kết bạn làm điều kiện nhận quà. Khách reply hoặc gõ đúng cú pháp QUÀ là trợ lý gửi thẳng quà vào Zalo riêng của họ, rồi reply trong nhóm báo "em gửi quà vào Zalo riêng rồi, anh chị kiểm tra giúp em" | code `apps/gifts/tasks.py::serve_gift_request` + `services.confirm_in_group` |
+| V5.18-2 | Nhịp trao quà theo đúng quy tắc thời gian V5.13: đọc tin vài giây rồi "gõ" theo độ dài tin (cộng thời gian lấy file), không bao giờ gửi tức thì sau chữ QUÀ | code `apps/gifts/services.py::serve_wait_seconds` (dùng `human_compose_seconds`) |
+| V5.18-3 | Gửi riêng không được vì Zalo khách chặn tin người lạ: nhắn trong nhóm nói rõ lý do đó và nhờ khách kết bạn để nhận quà - đây là đường dự phòng, không phải bước bắt buộc | code `apps/gifts/services.py::invite_requester` + `compose.invite_text` |
+| V5.18-4 | Quà gửi KÈM CHÍNH FILE .html, không chỉ gửi link (link lạ làm khách sợ lừa đảo). File lấy từ bản sao trong ứng dụng, chưa có thì tải một lần từ Drive rồi lưu lại; không lấy được file mới gửi link | code `apps/gifts/files.py` + `GiftItem.file` + `manage.py import_gift_files` |
+| V5.18-5 | Tin chào lần đầu vào nhóm nói rõ trợ lý do ai tạo ra và đưa vào trực nhóm, @ đúng người đó (sự kiện "join" của Zalo cho biết ai thêm mình), giọng thư ký/trợ lý giám đốc: chuyên nghiệp, lịch sự, dí dỏm, ngắn gọn | code `apps/gifts/compose.py::intro_text` + `ZaloGroup.added_by_uid/added_by_name` + sidecar `group_event: join` |
+| V5.18-6 | Khách cảm ơn sau khi nhận quà: thả tim vào tin đó, nói một câu chốt (em luôn sẵn lòng hỗ trợ, cần gì cứ nhắn) rồi khép cuộc trò chuyện riêng lại; khách cảm ơn thêm lần nữa thì chỉ thả tim | code `apps/gifts/closing.py` + `services.close_after_thanks` |
+| V5.18-7 | Trừ khi khách hỏi sang tư vấn, khóa học, phần mềm hay giải pháp AI: lúc đó KHÔNG khép lại, tư vấn tiếp, xin nhu cầu và số điện thoại để đẩy lead sang CRS theo luồng sẵn có | code `apps/gifts/keywords.py::asks_about_services` + luồng lead CRS |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3140,6 +3159,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 | V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
+| V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

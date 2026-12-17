@@ -1037,3 +1037,78 @@ test("a restored session catches up over the configured window", async () => {
   assert.deepEqual(events.map((e) => e.message.msg_id), ["missed-at-11-26"]);
   manager.stop(KEY);
 });
+
+test("being added to a group is told to Django with who did it, even off the allowlist", async () => {
+  const api = fakeApi({ ownId: "me-1" });
+  api.getUserInfo = async () => ({
+    changed_profiles: { "u-son": { displayName: "Nguyễn Thế Sơn" } },
+  });
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push(event),
+  });
+  manager.attach(KEY, api, "me-1");
+  // A brand new group is never on the allowlist yet, so this must not be filtered out.
+  api.listener.emit("group_event", {
+    type: "join",
+    threadId: "g-new",
+    data: {
+      groupName: "CSKH ZALO B2B",
+      sourceId: "u-son",
+      updateMembers: [{ id: "me-1", dName: "Tro Ly Sonai" }],
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].event, "added_to_group");
+  assert.equal(events[0].actor_id, "u-son");
+  assert.equal(events[0].actor_name, "Nguyễn Thế Sơn");
+  // Someone else joining the same group is not our business.
+  api.listener.emit("group_event", {
+    type: "join",
+    threadId: "g-new",
+    data: { sourceId: "u-son", updateMembers: [{ id: "u2" }] },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(events.length, 1);
+});
+
+test("groupSend mentions someone named inside the body as well as @All", async () => {
+  const bodies = [];
+  const api = fakeApi({
+    sendImpl: async (body) => {
+      bodies.push(body);
+      return { message: { msgId: 7, cliMsgId: 8 }, attachment: [] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.sendGroup(KEY, "g1", "Em được @Anh Sơn đưa vào nhóm ạ", {
+    mentionUid: "-1",
+    mentionName: "All",
+    mentions: [{ uid: "u-son", name: "Anh Sơn" }],
+  });
+  assert.equal(result.body.ok, true);
+  const mentions = bodies[0].mentions;
+  assert.equal(mentions.length, 2);
+  assert.deepEqual(mentions[0], { uid: "-1", pos: 0, len: 4 });
+  assert.equal(mentions[1].uid, "u-son");
+  assert.equal(bodies[0].msg.slice(mentions[1].pos, mentions[1].pos + mentions[1].len), "@Anh Sơn");
+});
+
+test("groupSend ignores a mention whose name is not written in the text", async () => {
+  const bodies = [];
+  const api = fakeApi({
+    sendImpl: async (body) => {
+      bodies.push(body);
+      return { message: { msgId: 7 }, attachment: [] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  await manager.sendGroup(KEY, "g1", "dạ em chào cả nhà", {
+    mentions: [{ uid: "u-son", name: "Anh Sơn" }],
+  });
+  assert.equal(bodies[0].mentions, undefined);
+});
