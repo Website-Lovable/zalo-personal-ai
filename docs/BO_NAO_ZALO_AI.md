@@ -3039,6 +3039,7 @@ hai tin, tin nào cũng chỉ có link.
 | V5.19-3 | Khách gõ QUÀ lúc chưa có bài quà nào đang mở: trả lời gọn một câu rằng chưa có quà, lịch đăng quà là khi nào - không lúng túng, không soạn tin dài | code `apps/gifts/services.py::say_no_gift_open` + `compose.no_open_gift_text` |
 | V5.19-4 | Khách xin lại đúng món đã nhận: nhắc một lần rằng em đã gửi vào Zalo riêng rồi, không gửi lại món cũ | code `apps/gifts/services.py::say_already_sent` + `compose.already_sent_text` |
 | V5.19-5 | Tin reply trong nhóm sau khi trao quà gọi "anh chị", không lặp tên đầy đủ của khách hai lần | code `apps/gifts/compose.py::delivered_in_group_text` |
+| V5.19-6 | Không bao giờ xoá trắng lý do một món quà gửi hỏng: tin reply trong nhóm chỉ ghi mốc thời gian, giữ nguyên ô ghi chú để còn lần ra lỗi | code `apps/gifts/services.py::confirm_in_group` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
@@ -3192,7 +3193,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
 | V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |
-| V5.19-1..5 Quà gửi đi là CHÍNH FILE (17/12/2026): file đi trước lời nhắn, file hỏng thì chỉ một tin có link, tên file bỏ dấu và sidecar nhận đủ đuôi quà, chưa có bài quà hay xin lại món cũ thì trả lời gọn một câu | code `apps/gifts` (`services.deliver_gift`, `files.file_name_for`), sidecar `ALLOWED_FILE_NAME` | (code, test_brain_v518.py) |
+| V5.19-1..6 Quà gửi đi là CHÍNH FILE (17/12/2026): file đi trước lời nhắn, file hỏng thì chỉ một tin có link, tên file bỏ dấu và sidecar nhận đủ đuôi quà, chưa có bài quà hay xin lại món cũ thì trả lời gọn một câu, lý do gửi hỏng không bị xoá trắng | code `apps/gifts` (`services.deliver_gift`, `files.file_name_for`), sidecar `ALLOWED_FILE_NAME` | (code, test_brain_v518.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

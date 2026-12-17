@@ -403,8 +403,7 @@ def confirm_in_group(request: GiftRequest, message: GroupMessage) -> bool:
     sent = _reply_in_group(request, message, text, "delivered")
     if sent:
         request.confirmed_at = timezone.now()
-        request.note = ""
-        request.save(update_fields=["confirmed_at", "note", "updated_at"])
+        request.save(update_fields=["confirmed_at", "updated_at"])
     return sent
 
 

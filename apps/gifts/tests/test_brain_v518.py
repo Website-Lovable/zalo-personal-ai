@@ -382,6 +382,23 @@ def test_the_file_goes_first_so_a_failure_never_leaves_two_messages(monkeypatch)
     assert "link thay thế" in request.note
 
 
+def test_the_reason_a_gift_failed_is_not_wiped_by_the_group_reply(monkeypatch):
+    """17/12: ô ghi chú bị xoá trắng 1 giây sau khi lỗi, nên không còn dấu vết để lần ra."""
+    FakePersonalAdapter.reset()
+    group = _group()
+    _sent_post(group)
+    message = _inbound(group, msg_id="m-note")
+    request = services.record_request(group, message)
+    monkeypatch.setattr(FakePersonalAdapter, "send_file", lambda *args, **kwargs: "", raising=False)
+
+    assert services.deliver_gift(request, "u9") is True
+    assert services.confirm_in_group(request, message) is True
+
+    request.refresh_from_db()
+    assert request.confirmed_at is not None
+    assert "link thay thế" in request.note  # lý do còn nguyên sau khi reply trong nhóm
+
+
 def test_asking_when_no_gift_is_open_gets_one_short_answer(
     monkeypatch, django_capture_on_commit_callbacks
 ):
