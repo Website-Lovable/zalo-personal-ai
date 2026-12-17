@@ -41,12 +41,12 @@ hình và danh sách thông tin cần đăng ký: [`docs/PHASE2_ZALO_SETUP.md`](
 ## Chạy nhanh
 
 ```bash
-docker compose up            # web :8000, postgres 16, redis, celery worker + beat
-docker compose exec web python manage.py seed_demo   # tenant demo (data_origin=demo)
+docker compose -f docker-compose.yml up   # web :8000, postgres 16, redis, celery worker + beat
+docker compose -f docker-compose.yml exec web python manage.py seed_demo   # tenant demo
 # Mở http://localhost:8000/ → giao diện quản trị (đăng nhập demo_owner, mật khẩu in ra ở bước trên)
 ```
 
-Không cần `.env` để chạy dev. Muốn đổi cấu hình: `cp .env.example .env`.
+Không cần `.env` để chạy dev. Muốn đổi cấu hình: `cp .env.example .env`. Lệnh chỉ định file Compose vì `docker-compose.override.yml` bật Zalo thật và Anthropic. Xem [runbook staging cách ly](docs/V7_STAGING.md) để chạy cùng cấu hình kiểm thử với CI.
 
 Chạy không dùng Docker:
 
