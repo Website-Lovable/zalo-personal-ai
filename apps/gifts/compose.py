@@ -127,11 +127,31 @@ def invite_text(member_name: str, intro: str) -> str:
 
 
 def delivered_in_group_text(member_name: str, intro: str) -> str:
-    """Reply trong nhóm sau khi đã gửi quà: báo để khách mở Zalo riêng ra xem."""
-    who = member_name.strip() or "anh chị"
+    """Reply trong nhóm sau khi đã gửi quà: báo để khách mở Zalo riêng ra xem.
+
+    Đầu tin đã @ đúng tên người xin rồi, nên trong thân tin gọi "anh chị" cho tự nhiên -
+    nhắc tên đầy đủ hai lần nữa nghe như máy đọc (anh Sơn 17/12/2026).
+    """
     return (
-        f"Dạ em gửi quà vào Zalo riêng của {who} rồi ạ. {who} mở Zalo cá nhân kiểm tra giúp "
-        f"em nhé, file mở ra là xem được luôn, không cần cài gì thêm ạ.\n— {intro}"
+        "Dạ em gửi quà vào Zalo riêng của anh chị rồi ạ. Anh chị mở Zalo cá nhân kiểm tra "
+        f"giúp em nhé, file mở ra là xem được luôn, không cần cài gì thêm ạ.\n— {intro}"
+    )
+
+
+def no_open_gift_text(intro: str) -> str:
+    """Có người xin quà khi trong nhóm chưa có món nào đang mở."""
+    return (
+        "Dạ nhóm mình chưa có món quà nào đang mở ạ. 9h sáng thứ Ba, thứ Năm và thứ Bảy em "
+        "đăng quà mới, anh chị reply tin quà đó rồi soạn chữ QUÀ là em gửi ngay vào Zalo "
+        f"riêng ạ.\n— {intro}"
+    )
+
+
+def already_sent_text(intro: str) -> str:
+    """Khách xin lại đúng món đã gửi: nhắc họ xem Zalo riêng, không gửi thêm lần nữa."""
+    return (
+        "Dạ món này em gửi vào Zalo riêng của anh chị rồi ạ, anh chị mở Zalo cá nhân kiểm "
+        f"tra giúp em nhé. Chưa thấy thì nhắn em một tiếng, em gửi lại ngay ạ.\n— {intro}"
     )
 
 
@@ -141,7 +161,7 @@ def delivery_text(gift: GiftItem, intro: str, *, with_file: bool = False) -> str
         return (
             f"Dạ em gửi anh chị món quà đã xin trong nhóm ạ:\n"
             f"{gift.title.strip()}\n"
-            "File em gửi ngay dưới đây, anh chị bấm vào là mở xem được luôn ạ. Chỗ nào chưa "
+            "File em vừa gửi ở trên, anh chị bấm vào là mở xem được luôn ạ. Chỗ nào chưa "
             f"rõ thì cứ nhắn em.\n— {intro}"
         )
     return (

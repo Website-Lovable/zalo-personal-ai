@@ -20,12 +20,14 @@ from apps.groups.persona import group_assistant_name, group_intro, group_owner_n
 from . import keywords
 from .compose import (
     SLOT_ORDER,
+    already_sent_text,
     build_post_text,
     closing_text,
     delivered_in_group_text,
     delivery_text,
     intro_text,
     invite_text,
+    no_open_gift_text,
     text_for_group,
 )
 from .files import gift_bytes
@@ -401,9 +403,84 @@ def confirm_in_group(request: GiftRequest, message: GroupMessage) -> bool:
     sent = _reply_in_group(request, message, text, "delivered")
     if sent:
         request.confirmed_at = timezone.now()
-        request.note = ""
-        request.save(update_fields=["confirmed_at", "note", "updated_at"])
+        request.save(update_fields=["confirmed_at", "updated_at"])
     return sent
+
+
+def say_no_gift_open(group: ZaloGroup, message: GroupMessage) -> bool:
+    """Có người gõ QUÀ khi nhóm chưa có món nào đang mở: trả lời gọn, không im lặng."""
+    return _reply_plain(
+        group, message, no_open_gift_text(group_intro(group.tenant, group)), "nogift"
+    )
+
+
+def say_already_sent(request: GiftRequest, message: GroupMessage) -> bool:
+    """Khách xin lại đúng món đã nhận: nhắc xem Zalo riêng, chỉ nhắc MỘT lần cho mỗi lượt."""
+    group = request.group
+    key = f"zalogroup-out:again:{request.pk}"
+    if GroupMessage.objects.filter(group=group, idempotency_key=key).exists():
+        return False  # đã nhắc rồi, nhắc nữa thành phiền
+    return _reply_plain(
+        group, message, already_sent_text(group_intro(group.tenant, group)), f"again:{request.pk}"
+    )
+
+
+def _reply_plain(group: ZaloGroup, message: GroupMessage, text: str, tag: str) -> bool:
+    """Reply một câu cố định dưới tin của người vừa nhắn (không gắn với lượt xin quà nào)."""
+    try:
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
+    except ImportError:  # gói Zalo cá nhân có thể gỡ ra (CLAUDE.md quy tắc 2)
+        return False
+    try:
+        result = get_adapter().send_group_text(
+            group.channel,
+            group.zalo_group_id,
+            text,
+            mention_uid=message.from_zalo_uid,
+            mention_name=message.from_name or "anh chị",
+            quote_msg_id=message.zalo_msg_id,
+            quote_cli_msg_id=message.zalo_cli_msg_id,
+            quote_from_id=message.from_zalo_uid,
+            quote_text=message.text,
+            quote_ts_ms=int(message.zalo_timestamp.timestamp() * 1000)
+            if message.zalo_timestamp
+            else 0,
+        )
+    except (RestrictionDetected, SidecarError) as exc:
+        logger.warning("Gift reply (%s) in group %s failed: %s", tag, group.pk, exc)
+        return False
+    if not result.ok:
+        logger.warning("Gift reply (%s) in group %s failed: %s", tag, group.pk, result.error)
+        return False
+    GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        zalo_msg_id=str(result.message_id)[:100],
+        zalo_cli_msg_id=str(result.cli_message_id)[:100],
+        text=text,
+        idempotency_key=f"zalogroup-out:{tag}:{message.pk}"[:255]
+        if not tag.startswith("again:")
+        else f"zalogroup-out:{tag}",
+        zalo_timestamp=timezone.now(),
+        data_origin=group.data_origin,
+    )
+    return True
+
+
+def request_of(group: ZaloGroup, message: GroupMessage, item) -> GiftRequest | None:
+    """Lượt xin quà đã có của chính người này cho chính món này."""
+    return (
+        GiftRequest.objects.filter(
+            tenant=group.tenant, group=group, item=item, zalo_uid=message.from_zalo_uid
+        )
+        .select_related("gift", "group", "group__channel", "tenant")
+        .first()
+    )
 
 
 def invite_requester(request: GiftRequest, message: GroupMessage) -> None:
@@ -471,42 +548,53 @@ def deliver_gift(request: GiftRequest, thread_id: str) -> bool:
 
     group = request.group
     adapter = get_adapter()
+    intro = group_intro(group.tenant, group)
     attachment = gift_bytes(request.gift)
-    text = delivery_text(
-        request.gift, group_intro(group.tenant, group), with_file=attachment is not None
-    )
-    try:
-        result = adapter.send_text(group.channel, thread_id, text)
-    except (RestrictionDetected, SidecarError) as exc:
-        request.status = GiftRequest.Status.FAILED
-        request.note = f"Gửi quà riêng lỗi: {exc}"[:255]
-        request.save(update_fields=["status", "note", "updated_at"])
-        return False
-    if not result.ok:
-        request.status = GiftRequest.Status.FAILED
-        request.note = f"Gửi quà riêng lỗi: {result.error}"[:255]
-        request.save(update_fields=["status", "note", "updated_at"])
-        return False
+    # Gửi FILE TRƯỚC rồi mới gửi lời nhắn: nếu file hỏng thì chỉ còn đúng một tin (bản có
+    # link), chứ không phải một tin hứa "file ở ngay dưới đây" rồi một tin link nữa
+    # (anh Sơn 17/12/2026 nhận được đúng cảnh đó).
+    sent_file = ""
     if attachment is not None:
         data, filename = attachment
         try:
             sent_file = adapter.send_file(group.channel, thread_id, data, filename)
-        except (RestrictionDetected, SidecarError) as exc:
-            sent_file = ""
+        except RestrictionDetected as exc:
+            request.status = GiftRequest.Status.FAILED
+            request.note = f"Gửi quà riêng lỗi: {exc}"[:255]
+            request.save(update_fields=["status", "note", "updated_at"])
+            return False
+        except SidecarError as exc:
             logger.warning("Gift file for request %s failed: %s", request.pk, exc)
-        if not sent_file:
-            # Tin đã sang nhưng file thì không: gửi nốt link để khách vẫn có quà.
-            request.note = "File không gửi được, đã gửi link thay thế."[:255]
-            try:
-                adapter.send_text(
-                    group.channel,
-                    thread_id,
-                    delivery_text(request.gift, group_intro(group.tenant, group), with_file=False),
-                )
-            except (RestrictionDetected, SidecarError) as exc:
-                logger.warning("Gift link fallback for request %s failed: %s", request.pk, exc)
-    elif not request.gift.file_url:
-        request.note = "Món quà này chưa có file lẫn link."[:255]
+    text = delivery_text(request.gift, intro, with_file=bool(sent_file))
+    try:
+        result = adapter.send_text(group.channel, thread_id, text)
+    except (RestrictionDetected, SidecarError) as exc:
+        if sent_file:
+            # File đã sang tay khách rồi: coi như đã trao, chỉ thiếu lời nhắn kèm.
+            request.status = GiftRequest.Status.DELIVERED
+            request.delivered_at = timezone.now()
+            request.note = f"Gửi được file nhưng không gửi được lời nhắn: {exc}"[:255]
+            request.save(update_fields=["status", "delivered_at", "note", "updated_at"])
+            return True
+        request.status = GiftRequest.Status.FAILED
+        request.note = f"Gửi quà riêng lỗi: {exc}"[:255]
+        request.save(update_fields=["status", "note", "updated_at"])
+        return False
+    if not result.ok and not sent_file:
+        request.status = GiftRequest.Status.FAILED
+        request.note = f"Gửi quà riêng lỗi: {result.error}"[:255]
+        request.save(update_fields=["status", "note", "updated_at"])
+        return False
+    if attachment is None:
+        request.note = (
+            "Chưa lấy được file quà, đã gửi link thay thế."
+            if request.gift.file_url
+            else "Món quà này chưa có file lẫn link."
+        )[:255]
+    elif not sent_file:
+        request.note = "File không gửi được, đã gửi link thay thế."[:255]
+    else:
+        request.note = ""
     request.status = GiftRequest.Status.DELIVERED
     request.delivered_at = timezone.now()
     request.save(update_fields=["status", "delivered_at", "note", "updated_at"])

@@ -136,7 +136,7 @@ def test_post_text_only_uses_the_gift_row_and_never_writes_at_all_itself():
     assert "triệu" not in text and "%" not in text
 
 
-def test_a_gift_sent_only_to_a_test_group_can_be_used_again():
+def test_a_gift_sent_only_to_a_test_group_can_be_used_again(monkeypatch):
     from apps.gifts import tasks
 
     """Anh Sơn 17/12: nhóm TEST thì được dùng lại quà; chỉ nhóm khách thật mới khóa món đó."""
@@ -146,6 +146,9 @@ def test_a_gift_sent_only_to_a_test_group_can_be_used_again():
     group.save(update_fields=["is_test"])
     post = _approved_post(group)
     item = _first_item(post)
+    # Đúng 9h: nếu không ghim giờ, lượt test chạy sau 9h15 sẽ bị bỏ (đỏ giả).
+    nine = timezone.localtime().replace(hour=9, minute=0)
+    monkeypatch.setattr(tasks.timezone, "localtime", lambda *a, **k: nine)
     tasks.post_gift_slot(post.slot)
     item.gift.refresh_from_db()
     assert item.gift.posted_count == 0  # không khóa vì chỉ vào nhóm thử

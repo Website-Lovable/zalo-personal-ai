@@ -72,6 +72,26 @@ def _inbound(group, text="QUÀ", msg_id="m1", uid="u9", name="Chị Hoa"):
     )
 
 
+def _group_event(group, text, msg_id, uid="u9", name="Chị Hoa"):
+    from apps.channels.providers.base import ChannelEvent, InboundMessage
+
+    message = InboundMessage(
+        message_id=msg_id,
+        sender_id=uid,
+        sender_name=name,
+        text=text,
+        message_type="text",
+        raw={"group_id": group.zalo_group_id, "mentions_me": True},
+    )
+    return ChannelEvent(
+        kind="group_message",
+        event_name="group_message",
+        dedupe_key=f"group:{group.zalo_group_id}:{msg_id}",
+        user_id=group.zalo_group_id,
+        message=message,
+    )
+
+
 # --- V5.18-1, V5.18-4: quà sang thẳng Zalo riêng, kèm chính file ------------------------
 
 
@@ -88,16 +108,19 @@ def test_the_gift_goes_straight_to_the_private_chat_with_the_file_attached():
 
     request.refresh_from_db()
     assert request.status == GiftRequest.Status.DELIVERED
+    assert request.note == ""  # rỗng = file đi trót lọt, không phải rơi về link
     private = FakePersonalAdapter.sent[-1][2]
-    assert "File em gửi ngay dưới đây" in private
+    assert "File em vừa gửi ở trên" in private
     assert request.gift.file_url not in private  # không dán link lạ khi đã gửi file
     assert FakePersonalAdapter.files, "phải gửi kèm chính file quà"
     _, _thread, data, filename = FakePersonalAdapter.files[-1]
-    assert filename.endswith(".html")
+    assert filename == "QUA B-015 Bang ROI 1 trang truoc khi chot ngan sach AI 2027.html"
     assert b"B-015" in data
     # Rồi mới reply trong nhóm, báo khách mở Zalo riêng ra xem.
     group_reply = FakePersonalAdapter.group_sent[-1][2]
     assert "Zalo riêng" in group_reply and "kiểm tra" in group_reply
+    assert group_reply.startswith("@Chị Hoa ")  # @ ở đầu, trong thân tin gọi "anh chị"
+    assert "Zalo riêng của anh chị" in group_reply
     assert request.gift.file_url not in group_reply
     assert request.confirmed_at is not None
 
@@ -335,3 +358,89 @@ def test_a_gift_not_shared_with_anyone_with_link_is_not_sent_as_a_broken_file(
 
     _drive_stub(monkeypatch, handler)
     assert gift_bytes(item.gift) is None
+
+
+# --- V5.19: file thật, không rơi về link; không im lặng khi chưa có quà ------------------
+
+
+def test_the_file_goes_first_so_a_failure_never_leaves_two_messages(monkeypatch):
+    """17/12: khách nhận một tin hứa "file ở ngay dưới đây" rồi một tin link Drive."""
+    FakePersonalAdapter.reset()
+    group = _group()
+    _sent_post(group)
+    message = _inbound(group, msg_id="m-file")
+    request = services.record_request(group, message)
+    monkeypatch.setattr(FakePersonalAdapter, "send_file", lambda *args, **kwargs: "", raising=False)
+
+    assert services.deliver_gift(request, "u9") is True
+
+    private = [text for _, _, text in FakePersonalAdapter.sent]
+    assert len(private) == 1, private  # đúng MỘT tin, không hứa file rồi gửi link
+    assert request.gift.file_url in private[0]
+    assert "File em vừa gửi ở trên" not in private[0]
+    request.refresh_from_db()
+    assert "link thay thế" in request.note
+
+
+def test_the_reason_a_gift_failed_is_not_wiped_by_the_group_reply(monkeypatch):
+    """17/12: ô ghi chú bị xoá trắng 1 giây sau khi lỗi, nên không còn dấu vết để lần ra."""
+    FakePersonalAdapter.reset()
+    group = _group()
+    _sent_post(group)
+    message = _inbound(group, msg_id="m-note")
+    request = services.record_request(group, message)
+    monkeypatch.setattr(FakePersonalAdapter, "send_file", lambda *args, **kwargs: "", raising=False)
+
+    assert services.deliver_gift(request, "u9") is True
+    assert services.confirm_in_group(request, message) is True
+
+    request.refresh_from_db()
+    assert request.confirmed_at is not None
+    assert "link thay thế" in request.note  # lý do còn nguyên sau khi reply trong nhóm
+
+
+def test_asking_when_no_gift_is_open_gets_one_short_answer(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from apps.groups import inbound as group_inbound
+    from apps.groups import tasks as group_tasks
+
+    FakePersonalAdapter.reset()
+    group = _group()
+    drafted = []
+    monkeypatch.setattr(group_tasks.generate_group_reply_draft, "delay", drafted.append)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        handled = group_inbound.handle_group_message(
+            group.channel, _group_event(group, "@AI SoNai QUÀ", "nq1")
+        )
+
+    assert handled is True
+    assert drafted == []  # không để AI trả lời lúng túng
+    reply = FakePersonalAdapter.group_sent[-1][2]
+    assert "chưa có món quà nào đang mở" in reply
+    assert "thứ Ba, thứ Năm và thứ Bảy" in reply
+
+
+def test_asking_twice_for_the_same_gift_is_answered_once(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from apps.groups import inbound as group_inbound
+    from apps.groups import tasks as group_tasks
+
+    FakePersonalAdapter.reset()
+    group = _group()
+    _sent_post(group)
+    monkeypatch.setattr(group_tasks.generate_group_reply_draft, "delay", lambda *a: None)
+    first = services.record_request(group, _inbound(group, msg_id="m-a"))
+    first.status = GiftRequest.Status.DELIVERED
+    first.save(update_fields=["status"])
+
+    with django_capture_on_commit_callbacks(execute=True):
+        group_inbound.handle_group_message(group.channel, _group_event(group, "QUÀ", "again1"))
+    assert "em gửi vào Zalo riêng của anh chị rồi" in FakePersonalAdapter.group_sent[-1][2]
+
+    before = len(FakePersonalAdapter.group_sent)
+    with django_capture_on_commit_callbacks(execute=True):
+        group_inbound.handle_group_message(group.channel, _group_event(group, "QUÀ", "again2"))
+    assert len(FakePersonalAdapter.group_sent) == before  # nhắc hai lần thành phiền
