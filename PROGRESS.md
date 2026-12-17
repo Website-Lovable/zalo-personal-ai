@@ -12,7 +12,7 @@ Cập nhật ngày 17/12/2026 (UTC). Áp dụng các cổng và tiêu chí trong
 | Tiến độ hạng mục 01 | Chưa tính được %. Hai PR kỹ thuật đã merge và bản hợp nhất đã qua kiểm chứng trên staging tạm. Chủ dự án đã duyệt bảo vệ nhánh `main`. Việc áp dụng đang chờ phiên GitHub có quyền quản trị. |
 | Đã hoàn thành | Baseline G0 trong phạm vi Cloud, dựng staging, diễn tập sao lưu/phục hồi/rollback và kiểm chứng mất kết nối Redis với dữ liệu demo. Quy tắc dự án đã được hợp nhất. |
 | Chưa thực hiện | Hạng mục 02–10 chưa có mốc triển khai được ghi nhận trong lộ trình V7.0. |
-| Codex Cloud | Bản nháp đã lưu lệnh cài đặt và khởi động. Lần kiểm tra này vẫn thấy phiên bản nguồn ban đầu là bản xuất bản mới nhất, nên chưa xác minh được việc lưu môi trường cho các chat sau. |
+| Codex Cloud | Bản nháp đã lưu lệnh cài đặt, lệnh khởi động và hai miền cần để dùng GitHub trong Cloud Desktop. Phiên hiện tại đang chờ áp dụng thay đổi mạng. |
 | Production | Chưa xác minh phiên bản đang chạy. Mã nguồn `main` đã xác minh tại `6ad2ad9dc6fd6434e6b0045b41a4a0aad9d19cc3`. Phiên bản đang phục vụ cần bằng chứng từ môi trường production. |
 
 ## Mốc đã kiểm chứng
@@ -35,9 +35,10 @@ Cập nhật ngày 17/12/2026 (UTC). Áp dụng các cổng và tiêu chí trong
 | [#84 — Staging cách ly](https://github.com/Website-Lovable/zalo-personal-ai/pull/84) | `main` | Đã merge sau #86 tại `b0bd22f`, ngày 17/12 lúc 10:36 UTC. |
 | [#85 — Sao lưu, phục hồi và rollback](https://github.com/Website-Lovable/zalo-personal-ai/pull/85) | `main` | Đổi đích sang `main` và đồng bộ tại `ee917fd`. CI mới đạt 7/7 trên đúng đích và commit trước khi merge tại `f511df7`, ngày 17/12 lúc 13:56 UTC. Cây mã nguồn sau merge khớp bản đã qua CI. [CI của #85 trên main](https://github.com/Website-Lovable/zalo-personal-ai/actions/runs/50033287059) |
 | [#87 — Ghi kết quả sau merge](https://github.com/Website-Lovable/zalo-personal-ai/pull/87) | `main` | CI đạt 7/7 trước khi hợp nhất tại `6ad2ad9`, ngày 17/12 lúc 14:20 UTC. CI của commit hợp nhất đạt 7/7. [CI trên main](https://github.com/Website-Lovable/zalo-personal-ai/actions/runs/50074306489) |
+| [#88 — Ghi tiến độ bảo vệ nhánh](https://github.com/Website-Lovable/zalo-personal-ai/pull/88) | `main` | Draft đang mở. |
 
 ## Blocker và việc kế tiếp
 
-1. **Cấu hình GitHub.** Chủ dự án đã phê duyệt yêu cầu PR và CI cho `main`. GitHub từ chối yêu cầu tạo ruleset bằng kết nối hiện tại với HTTP 403. Đọc lại cho thấy `protected: false` và danh sách quy tắc áp dụng rỗng. Trang quản trị chuyển đến bước đăng nhập GitHub. Cần phiên quản trị để áp dụng ruleset cho riêng `main`, sau đó xác minh quy tắc PR và bảy job GitHub Actions đã đối chiếu gồm `deploy-config`, `lint`, `security`, `sidecar`, `staging`, `test` và `ui`.
+1. **Cấu hình GitHub.** Chủ dự án đã phê duyệt yêu cầu PR và CI cho `main`. GitHub từ chối kết nối hiện tại khi tạo ruleset với HTTP 403. Kiểm tra lại cho thấy `protected: false` và danh sách ruleset của repository rỗng. Cloud Desktop đang mở trang đăng nhập GitHub. Proxy Cloud trả HTTP 403 cho `github.githubassets.com` khi tải giao diện GitHub và cho `chatgpt.com` khi kiểm tra kết nối phục vụ điều khiển trình duyệt. Hai miền đã được lưu vào bản nháp mạng. Cần áp dụng bản nháp cho phiên hiện tại và đăng nhập GitHub trong Cloud Desktop. Sau đó áp dụng ruleset cho riêng `main` và xác minh quy tắc PR cùng bảy job `deploy-config`, `lint`, `security`, `sidecar`, `staging`, `test` và `ui`.
 2. **Phiên bản production và cổng triển khai.** Lần kiểm tra trước, API môi trường `production` trả HTTP 404 với quyền hiện tại và lịch sử deploy truy cập được trên GitHub chưa có bản ghi. Cần bằng chứng từ môi trường đang phục vụ để xác nhận tag, điều kiện duyệt và hiện trạng mô hình hai máy trước tác vụ production. RPO/RTO production chờ ngưỡng được duyệt sau khi có số đo phù hợp.
 3. **Nghiệm thu hạng mục 01.** Xác minh bảo vệ nhánh sau khi được phép áp dụng. Ghi kết quả kiểm tra và quyết định nghiệm thu trước khi mở hạng mục 02.
