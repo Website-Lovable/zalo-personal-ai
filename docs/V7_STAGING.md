@@ -35,6 +35,6 @@ PostgreSQL có volume staging riêng. Redis dùng bộ nhớ tạm nên hàng đ
 bash deploy/scripts/staging.sh down
 ```
 
-Lệnh dừng gỡ các container và mạng staging, giữ lại volume PostgreSQL để lần chạy sau dùng tiếp. Trước khi thử một phiên bản có migration, chuẩn bị bản sao staging có thể khôi phục. Quay về commit và image trước chỉ phù hợp nếu schema tương thích. Diễn tập phục hồi dữ liệu và rollback có lỗi smoke thuộc PR kế tiếp của hạng mục 01.
+Lệnh dừng gỡ các container và mạng staging, giữ lại volume PostgreSQL để lần chạy sau dùng tiếp. Xem [runbook khôi phục và rollback](V7_RECOVERY.md) để diễn tập lỗi smoke, lỗi migration và phục hồi dữ liệu bằng một stack tạm riêng.
 
 CI chạy cùng lệnh `up` và `smoke`. Nhánh triển khai hoặc quy tắc duyệt GitHub thuộc quyền của chủ dự án.

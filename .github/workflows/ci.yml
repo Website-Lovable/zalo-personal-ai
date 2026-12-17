@@ -132,6 +132,8 @@ jobs:
         run: bash deploy/scripts/staging.sh up
       - name: Verify web, broker, worker, beat and Sidecar
         run: bash deploy/scripts/staging.sh smoke
+      - name: Rehearse backup, restore and release rollback with demo data
+        run: bash deploy/scripts/recovery_drill.sh
       - name: Stop staging
         if: always()
         run: |
