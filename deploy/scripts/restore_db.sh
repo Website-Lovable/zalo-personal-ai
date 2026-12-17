@@ -1,67 +1,66 @@
-#!/bin/bash
-# Restore a PostgreSQL backup created by backup_loop.sh.
-#
-# Usage:
-#   ./restore_db.sh <backup-file.sql.gz>
-#
-# Examples:
-#   ./restore_db.sh ../zalo-backups/zalo_ai_20261201_020000.sql.gz
-#
-# What it does:
-#   1. Drops and recreates the zalo_ai database
-#   2. Restores the dump into the fresh database
-#   3. Verifies the restore by counting rows in key tables
-#
-# Requirements:
-#   - Docker Compose stack must be UP (web and db services running)
-#   - Run from the project root (same dir as docker-compose.yml)
-#   - The backup file must be readable from your host
-
+#!/usr/bin/env bash
+# Restore a trusted project backup into a new database for verification.
 set -euo pipefail
 
-BACKUP_FILE="${1:-}"
-
-if [[ -z "$BACKUP_FILE" ]]; then
-    echo "Usage: $0 <backup-file.sql.gz>"
-    echo "Available backups in ../zalo-backups:"
-    ls -lth ../zalo-backups/zalo_ai_*.sql.gz 2>/dev/null || echo "  (none found)"
-    exit 1
+stack="${1:-}"
+case "$stack" in
+  --staging|--production) shift ;;
+  *) stack=--development ;;
+esac
+if [[ $# != 1 || ! -f "$1" ]]; then
+  echo "Usage: restore_db.sh [--staging|--production] <backup.sql.gz>" >&2
+  exit 2
 fi
+backup="$(realpath -- "$1")"
+cd "$(dirname "$0")/../.."
 
-if [[ ! -f "$BACKUP_FILE" ]]; then
-    echo "Error: file not found: $BACKUP_FILE"
-    exit 1
+case "$stack" in
+  --staging)
+    compose=(docker compose -p zalo-ai-staging -f docker-compose.staging.yml --env-file .env.staging)
+    ;;
+  --production)
+    export IMAGE_TAG="${IMAGE_TAG:-restore}"
+    compose=(docker compose -f docker-compose.prod.yml --env-file .env.production)
+    ;;
+  --development)
+    compose=(docker compose -f docker-compose.yml)
+    ;;
+esac
+
+# Validate the gzip stream and PostgreSQL completion marker before creating a database.
+gzip -dc "$backup" | tail -n 8 | grep -Fx -- '-- PostgreSQL database dump complete' >/dev/null \
+  || { echo "Backup is incomplete or corrupt" >&2; exit 1; }
+
+target="restore_$(date -u +%Y%m%d_%H%M%S)_${RANDOM}_$$"
+run_in_database() {
+  "${compose[@]}" exec -T db sh -c '
+    program=$1
+    shift
+    exec "$program" -U "$POSTGRES_USER" "$@"
+  ' sh "$@"
+}
+
+run_in_database createdb --template=template0 "$target"
+cleanup() {
+  run_in_database dropdb --if-exists "$target" \
+    || echo "Could not remove failed restore database: $target" >&2
+}
+trap cleanup EXIT
+
+gzip -dc "$backup" | run_in_database psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse \
+  --single-transaction -d "$target" -f -
+
+counts="$(run_in_database psql -XAt -v ON_ERROR_STOP=1 -d "$target" -c '
+  SELECT (SELECT count(*) FROM django_migrations),
+         (SELECT count(*) FROM accounts_tenant),
+         (SELECT count(*) FROM contacts_contact),
+         (SELECT count(*) FROM conversations_conversation),
+         (SELECT count(*) FROM conversations_message);
+')"
+if [[ "${counts%%|*}" -lt 1 ]]; then
+  echo "Restored database has no recorded Django migrations" >&2
+  exit 1
 fi
-
-echo "=== Zalo AI DB Restore ==="
-echo "File   : $BACKUP_FILE"
-echo "Size   : $(du -sh "$BACKUP_FILE" | cut -f1)"
-echo ""
-echo "WARNING: This will DROP the current zalo_ai database and replace it."
-read -r -p "Continue? [y/N] " CONFIRM
-if [[ "${CONFIRM,,}" != "y" ]]; then
-    echo "Aborted."
-    exit 0
-fi
-
-echo ""
-echo "[1/4] Stopping web and worker (keep db running)..."
-docker compose stop web worker beat
-
-echo "[2/4] Dropping and recreating database..."
-docker compose exec -T db psql -U zalo -c "DROP DATABASE IF EXISTS zalo_ai;"
-docker compose exec -T db psql -U zalo -c "CREATE DATABASE zalo_ai OWNER zalo;"
-
-echo "[3/4] Restoring from $BACKUP_FILE..."
-gunzip -c "$BACKUP_FILE" | docker compose exec -T db psql -U zalo -d zalo_ai
-
-echo "[4/4] Verifying restore..."
-docker compose exec -T db psql -U zalo -d zalo_ai -c "\dt" | head -30
-
-echo ""
-echo "Restarting services..."
-docker compose start web worker beat
-
-echo ""
-echo "=== Restore complete ==="
-echo "Check the app at http://localhost:8000/healthz/"
+trap - EXIT
+echo "Restored database: $target"
+echo "Migrations | Tenants | Contacts | Conversations | Messages: $counts"
