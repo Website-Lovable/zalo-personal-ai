@@ -1,6 +1,6 @@
 # Tiến độ Zalo AI V7.0
 
-Cập nhật ngày 17/12/2026 (UTC). Áp dụng các cổng và tiêu chí trong [Master Roadmap](MASTER_ROADMAP.md).
+Cập nhật ngày 18/12/2026 (UTC). Áp dụng các cổng và tiêu chí trong [Master Roadmap](MASTER_ROADMAP.md).
 
 ## Tình trạng hiện tại
 
@@ -9,11 +9,11 @@ Cập nhật ngày 17/12/2026 (UTC). Áp dụng các cổng và tiêu chí trong
 | Tiến độ toàn dự án | Chưa tính được /100%. Lộ trình có trọng số chấm nghiệm thu, chưa có phân bổ trọng số tiến độ theo hạng mục. |
 | Giai đoạn hiện tại | G1 — Nền tảng an toàn đang triển khai, chưa qua cổng G1. |
 | Hạng mục hiện tại | 01/10 — Môi trường phát triển an toàn. |
-| Tiến độ hạng mục 01 | Chưa tính được %. Hai PR kỹ thuật đã merge và bản hợp nhất đã qua kiểm chứng trên staging tạm. Thiết lập bảo vệ nhánh còn chờ phê duyệt. |
+| Tiến độ hạng mục 01 | Chưa tính được %. Hai PR kỹ thuật đã merge và bản hợp nhất đã qua kiểm chứng trên staging tạm. Chủ dự án đã duyệt bảo vệ nhánh `main`. Việc áp dụng đang chờ truy cập trang quản trị GitHub. |
 | Đã hoàn thành | Baseline G0 trong phạm vi Cloud, dựng staging, diễn tập sao lưu/phục hồi/rollback và kiểm chứng mất kết nối Redis với dữ liệu demo. Quy tắc dự án đã được hợp nhất. |
 | Chưa thực hiện | Hạng mục 02–10 chưa có mốc triển khai được ghi nhận trong lộ trình V7.0. |
-| Codex Cloud | Bản nháp đã lưu lệnh cài đặt và khởi động. Lần kiểm tra này vẫn thấy phiên bản nguồn ban đầu là bản xuất bản mới nhất, nên chưa xác minh được việc lưu môi trường cho các chat sau. |
-| Production | Chưa xác minh phiên bản đang chạy. Mã nguồn `main` đã xác minh tại `f511df79ffb77f318dfc07ff3350c52a796d3b4b`. Phiên bản đang phục vụ cần bằng chứng từ môi trường production. |
+| Codex Cloud | Cloud Desktop đã kết nối lại. Hai miền `github.githubassets.com` và `chatgpt.com` đã được áp dụng. Quyền kho `selected_only` hiện chỉ cho Git qua HTTPS với kho được chọn. |
+| Production | Chưa xác minh phiên bản đang chạy. Mã nguồn `main` đã xác minh tại `6ad2ad9dc6fd6434e6b0045b41a4a0aad9d19cc3`. Phiên bản đang phục vụ cần bằng chứng từ môi trường production. |
 
 ## Mốc đã kiểm chứng
 
@@ -34,10 +34,11 @@ Cập nhật ngày 17/12/2026 (UTC). Áp dụng các cổng và tiêu chí trong
 | [#86 — Tài liệu quản lý V7.0](https://github.com/Website-Lovable/zalo-personal-ai/pull/86) | `main` | Đã merge tại `c03c9f5`, ngày 17/12 lúc 10:35 UTC. |
 | [#84 — Staging cách ly](https://github.com/Website-Lovable/zalo-personal-ai/pull/84) | `main` | Đã merge sau #86 tại `b0bd22f`, ngày 17/12 lúc 10:36 UTC. |
 | [#85 — Sao lưu, phục hồi và rollback](https://github.com/Website-Lovable/zalo-personal-ai/pull/85) | `main` | Đổi đích sang `main` và đồng bộ tại `ee917fd`. CI mới đạt 7/7 trên đúng đích và commit trước khi merge tại `f511df7`, ngày 17/12 lúc 13:56 UTC. Cây mã nguồn sau merge khớp bản đã qua CI. [CI của #85 trên main](https://github.com/Website-Lovable/zalo-personal-ai/actions/runs/50033287059) |
-| [Ghi kết quả sau merge](https://github.com/Website-Lovable/zalo-personal-ai/pulls?q=is%3Apr+head%3Adocs%2Fv7-postmerge-progress) | `main` | Hồ sơ cập nhật tiến độ và bằng chứng trên nhánh tài liệu riêng. |
+| [#87 — Ghi kết quả sau merge](https://github.com/Website-Lovable/zalo-personal-ai/pull/87) | `main` | CI đạt 7/7 trước khi hợp nhất tại `6ad2ad9`, ngày 17/12 lúc 14:20 UTC. CI của commit hợp nhất đạt 7/7. [CI trên main](https://github.com/Website-Lovable/zalo-personal-ai/actions/runs/50074306489) |
+| [#88 — Ghi tiến độ bảo vệ nhánh](https://github.com/Website-Lovable/zalo-personal-ai/pull/88) | `main` | Lần xác minh gần nhất là Draft. CI của `13a5402` đạt 7/7. [Kết quả CI](https://github.com/Website-Lovable/zalo-personal-ai/actions/runs/50094350137) |
 
 ## Blocker và việc kế tiếp
 
-1. **Cấu hình GitHub.** Sau khi merge, API vẫn báo `main` có `protected: false`. Đề xuất yêu cầu thay đổi qua PR, đủ điều kiện duyệt của dự án và CI đạt trước khi merge. Việc áp dụng thiết lập cấp kho cần phê duyệt riêng.
+1. **Cấu hình GitHub.** Chủ dự án đã phê duyệt yêu cầu PR và CI cho `main`. Lần đọc API gần nhất trước khi đổi quyền kho cho thấy `protected: false`. Ngày 18/12, kết nối Cloud Desktop hoạt động và Git qua HTTPS đọc được `main` tại `6ad2ad9`. Trang Rulesets trả `GitHub repository access forbidden` với chính sách kho `selected_only`, nên trạng thái bảo vệ hiện tại chưa được xác minh lại. Tệp nhập `main-pr-ci.json` đã được đối chiếu với workflow CI. Cấu hình áp dụng riêng cho `main`, ở trạng thái Active, danh sách bỏ qua trống, bắt buộc PR và bảy job `deploy-config`, `lint`, `security`, `sidecar`, `staging`, `test` và `ui`. Cần truy cập trang quản trị để lưu ruleset, sau đó xác minh GitHub áp dụng cấu hình.
 2. **Phiên bản production và cổng triển khai.** Lần kiểm tra trước, API môi trường `production` trả HTTP 404 với quyền hiện tại và lịch sử deploy truy cập được trên GitHub chưa có bản ghi. Cần bằng chứng từ môi trường đang phục vụ để xác nhận tag, điều kiện duyệt và hiện trạng mô hình hai máy trước tác vụ production. RPO/RTO production chờ ngưỡng được duyệt sau khi có số đo phù hợp.
 3. **Nghiệm thu hạng mục 01.** Xác minh bảo vệ nhánh sau khi được phép áp dụng. Ghi kết quả kiểm tra và quyết định nghiệm thu trước khi mở hạng mục 02.
