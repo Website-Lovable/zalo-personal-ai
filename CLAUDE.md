@@ -47,3 +47,15 @@ LLM: Anthropic Claude API qua LLMProvider (có MockProvider). KHÔNG dùng OpenA
 - Multi-tenancy: row-level (mọi model nghiệp vụ có FK `tenant`), cô lập qua `TenantMiddleware` + `TenantScopedViewSet` (`common/tenancy.py`). Không dùng schema-based.
 - App `apps/channels` có app label `zalo_channels` để tránh trùng với thư viện Django Channels.
 - Test chạy trên PostgreSQL khi có `DATABASE_URL`, ngược lại dùng SQLite (chỉ cho máy dev).
+- `tests/ui/` (Playwright + `live_server` dùng chung cả phiên) CHỈ chạy khi có Postgres thật (`tests/ui/conftest.py` tự bỏ qua trên SQLite) — SQLite chỉ cho 1 writer cùng lúc nên dễ kẹt khóa khi chạy chung với `live_server` đa luồng, có lúc treo rất lâu (audit 20/12/2026). Muốn chạy `tests/ui` ở máy dev: set `DATABASE_URL` trỏ một Postgres cục bộ trước khi `pytest`.
+- `pytest-timeout` đã bật (`timeout = 60`, `timeout_method = "thread"` trong `pyproject.toml`): một test vượt 60s sẽ bị dump stack rồi buộc thoát thay vì treo vô hạn — không tắt/giảm giá trị này trừ khi đã hiểu rõ lý do.
+
+## Quy tắc điều phối, Sổ nhịp tim & tối ưu Token (BẮT BUỘC)
+
+1. **Cấm nhét việc mới vào luồng cũ đã nặng.** 1 đầu việc độc lập = 1 luồng mới sạch; không đẩy việc mới vào luồng đã vượt ~15-20 lượt trao đổi hoặc ~15-20 triệu token.
+2. **Giới hạn chạy song song.** Tối đa 1-2 luồng song song khi hoàn toàn độc lập về file/dữ liệu.
+3. **Sổ nhịp tim phiên làm việc (0-token).** `scripts/pre_check.py` đọc `SESSION_QUEUE.md` (tối đa 30-50 dòng) trước khi gọi AI cho tác vụ nền; không có việc PENDING → dừng ngay.
+4. **Ngưỡng chủ động bàn giao & đóng luồng.** Hoàn thành 1 pha việc, đạt ngưỡng ở mục 1, hoặc sửa cùng 1 lỗi quá 2 lần chưa xong: xuất `HANDOFF.md` (ghi đè, Git giữ lịch sử), báo 3-5 dòng kết quả, đề xuất đóng luồng cũ.
+5. **Model Tiering:** mặc định Sonnet 5; Opus chỉ bật thủ công, tạm thời, cho 1 luồng khi kiến trúc phức tạp hoặc Sonnet đã sửa lỗi 2 lần chưa dứt điểm.
+
+Lưu ý riêng cho repo này (không đổi bởi mục trên): Git vẫn theo đúng Quy tắc bắt buộc #11 ở trên — tạo nhánh + mở Pull Request là luồng đúng; KHÔNG tự merge/push thẳng main, KHÔNG tự chuyển Ready-for-review khi chưa được anh Sơn duyệt.

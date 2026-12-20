@@ -1,18 +1,20 @@
 """Pre-check 0-token cho Sổ nhịp tim (SESSION_QUEUE.md) — ZALO PERSONAL AI.
 
-Chạy bằng cron/Celery beat, KHÔNG gọi LLM. Chỉ đọc bảng PENDING trong
-SESSION_QUEUE.md và báo có việc mới hay không, để nhịp gọi AI thật
-(LLMProvider) chỉ chạy khi có việc PENDING khớp bộ lọc.
+Mục đích: chạy bằng cron/Celery beat/webhook, KHÔNG gọi AI/LLM. Chỉ đọc bảng
+PENDING trong SESSION_QUEUE.md (tối đa vài chục dòng) và báo có việc mới hay
+không. Chỉ khi có ít nhất 1 dòng PENDING khớp bộ lọc, nhịp gọi AI thật
+(LLMProvider) mới được kích hoạt ở bước sau (ngoài phạm vi script này).
 
 Không đọc PROGRESS.md/MASTER_ROADMAP.md/archive/ — các file đó là nguồn
 sự thật về tiến độ nghiệp vụ, không liên quan tới cơ chế heartbeat này.
 
 Dùng:
-    python -m scripts.pre_check
-    python -m scripts.pre_check --agent zalo_bot
-    python -m scripts.pre_check --quiet
+    python -m scripts.pre_check                 # liệt kê mọi việc PENDING
+    python -m scripts.pre_check --agent zalo_bot # chỉ việc PENDING gửi tới agent/kênh này
+    python -m scripts.pre_check --quiet          # chỉ echo exit code (0=có việc, 1=không)
 
-Exit code: 0 nếu có ít nhất 1 việc PENDING khớp bộ lọc, 1 nếu không.
+Exit code: 0 nếu có ít nhất 1 việc PENDING khớp bộ lọc, 1 nếu không có gì
+(để script gọi ngoài, ví dụ cron, quyết định có gọi AI tiếp hay dừng).
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import sys
 from pathlib import Path
 
 QUEUE_FILE = Path(__file__).resolve().parent.parent / "SESSION_QUEUE.md"
-MAX_ROWS_TO_READ = 60
+MAX_ROWS_TO_READ = 60  # chặn đọc file phình to ngoài ý muốn
 
 
 def _parse_pending_rows(text: str) -> list[dict[str, str]]:
@@ -73,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not rows:
         if not args.quiet:
-            print("[pre_check] Không có việc PENDING. Dừng, không gọi LLM.")
+            print("[pre_check] Không có việc PENDING. Dừng, không gọi AI/LLM.")
         return 1
 
     if not args.quiet:

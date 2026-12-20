@@ -23,6 +23,11 @@ DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py"]
 addopts = "-q --cov --cov-report=term-missing:skip-covered --cov-fail-under=80"
 testpaths = ["apps", "common", "tests"]
+# A single hung test (e.g. a live_server/Playwright call that never returns) must never block
+# CI or a local run forever. "thread" dumps every thread's stack then force-exits even when the
+# hang is inside a C call that ignores SIGALRM (the "signal" method would not fire there).
+timeout = 60
+timeout_method = "thread"
 
 [tool.coverage.run]
 source = ["apps", "common", "config"]
