@@ -1,13 +1,16 @@
-"""Pre-check 0-token cho Sổ nhịp tim (SESSION_QUEUE.md).
+"""Pre-check 0-token cho Sổ nhịp tim (SESSION_QUEUE.md) — ZALO PERSONAL AI.
 
-Mục đích: chạy bằng cron/webhook, KHÔNG gọi AI. Chỉ đọc bảng PENDING trong
-SESSION_QUEUE.md (tối đa vài chục dòng) và báo có việc mới hay không.
-Chỉ khi có ít nhất 1 dòng PENDING cho đúng agent được hỏi, nhịp chạy AI mới
-được kích hoạt ở bước sau (ngoài phạm vi script này).
+Mục đích: chạy bằng cron/Celery beat/webhook, KHÔNG gọi AI/LLM. Chỉ đọc bảng
+PENDING trong SESSION_QUEUE.md (tối đa vài chục dòng) và báo có việc mới hay
+không. Chỉ khi có ít nhất 1 dòng PENDING khớp bộ lọc, nhịp gọi AI thật
+(LLMProvider) mới được kích hoạt ở bước sau (ngoài phạm vi script này).
+
+Không đọc PROGRESS.md/MASTER_ROADMAP.md/archive/ — các file đó là nguồn
+sự thật về tiến độ nghiệp vụ, không liên quan tới cơ chế heartbeat này.
 
 Dùng:
     python -m scripts.pre_check                 # liệt kê mọi việc PENDING
-    python -m scripts.pre_check --agent Zalo-AI  # chỉ việc PENDING gửi tới Zalo-AI
+    python -m scripts.pre_check --agent zalo_bot # chỉ việc PENDING gửi tới agent/kênh này
     python -m scripts.pre_check --quiet          # chỉ echo exit code (0=có việc, 1=không)
 
 Exit code: 0 nếu có ít nhất 1 việc PENDING khớp bộ lọc, 1 nếu không có gì
@@ -56,7 +59,7 @@ def _parse_pending_rows(text: str) -> list[dict[str, str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--agent", default=None, help="Chỉ lọc việc PENDING gửi tới agent này")
+    parser.add_argument("--agent", default=None, help="Chỉ lọc việc PENDING gửi tới agent/kênh này")
     parser.add_argument("--quiet", action="store_true", help="Không in gì, chỉ trả exit code")
     args = parser.parse_args(argv)
 
@@ -72,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not rows:
         if not args.quiet:
-            print("[pre_check] Không có việc PENDING. Dừng, không gọi AI.")
+            print("[pre_check] Không có việc PENDING. Dừng, không gọi AI/LLM.")
         return 1
 
     if not args.quiet:

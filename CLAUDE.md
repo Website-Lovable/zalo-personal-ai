@@ -34,6 +34,14 @@ LLM: Anthropic Claude API qua LLMProvider (có MockProvider). KHÔNG dùng OpenA
 
 ## Báo cáo cuối mỗi lần chạy (bắt buộc, ngắn gọn)
 1. Tiến độ  2. Việc chưa hoàn thành (lý do, có cần xử lý ngay không)  3. Bước tiếp theo (nêu rõ việc + lý do để chủ dự án xác nhận; không hỏi chung chung)
+(Mẫu báo cáo chi tiết hơn theo phase/cổng nghiệm thu: xem AGENTS.md mục 3 — đây là nguồn sự thật cho báo cáo, không tạo mẫu thứ hai.)
+
+## Quy tắc tối ưu Token & Sổ nhịp tim (bổ sung, không thay thế AGENTS.md/PROGRESS.md)
+- 1 đầu việc độc lập = 1 luồng mới sạch. Không nhét việc mới vào luồng cũ đã xong việc trước hoặc đã vượt ~15–20 triệu token.
+- Tối đa 1–2 luồng song song, chỉ khi hoàn toàn độc lập về file/dữ liệu trên repo này.
+- Luồng thực thi mặc định dùng Sonnet 5; chỉ bật Opus 4.6 thủ công, tạm thời, cho đúng 1 luồng khi thiết kế kiến trúc phức tạp (ví dụ thiết kế lại bộ não Zalo AI) hoặc Sonnet đã sửa lỗi 2 lần chưa dứt điểm.
+- `HANDOFF.md` ở đây là bản tóm tắt siêu ngắn cho việc đổi luồng giữa phiên; `PROGRESS.md` + `MASTER_ROADMAP.md` vẫn là nguồn sự thật chính thức về tiến độ dự án — không ghi trùng, chỉ trỏ sang.
+- `scripts/pre_check.py` đọc `SESSION_QUEUE.md` (0 token) trước khi kích hoạt bất kỳ nhịp chạy AI nền nào; không có việc PENDING thì dừng ngay.
 
 ## Ghi chú triển khai (Phase 1)
 - Multi-tenancy: row-level (mọi model nghiệp vụ có FK `tenant`), cô lập qua `TenantMiddleware` + `TenantScopedViewSet` (`common/tenancy.py`). Không dùng schema-based.
