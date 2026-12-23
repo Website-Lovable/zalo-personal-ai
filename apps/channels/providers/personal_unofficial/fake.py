@@ -60,6 +60,8 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     group_sync_results: dict[int, list[dict]] = {}
     #: scripted error messages for the next ``list_groups`` calls
     _sync_script: list[str] = []
+    #: scripted restrictions for the next ``list_groups`` calls: a RestrictionDetected kind
+    _sync_restriction_script: list[str] = []
     #: channel ids with a live session; ``drop_sessions`` simulates a sidecar restart
     live: set[int] = set()
     #: scripted outcomes for the next restores: a RestrictionDetected kind
@@ -169,6 +171,10 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         )
 
     def list_groups(self, channel) -> list[dict]:
+        if FakePersonalAdapter._sync_restriction_script:
+            raise RestrictionDetected(
+                FakePersonalAdapter._sync_restriction_script.pop(0), "fake sync restriction"
+            )
         if FakePersonalAdapter._sync_script:
             raise SidecarError(FakePersonalAdapter._sync_script.pop(0))
         return list(FakePersonalAdapter.group_sync_results.get(channel.pk, []))
@@ -210,6 +216,11 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     def fail_next_sync(cls, *messages: str):
         cls._sync_script.extend(messages)
 
+    @classmethod
+    def restrict_next_sync(cls, *kinds: str):
+        """Zalo từ chối đọc danh sách nhóm (phiên hết hiệu lực, tài khoản bị chặn...)."""
+        cls._sync_restriction_script.extend(kinds)
+
     def accept_friend(self, channel, user_id: str) -> bool:
         self.friends_accepted.append((channel.pk, str(user_id)))
         return True
@@ -234,4 +245,5 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._group_script.clear()
         cls.group_sync_results.clear()
         cls._sync_script.clear()
+        cls._sync_restriction_script.clear()
         cls.account_id = "fake-zalo-account-1"

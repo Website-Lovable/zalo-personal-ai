@@ -134,6 +134,29 @@ def test_sync_groups_raises_when_the_sidecar_fails():
         sync_groups(channel)
 
 
+def test_sync_groups_turns_an_expired_zalo_session_into_a_readable_reason():
+    """Trước 24/12/2026 lỗi này lọt ra thành trang 500: giao diện chỉ hiện khối đỏ HTML."""
+    FakePersonalAdapter.reset()
+    FakePersonalAdapter.restrict_next_sync("session_expired")
+    channel = ChannelFactory(channel_type="zalo_personal")
+
+    with pytest.raises(SyncFailed) as exc:
+        sync_groups(channel)
+
+    assert "Quét lại mã QR" in str(exc.value)
+    channel.refresh_from_db()
+    assert (channel.config or {}).get("auto_stopped", {}).get("kind") == "session_expired"
+
+
+def test_sync_groups_names_an_unknown_restriction_instead_of_crashing():
+    FakePersonalAdapter.reset()
+    FakePersonalAdapter.restrict_next_sync("mot_kieu_moi")
+    channel = ChannelFactory(channel_type="zalo_personal")
+
+    with pytest.raises(SyncFailed, match="mot_kieu_moi"):
+        sync_groups(channel)
+
+
 def test_zalos_echo_of_our_own_reply_does_not_count_against_the_budget():
     group = _group(max_replies_per_hour=2)
     message = _inbound(group, mentions_me=True, zalo_msg_id="trigger")
