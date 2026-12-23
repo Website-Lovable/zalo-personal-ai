@@ -107,3 +107,14 @@ def test_reset_dung_lai_tu_dau():
     _run("--reset")
     assert Tenant.objects.filter(slug__in=TRIAL_SLUGS).count() == 3
     assert Contact.objects.for_tenant(Tenant.objects.get(slug="thu-base")).count() == 3
+
+
+def test_xoa_bo_qua_tenant_that_trung_tien_to_thu():
+    """Tenant thật `thu-zalo-phu` của chính chủ không được làm kẹt lệnh dọn bộ thử."""
+    _run()
+    that = Tenant.objects.create(
+        name="Trợ lý Zalo AI Son Nguyen", slug="thu-zalo-phu", subscription_tier="enterprise"
+    )
+    call_command("xoa_tai_khoan_thu", stdout=StringIO())
+    assert not Tenant.objects.filter(slug__in=TRIAL_SLUGS).exists()
+    assert Tenant.objects.filter(pk=that.pk).exists()
