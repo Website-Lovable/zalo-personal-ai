@@ -397,6 +397,9 @@ export class SessionManager {
       restarts: 0,
       probeAnswered: false,
       missedProbes: 0,
+      // 23/12/2026: message id -> ts of every catch-up message already logged, so the probe
+      // beat does not re-announce the same messages every two minutes (see "old_messages").
+      catchupSeen: new Map(),
       pendingProbe: null,
       lastAliveAt: 0,
     };
@@ -421,7 +424,20 @@ export class SessionManager {
       const fresh = (Array.isArray(messages) ? messages : [])
         .filter((m) => m && m.type === THREAD_USER && Number(m.data?.ts) >= floor)
         .sort((a, b) => Number(a.data.ts) - Number(b.data.ts));
-      if (fresh.length) this.log("catch-up", key, `${fresh.length} message(s)`);
+      // The probe answer repeats the whole window every beat, so counting it would print
+      // "catch-up N message(s)" every two minutes for three hours and make a quiet channel
+      // look like a message stuck in a loop (what it did on 22-23/12/2026). Only messages
+      // this session has not announced yet are logged; all of them are still forwarded, and
+      // Django keeps de-duplicating by message id so nothing is ever answered twice.
+      const seen = entry.catchupSeen;
+      for (const [id, ts] of seen) if (ts < floor) seen.delete(id);
+      const idOf = (m) => String(m.data?.msgId ?? m.data?.cliMsgId ?? "");
+      const unseen = fresh.filter((m) => !seen.has(idOf(m)));
+      for (const m of fresh) {
+        const id = idOf(m);
+        if (id) seen.set(id, Number(m.data?.ts) || Date.now());
+      }
+      if (unseen.length) this.log("catch-up", key, `${unseen.length} message(s)`);
       for (const message of fresh) this.forward(key, entry, message, true);
     });
     // Socket (re)opened and ready: fetch what may have arrived while it was down.
