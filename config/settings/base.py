@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.integrations.crs",
     "apps.billing",
     "apps.kpi",
+    "apps.knowledge",
     "apps.ops",
 ]
 
@@ -134,6 +135,11 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Files customers upload (kho tri thức của họ). Without MEDIA_ROOT a FileField writes into
+# whatever the working directory happens to be, so web, worker and beat would each keep their
+# own copy and the file the customer uploaded would be missing when the gift is handed over.
+MEDIA_URL = "media/"
+MEDIA_ROOT = Path(env("MEDIA_ROOT", str(BASE_DIR / "media")))
 
 # --- REST framework / JWT / OpenAPI -------------------------------------------------
 REST_FRAMEWORK = {
@@ -571,6 +577,10 @@ CELERY_BEAT_SCHEDULE["ai-refresh-knowledge-sites"] = {
     "task": "apps.ai_engine.tasks.refresh_knowledge_sites",
     "schedule": 6 * 3600.0,
 }
+CELERY_BEAT_SCHEDULE["knowledge-refresh-sources"] = {
+    "task": "apps.knowledge.tasks.refresh_knowledge_sources",
+    "schedule": 24 * 3600.0,
+}
 CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
     "task": "apps.memory.tasks.purge_expired_emotional_task",
     "schedule": 3600.0,
@@ -704,6 +714,9 @@ AI_WEB_SEARCH_MISS_CACHE_SECONDS = int(env("AI_WEB_SEARCH_MISS_CACHE_SECONDS", "
 # The owner's own website (Cài đặt > Trợ lý AI), read weekly into the owner knowledge.
 AI_KNOWLEDGE_SITE_MAX_CHARS = int(env("AI_KNOWLEDGE_SITE_MAX_CHARS", "6000"))
 AI_KNOWLEDGE_SITE_REFRESH_DAYS = int(env("AI_KNOWLEDGE_SITE_REFRESH_DAYS", "7"))
+# Khóa Google API chỉ-đọc, để liệt kê thư mục Drive khách đã chia sẻ công khai (Kho tri thức).
+# Bỏ trống thì nguồn Drive báo cho khách biết và họ tải file lên thay.
+GOOGLE_API_KEY = env("GOOGLE_API_KEY", "")
 AI_WEB_SEARCH_MAX_QUERY_CHARS = int(env("AI_WEB_SEARCH_MAX_QUERY_CHARS", "200"))
 # Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
 AI_IMAGE_FONT_BOLD = env(

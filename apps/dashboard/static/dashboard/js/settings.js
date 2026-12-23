@@ -18,6 +18,7 @@ function viewSettings() {
   current = null;
   const items = [
     ["#/settings/ai", "Trợ lý AI", "Hồ sơ, giọng nói, kiến thức riêng, kỹ năng AI và thử hỏi AI"],
+    ["#/knowledge", "Kho tri thức của bạn", "Nối Google Drive, Notion, blog của bạn hoặc tải file lên; chọn tài liệu nào dùng làm quà"],
     ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt"],
     ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi"],
     ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],

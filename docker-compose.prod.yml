@@ -23,6 +23,11 @@ x-app: &app
     DATABASE_URL: postgres://${POSTGRES_USER:-zalo}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-zalo_ai}
     REDIS_URL: redis://redis:6379/0
     LOG_FORMAT: json
+    MEDIA_ROOT: /app/media
+  # Files customers upload (kho tri thức của họ), shared by web, worker and beat. Also the
+  # one writable path: the rest of the filesystem is read_only below.
+  volumes:
+    - media:/app/media
   depends_on:
     db:
       condition: service_healthy
@@ -167,6 +172,7 @@ networks:
 volumes:
   pgdata: {}
   redisdata: {}
+  media: {}
   caddy_data: {}
   caddy_config: {}
   promdata: {}

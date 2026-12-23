@@ -54,6 +54,11 @@ from apps.integrations.aiva.views import (
     LiveStatusView,
     OutboxViewSet,
 )
+from apps.knowledge.views import (
+    KnowledgeDocViewSet,
+    KnowledgeSourceViewSet,
+    KnowledgeSummaryView,
+)
 from apps.memory.views import LongTermMemoryViewSet
 from apps.permissions.views import ApprovalViewSet, PermissionRuleViewSet
 from common import observability
@@ -78,6 +83,10 @@ router.register("group-drafts", GroupReplyDraftViewSet, basename="group-draft")
 router.register("leads", LeadViewSet, basename="lead")
 router.register("library/images", DesignImageViewSet, basename="library-image")
 router.register("library/songs", SongViewSet, basename="library-song")
+# Kho tri thức riêng của từng khách (nguồn Drive/Notion/blog hoặc file họ tải lên).
+router.register("knowledge/sources", KnowledgeSourceViewSet, basename="knowledge-source")
+router.register("knowledge/docs", KnowledgeDocViewSet, basename="knowledge-doc")
+router.register("knowledge/summary", KnowledgeSummaryView, basename="knowledge-summary")
 
 
 def healthz(request):

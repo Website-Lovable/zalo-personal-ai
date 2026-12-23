@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 from .base import *  # noqa: F403
 
 SECRET_KEY = "test-only-secret-key-not-used-anywhere-else"  # noqa: S105
@@ -28,3 +31,6 @@ SIGNUP_EMAIL_VERIFICATION = False
 # Speech to text never calls the network in tests; tests switch to "mock" when needed.
 STT_BACKEND = "off"
 GROQ_API_KEY = ""
+
+# Uploads go to a throwaway folder: a test run must not leave files in the working tree.
+MEDIA_ROOT = Path(tempfile.gettempdir()) / "zalo-ai-test-media"

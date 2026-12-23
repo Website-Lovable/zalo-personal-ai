@@ -151,9 +151,13 @@ async function refreshAccess() {
 async function api(path, opts = {}, retried = false) {
   if (!state.access && state.refresh && !retried) await refreshAccess();
   const headers = { Accept: "application/json" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  // A FormData body (file upload) goes as it is: the browser sets its own multipart
+  // Content-Type with the boundary, which we must not overwrite.
+  const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (state.access) headers.Authorization = "Bearer " + state.access;
-  const res = await fetch(path, { method: opts.method || "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+  const body = opts.body === undefined ? undefined : isForm ? opts.body : JSON.stringify(opts.body);
+  const res = await fetch(path, { method: opts.method || "GET", headers, body });
   if (res.status === 401 && !retried && (await refreshAccess())) return api(path, opts, true);
   if (res.status === 401) { logout(); throw new ApiError(401, { detail: "Phiên đăng nhập đã hết hạn." }); }
   const text = await res.text();
