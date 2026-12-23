@@ -33,6 +33,12 @@ class SyncGroupsRequestSerializer(serializers.Serializer):
     channel = serializers.IntegerField(required=False)
 
 
+class SyncGroupsResponseSerializer(serializers.Serializer):
+    groups = ZaloGroupSerializer(many=True)
+    #: Kênh nào không lấy được nhóm, để giao diện báo rõ thay vì im lặng bỏ qua.
+    warnings = serializers.ListField(child=serializers.CharField())
+
+
 class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Danh sách nhóm Zalo và công tắc bật/tắt (rule 2: tenant phải xác nhận rủi ro).
 
@@ -72,7 +78,7 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     def _audit(self, verb: str, obj, *, tenant=None) -> None:
         log_action(f"zalo_group.{verb}", tenant=tenant or obj.tenant, obj=obj, request=self.request)
 
-    @extend_schema(request=SyncGroupsRequestSerializer, responses=ZaloGroupSerializer(many=True))
+    @extend_schema(request=SyncGroupsRequestSerializer, responses=SyncGroupsResponseSerializer)
     @action(detail=False, methods=["post"])
     def sync(self, request):
         """Lấy lại danh sách nhóm hiện có từ tài khoản Zalo, không cần chờ có tin nhắn mới."""
@@ -106,12 +112,10 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         if not synced:
             raise ValidationError({"detail": " | ".join(errors)})
         groups = self.get_queryset().filter(channel__in=synced)
-        data = self.get_serializer(groups, many=True).data
-        response = Response(data)
-        if errors:
-            # Partial success: some accounts could not be reached (e.g. logged out).
-            response["X-Sync-Warnings"] = " | ".join(errors).encode("ascii", "ignore").decode()
-        return response
+        # Partial success must be visible: an account that could not be read (logged out,
+        # Zalo refused) used to be skipped silently, so the owner saw "đã đồng bộ" while a
+        # whole account's groups were missing (field report 23/12/2026).
+        return Response({"groups": self.get_serializer(groups, many=True).data, "warnings": errors})
 
     @extend_schema(request=None, responses=ZaloGroupSerializer)
     @action(detail=True, methods=["post"])
