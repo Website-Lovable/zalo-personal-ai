@@ -10,6 +10,7 @@ from common.audit import client_ip, log_action
 from common.limits import check_limit
 from common.tenancy import TenantScopedViewSet
 
+from .identity import channel_identity
 from .models import RISK_STATEMENT_TEXT, RISK_STATEMENT_VERSION, Channel, ChannelRiskAcknowledgement
 from .providers.http import ZaloAPIError
 from .serializers import (
@@ -163,6 +164,7 @@ class ChannelViewSet(TenantScopedViewSet):
             {
                 "speak_as": str(config.get("speak_as") or ""),
                 "assistant_name": str(config.get("assistant_name") or ""),
+                "identity": channel_identity(channel),
             }
         )
 

@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.channels.identity import channel_identity
 from common.tenancy import TenantScopedSerializer
 
 from .models import Conversation, ConversationNote, Message, PendingOwnerSend
@@ -10,6 +11,10 @@ class ConversationSerializer(TenantScopedSerializer):
     assigned_to_name = serializers.CharField(source="assigned_to.username", read_only=True)
     # Filled from annotations of the list query (None when the object was loaded otherwise).
     last_message = serializers.SerializerMethodField()
+    channel_identity = serializers.SerializerMethodField()
+
+    def get_channel_identity(self, obj) -> dict:
+        return channel_identity(obj.channel)
 
     def get_last_message(self, obj) -> dict | None:
         direction = getattr(obj, "last_direction", None)
@@ -27,6 +32,7 @@ class ConversationSerializer(TenantScopedSerializer):
         fields = [
             "id",
             "channel",
+            "channel_identity",
             "contact",
             "contact_name",
             "status",

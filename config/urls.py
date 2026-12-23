@@ -42,6 +42,7 @@ from apps.dashboard.views import (
     AnalyticsView,
     NotificationTicketView,
     OnboardingView,
+    PreferencesView,
     StatsView,
     app_shell,
     landing,
@@ -146,6 +147,7 @@ urlpatterns = [
     ),
     path("landing/", landing, name="landing"),
     path("api/dashboard/onboarding/", OnboardingView.as_view(), name="dashboard-onboarding"),
+    path("api/dashboard/preferences/", PreferencesView.as_view(), name="dashboard-preferences"),
     path("api/dashboard/stats/", StatsView.as_view(), name="dashboard-stats"),
     path("api/dashboard/analytics/", AnalyticsView.as_view(), name="dashboard-analytics"),
     path(

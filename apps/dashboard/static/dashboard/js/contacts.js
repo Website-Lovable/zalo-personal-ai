@@ -16,10 +16,19 @@ async function viewContacts(tabParam) {
   });
 }
 
+// "Qua nick: Thầy Sơn · 0983 *** 369" + role chip, when the API says which Zalo account the contact came through.
+const contactNickLine = (c) => (c.channel_identity && nickText(c.channel_identity)
+  ? h("div", { class: "row small muted nick-line" }, h("span", { class: "ellipsis", text: "Qua nick: " + nickText(c.channel_identity) }), roleChip(c.channel_identity)) : null);
+
 async function contactPeopleList() {
   const row = (c) => h("a", { class: "card list-item", href: "#/contacts/" + c.id },
       h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: c.display_name }), originChip(c.data_origin)),
-      h("div", { class: "row small" }, chip(label("relationship", c.relationship_type)), chip(label("reply_permission", c.reply_permission)), chip(label("consent", c.consent_status), c.has_consent ? "ok" : c.consent_status === "withdrawn" ? "danger" : "")));
+      h("div", { class: "row small wrap" },
+        c.relationship_type && c.relationship_type !== "unknown" ? chip(label("relationship", c.relationship_type)) : null,
+        chip(label("reply_permission", c.reply_permission)),
+        // "Chưa rõ" consent is the default, so only a decided state is worth a chip.
+        c.consent_status && c.consent_status !== "unknown" ? chip(label("consent", c.consent_status), c.has_consent ? "ok" : "danger") : null),
+      contactNickLine(c));
   return searchableList({
     placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
     url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
@@ -50,6 +59,7 @@ async function viewContact(id) {
     return h("div", { class: "stack" },
       h("div", { class: "card stack" },
         h("div", { class: "row" }, h("h2", { class: "grow", text: c.display_name }), originChip(c.data_origin)),
+        contactNickLine(c),
         h("dl", { class: "kv" },
           h("dt", { text: "Phân khúc" }), h("dd", { text: label("segment", c.segment) }),
           h("dt", { text: "Mã khách CRS" }), h("dd", { text: c.crs_customer_id || "—" }),

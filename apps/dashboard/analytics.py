@@ -14,12 +14,22 @@ from django.utils import timezone
 from apps.ai_engine.models import AIControl, AIReplyLog, LLMUsage
 from apps.channels.models import Channel
 from apps.contacts.models import Contact
-from apps.conversations.models import Conversation, Message, PendingOwnerSend
+from apps.conversations.models import (
+    Conversation,
+    Message,
+    PendingOwnerSend,
+    takeover_active_q,
+)
 from apps.groups.models import GroupReplyDraft
 from apps.permissions.models import ApprovalQueue
 from common.models import AuditLog
 
+from .prefs import hide_demo, show_demo
+
 MAX_DAYS = 90
+# "Open" conversations = what the inbox lists (?open=1): not archived. Every conversation number
+# on "Hôm nay" uses this one definition so it matches the list it links to.
+_OPEN = Q(status__in=["active", "paused"])
 
 
 def _start_of_day(day: date):
@@ -30,8 +40,14 @@ def overview(tenant, user=None) -> dict:
     """Headline numbers. Polled by every open dashboard, so one aggregate query per table."""
     today = _start_of_day(timezone.localdate())
     staff_ref = getattr(user, "staff_ref", "")
+    seen = show_demo(tenant)
+    now = timezone.now()
+
+    def scoped(model):
+        return hide_demo(model.objects.for_tenant(tenant), tenant)
+
     data = (
-        Channel.objects.for_tenant(tenant)
+        scoped(Channel)
         .alive()
         .aggregate(
             channels=Count("id"),
@@ -39,16 +55,16 @@ def overview(tenant, user=None) -> dict:
             channels_restricted=Count("id", filter=Q(status="restricted")),
         )
     )
-    data |= Contact.objects.for_tenant(tenant).aggregate(
+    data |= scoped(Contact).aggregate(
         contacts=Count("id"),
         contacts_with_consent=Count("id", filter=Q(consent_status="granted")),
     )
-    data |= Conversation.objects.for_tenant(tenant).aggregate(
+    data |= scoped(Conversation).aggregate(
         conversations=Count("id"),
-        conversations_taken_over=Count("id", filter=Q(human_takeover=True)),
+        conversations_taken_over=Count("id", filter=takeover_active_q(now) & _OPEN),
     )
     data |= (
-        ApprovalQueue.objects.for_tenant(tenant)
+        scoped(ApprovalQueue)
         .filter(status="pending")
         .aggregate(
             pending_approvals=Count("id"),
@@ -58,14 +74,10 @@ def overview(tenant, user=None) -> dict:
             ),
         )
     )
-    data["pending_owner_sends"] = (
-        PendingOwnerSend.objects.for_tenant(tenant).filter(status="pending").count()
-    )
-    data["pending_group_drafts"] = (
-        GroupReplyDraft.objects.for_tenant(tenant).filter(status="pending").count()
-    )
+    data["pending_owner_sends"] = scoped(PendingOwnerSend).filter(status="pending").count()
+    data["pending_group_drafts"] = scoped(GroupReplyDraft).filter(status="pending").count()
     data |= (
-        Message.objects.for_tenant(tenant)
+        scoped(Message)
         .filter(created_at__gte=today)
         .aggregate(
             messages_in_today=Count("id", filter=Q(direction="inbound")),
@@ -73,14 +85,13 @@ def overview(tenant, user=None) -> dict:
         )
     )
     data["ai_auto_sent_today"] = (
-        AIReplyLog.objects.for_tenant(tenant).filter(outcome="sent", created_at__gte=today).count()
+        scoped(AIReplyLog).filter(outcome="sent", created_at__gte=today).count()
     )
     data["emergency_stop"] = AIControl.for_tenant(tenant).emergency_stop
-    data |= Conversation.objects.for_tenant(tenant).aggregate(
-        hot_leads_open=Count("id", filter=Q(is_hot_lead=True, status__in=["active", "paused"])),
-        conversations_assigned=Count(
-            "id", filter=Q(assigned_to__isnull=False, status__in=["active", "paused"])
-        ),
+    data["show_demo"] = seen
+    data |= scoped(Conversation).aggregate(
+        hot_leads_open=Count("id", filter=Q(is_hot_lead=True) & _OPEN),
+        conversations_assigned=Count("id", filter=Q(assigned_to__isnull=False) & _OPEN),
     )
     return data
 
@@ -101,7 +112,7 @@ def analytics(tenant, days: int = 7) -> dict:
     day_list = [end - timedelta(days=days - 1 - i) for i in range(days)]
     since = _start_of_day(day_list[0])
 
-    messages = Message.objects.for_tenant(tenant).filter(created_at__gte=since)
+    messages = hide_demo(Message.objects.for_tenant(tenant), tenant).filter(created_at__gte=since)
     message_series = _series(
         messages,
         day_list,
@@ -111,11 +122,13 @@ def analytics(tenant, days: int = 7) -> dict:
         approved_sent=Q(direction="outbound", was_approved=True),
     )
 
-    runs = AIReplyLog.objects.for_tenant(tenant).filter(created_at__gte=since)
+    runs = hide_demo(AIReplyLog.objects.for_tenant(tenant), tenant).filter(created_at__gte=since)
     outcomes = dict(runs.values_list("outcome").annotate(n=Count("id")).values_list("outcome", "n"))
     avg_confidence = runs.filter(confidence__isnull=False).aggregate(v=Avg("confidence"))["v"]
 
-    approvals = ApprovalQueue.objects.for_tenant(tenant).filter(created_at__gte=since)
+    approvals = hide_demo(ApprovalQueue.objects.for_tenant(tenant), tenant).filter(
+        created_at__gte=since
+    )
     approval_status = dict(
         approvals.values_list("status").annotate(n=Count("id")).values_list("status", "n")
     )
@@ -140,7 +153,7 @@ def analytics(tenant, days: int = 7) -> dict:
     )
 
     # Conversation trend (created per day, closed per day, hot leads per day) — single query
-    convs = Conversation.objects.for_tenant(tenant).filter(created_at__gte=since)
+    convs = hide_demo(Conversation.objects.for_tenant(tenant), tenant).filter(created_at__gte=since)
     combined = _series(
         convs,
         day_list,
@@ -154,7 +167,7 @@ def analytics(tenant, days: int = 7) -> dict:
 
     # Staff performance
     staff_stats = list(
-        Conversation.objects.for_tenant(tenant)
+        hide_demo(Conversation.objects.for_tenant(tenant), tenant)
         .filter(assigned_to__isnull=False)
         .values(username=F("assigned_to__username"))
         .annotate(

@@ -14,22 +14,41 @@ function viewMore() {
 }
 
 // Settings --------------------------------------------------------------------------
+function settingsGroup(title, items) {
+  return h("div", { class: "settings-group" },
+    h("h3", { class: "settings-group-title", text: title }),
+    h("div", { class: "list" }, items.map(([href, t, d, ic]) => h("a", { class: "card list-item row settings-row", href },
+      ic ? h("span", { class: "settings-icon" }, icon(ic)) : null,
+      h("div", { class: "grow" }, h("strong", { text: t }), h("div", { class: "muted small", text: d })),
+      h("span", { class: "muted", text: "›" })))));
+}
 function viewSettings() {
   current = null;
-  const items = [
-    ["#/settings/ai", "Trợ lý AI", "Hồ sơ, giọng nói, kiến thức riêng, kỹ năng AI và thử hỏi AI"],
-    ["#/knowledge", "Kho tri thức của bạn", "Nối Google Drive, Notion, blog của bạn hoặc tải file lên; chọn tài liệu nào dùng làm quà"],
-    ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt"],
-    ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi"],
-    ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],
-    can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần (mặc định tắt)"] : null,
-    can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách"] : null,
-    can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng"] : null,
-    can("admin") ? ["#/settings/alerts", "Cảnh báo khẩn", "Báo ngay qua Zalo và trình duyệt khi khách cần người, kênh ngừng, có khách nóng"] : null,
-    can("admin") ? ["#/start", "Cài đặt 5 bước", "Chọn mẫu theo ngành, giới thiệu trợ lý, kết nối Zalo, nhận cảnh báo, thử trả lời"] : null,
-    ["#/help/terms", "Giải thích thuật ngữ", "Các từ trong ứng dụng, giải thích bằng lời thường"],
+  const aiGroup = [
+    ["#/settings/ai", "Trợ lý AI", "Hồ sơ, giọng nói, kiến thức riêng, kỹ năng AI", "brain"],
+    ["#/knowledge", "Kho tri thức của bạn", "Nối Google Drive, Notion, blog của bạn hoặc tải file lên", "image"],
+    ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt", "check"],
+  ];
+  const bizGroup = [
+    ["#/settings/account", "Tài khoản & người dùng", "Thông tin tổ chức, người dùng và vai trò", "people"],
+    ["#/plan", "Gói và thanh toán", "Gói hiện tại, so sánh gói, nâng cấp", "wallet"],
+    can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần", "chart"] : null,
+    can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách", "people"] : null,
   ].filter(Boolean);
-  mount(shell("Cài đặt", h("div", { class: "list" }, items.map(([href, t, d]) => h("a", { class: "card list-item", href }, h("strong", { text: t }), h("div", { class: "muted small", text: d }))))));
+  const techGroup = [
+    ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi", "channel"],
+    can("admin") ? ["#/settings/alerts", "Cảnh báo khẩn", "Báo qua Zalo và trình duyệt khi có sự cố", "pulse"] : null,
+    can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng", "gear"] : null,
+  ].filter(Boolean);
+  const helpGroup = [
+    can("admin") ? ["#/start", "Cài đặt 5 bước", "Chọn mẫu ngành, giới thiệu trợ lý, kết nối Zalo", "home"] : null,
+    ["#/help/terms", "Giải thích thuật ngữ", "Các từ trong ứng dụng, giải thích bằng lời thường", "help"],
+  ].filter(Boolean);
+  mount(shell("Cài đặt", h("div", { class: "stack" },
+    settingsGroup("Trợ lý AI", aiGroup),
+    settingsGroup("Tài khoản & thanh toán", bizGroup),
+    settingsGroup("Kỹ thuật & tích hợp", techGroup),
+    settingsGroup("Trợ giúp", helpGroup))));
 }
 
 async function viewSettingsRules() {

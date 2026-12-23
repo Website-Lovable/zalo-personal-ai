@@ -65,10 +65,10 @@ function quotaCard(q, opts = {}) {
   });
   const nudge = q.nudge ? h("div", { class: "banner warn", id: "quota-nudge" },
     h("span", { class: "grow", text: q.nudge_text }),
-    can("owner") ? h("a", { class: "btn small primary", href: "#/settings/account", text: "Nâng cấp gói" }) : h("span", { class: "small", text: "Báo chủ tài khoản để nâng cấp." })) : null;
+    can("owner") ? h("a", { class: "btn small primary", href: "#/plan", text: "Nâng cấp gói" }) : h("span", { class: "small", text: "Báo chủ tài khoản để nâng cấp." })) : null;
   if (opts.compact && !q.nudge) return null;
   return h("div", { class: "card stack", id: "quota-card" },
-    h("div", { class: "row spread" }, h("h2", { text: "Hạn mức gói " + q.tier_name }), h("a", { class: "small", href: "#/settings/account", text: "Chi tiết gói" })),
+    h("div", { class: "row spread" }, h("h2", { text: "Hạn mức gói " + q.tier_name }), h("a", { class: "small", href: "#/plan", text: "Chi tiết gói" })),
     nudge, h("div", { class: "bars" }, rows));
 }
 
@@ -105,8 +105,9 @@ async function viewHealth() {
       ? h("div", { class: "list" }, data.channels.items.map((r) => h("div", { class: "list-item health-row", "data-level": r.level, "data-channel": r.id },
           h("div", { class: "row spread" },
             h("strong", { class: "ellipsis", text: r.name }),
+            roleChip(r.identity),
             levelChip(r.level, r.level === "ok" ? "Đang chạy" : null)),
-          h("div", { class: "muted small", text: label("channel_type", r.channel_type) + " · " + label("channel_status", r.status) + " · " + label("mode", r.mode) +
+          h("div", { class: "muted small", text: label("channel_type", r.channel_type) + (r.identity && r.identity.phone_masked ? " · " + r.identity.phone_masked : "") + " · " + label("channel_status", r.status) + " · " + label("mode", r.mode) +
             " · Tin đến gần nhất: " + ago(r.last_inbound_at) }),
           r.problem ? h("p", { class: "small", text: r.problem + (r.since ? " Từ: " + fmtTime(r.since) + "." : "") }) : null,
           r.fix_href && can("admin") ? h("a", { class: "btn small" + (r.level === "bad" ? " primary" : ""), href: r.fix_href, text: r.fix || "Xem kênh" }) : null)))
