@@ -405,3 +405,8 @@ label.check input { width: 20px; height: 20px; flex: none; }
 .kpi .help { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .start-done { padding: 8px 12px; }
 .demo-toggle { display: flex; gap: 8px; align-items: center; }
+
+/* Gói và thanh toán: comparison table, current plan column highlighted */
+table.plan-compare th.current, table.plan-compare td.current { background: var(--ok-soft); }
+table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child) { text-align: center; }
+.nick-line { gap: 6px; }

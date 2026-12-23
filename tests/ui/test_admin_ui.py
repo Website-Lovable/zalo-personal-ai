@@ -35,6 +35,7 @@ ROUTES = [
     "#/settings/rules",
     "#/settings/aiva",
     "#/settings/account",
+    "#/plan",
     "#/settings/staff",
     "#/settings/audit",
     "#/settings/kpi",

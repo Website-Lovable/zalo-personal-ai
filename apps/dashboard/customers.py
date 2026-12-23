@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
+from apps.channels.identity import channel_identity
 from apps.contacts.models import Contact, ContactGroup
 from apps.conversations.models import Message
 from apps.design.models import DesignImage
@@ -46,6 +47,10 @@ class TenantReadOnlyViewSet(
 class LeadSerializer(serializers.ModelSerializer):
     contact_name = serializers.CharField(source="contact.display_name", default="", read_only=True)
     channel_name = serializers.CharField(source="channel.name", default="", read_only=True)
+    channel_identity = serializers.SerializerMethodField()
+
+    def get_channel_identity(self, obj) -> dict:
+        return channel_identity(obj.channel) if obj.channel_id else {}
 
     class Meta:
         model = CRSLead
@@ -74,6 +79,7 @@ class LeadSerializer(serializers.ModelSerializer):
             "contact",
             "contact_name",
             "channel_name",
+            "channel_identity",
             "data_origin",
         ]
         read_only_fields = fields

@@ -175,7 +175,7 @@ async function viewPricing() {
     h("div", { class: "plan-grid" }, cards),
     paymentNote(cfg.online_payment),
     cfg.signup_enabled || state.me ? null : h("div", { class: "banner warn small", text: "Hiện chưa mở đăng ký trực tuyến. Vui lòng liên hệ chúng tôi để được tạo tài khoản." }),
-    h("div", { class: "center" }, state.me ? h("a", { class: "small", href: "#/settings/account", text: "← Về trang Tài khoản" }) : backToLogin()))));
+    h("div", { class: "center" }, state.me ? h("a", { class: "small", href: "#/plan", text: "← Về Gói và thanh toán" }) : backToLogin()))));
 }
 
 async function viewRegister(planCode) {
