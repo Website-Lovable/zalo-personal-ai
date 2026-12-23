@@ -135,7 +135,9 @@ def test_operator_area_is_separate_and_only_for_platform_staff(ui, owner):
     staff = UserFactory(tenant=owner.tenant, role="owner", is_staff=True)
     page = ui(staff)
     page.get_by_role("link", name="Quản trị nền tảng").click()
-    page.get_by_role("link", name="Sức khỏe nền tảng").click()
+    # Đợt 4 (PR #99) thêm tab "Theo dõi" nên nhãn tab rút gọn: "Sức khỏe nền tảng" -> "Sức khỏe".
+    # exact=True để không khớp nhầm mục nav "Sức khỏe hệ thống" của tenant.
+    page.get_by_role("link", name="Sức khỏe", exact=True).click()
     page.wait_for_url("**#/operator/health")
     expect(page.locator("main")).to_contain_text("Zalo phụ rớt")
     assert page.js_errors == []
