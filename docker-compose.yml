@@ -127,4 +127,3 @@ services:
 volumes:
   media:
   pgdata:
-  media:
