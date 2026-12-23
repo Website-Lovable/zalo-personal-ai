@@ -20,6 +20,9 @@ const QR_DECLINED = 3;
 const GOT_LOGIN_INFO = 4;
 
 const THREAD_USER = 0; // zca-js ThreadType.User
+
+// Zalo refuses a getGroupInfo call with too many ids at once; ask in batches of this size.
+const GROUP_INFO_BATCH = 50;
 const THREAD_GROUP = 1; // zca-js ThreadType.Group
 const QR_TTL_MS = 100_000;
 const LOGIN_KEEP_MS = 10 * 60_000;
@@ -626,13 +629,38 @@ export class SessionManager {
       const all = await entry.api.getAllGroups();
       const ids = Object.keys(all?.gridVerMap ?? {});
       if (!ids.length) return { status: 200, body: { ok: true, groups: [] } };
-      const info = await entry.api.getGroupInfo(ids);
-      const groups = Object.values(info?.gridInfoMap ?? {}).map((g) => ({
-        group_id: String(g.groupId),
-        name: String(g.name ?? ""),
-        member_count: Number(g.totalMember) || 0,
-      }));
-      return { status: 200, body: { ok: true, groups } };
+      // Zalo rejects one getGroupInfo call carrying too many ids ("Tham số không hợp lệ"),
+      // so an owner with 100+ groups got NO group list at all (field report 23/12/2026).
+      // Ask in batches and merge; one failed batch only costs that batch's groups.
+      const groups = [];
+      const seen = new Set();
+      const failed = [];
+      for (let i = 0; i < ids.length; i += GROUP_INFO_BATCH) {
+        const batch = ids.slice(i, i + GROUP_INFO_BATCH);
+        let info;
+        try {
+          info = await entry.api.getGroupInfo(batch);
+        } catch (error) {
+          failed.push(String(error?.message ?? "batch failed").slice(0, 100));
+          continue;
+        }
+        for (const g of Object.values(info?.gridInfoMap ?? {})) {
+          const groupId = String(g.groupId);
+          if (!groupId || seen.has(groupId)) continue;
+          seen.add(groupId);
+          groups.push({
+            group_id: groupId,
+            name: String(g.name ?? ""),
+            member_count: Number(g.totalMember) || 0,
+          });
+        }
+      }
+      if (!groups.length && failed.length) {
+        return { status: 200, body: { ok: false, error: failed[0] } };
+      }
+      // Partial result: say how many groups Zalo would not describe, never silently drop them.
+      const missing = ids.length - groups.length;
+      return { status: 200, body: { ok: true, groups, ...(missing > 0 ? { missing } : {}) } };
     } catch (error) {
       return {
         status: 200,
