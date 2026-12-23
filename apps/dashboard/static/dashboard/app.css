@@ -282,7 +282,13 @@ details.card[open] > summary { margin-bottom: 12px; }
 .fold > summary .btn { flex: none; }
 .group-row > summary { gap: 8px; }
 .gift-request { padding: 6px 0; border-bottom: 1px solid var(--border); }
-.group-filters { align-items: flex-start; }
+.group-page-header { gap: 8px; }
+.group-header-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+.group-search-box { flex: none; }
+.group-search-box input[type="search"] { width: 220px; }
+.draft-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.draft-status-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.draft-group-filter { flex: none; margin-left: auto; }
 .group-filter { width: auto; max-width: 100%; min-width: 180px; }
 .group-target { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .group-target strong { font-size: 16px; }
@@ -294,6 +300,10 @@ details.card[open] > summary { margin-bottom: 12px; }
 @media (max-width: 640px) {
   .group-filter { width: 100%; }
   .group-strip { gap: 14px; }
+  .group-search-box { width: 100%; }
+  .group-search-box input[type="search"] { width: 100%; }
+  .draft-filters { flex-direction: column; align-items: stretch; }
+  .draft-group-filter { margin-left: 0; }
   .fold > summary { flex-wrap: wrap; }
 }
 
