@@ -393,3 +393,15 @@ label.check input { width: 20px; height: 20px; flex: none; }
 .channel-identity { gap: 8px; align-items: center; }
 .danger-zone { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--danger); }
 .danger-zone > summary { color: var(--danger); cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+
+/* Plan bar in the header */
+.plan-bar { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; text-decoration: none; background: var(--primary-soft); color: var(--primary); white-space: nowrap; }
+.plan-bar.warn { background: var(--warn-soft); color: var(--warn); }
+.plan-bar.bad { background: var(--danger-soft); color: var(--danger); }
+.plan-bar .plan-up { font-weight: 700; text-decoration: underline; }
+@media (max-width: 639px) { .plan-bar .plan-use { display: none; } }
+/* Hôm nay */
+.today-now { border-left: 4px solid var(--warn); }
+.kpi .help { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.start-done { padding: 8px 12px; }
+.demo-toggle { display: flex; gap: 8px; align-items: center; }

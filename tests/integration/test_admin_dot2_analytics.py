@@ -107,7 +107,10 @@ def test_analytics_export_csv_requires_admin(tenant_a, owner_a):
     assert r.status_code == 403
 
 
-def test_analytics_export_csv_ok(client_a):
+def test_analytics_export_csv_ok(client_a, tenant_a):
+    # CSV export is a Pro feature since Đợt 2 (common.limits.FEATURE_MIN_TIER).
+    tenant_a.subscription_tier = "pro"
+    tenant_a.save()
     r = client_a.get("/api/dashboard/analytics/export/?days=7")
     assert r.status_code == 200
     assert "text/csv" in r["Content-Type"]

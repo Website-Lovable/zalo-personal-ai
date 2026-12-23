@@ -13,6 +13,13 @@ TIER_LIMITS: dict[str, dict] = {
     },  # noqa: E501
 }
 
+# Features that need a minimum plan (the rest are in every plan). tenant.settings["features"]
+# can switch one on/off for a tenant (e.g. a trial). The UI shows a locked feature as disabled with
+# the hint from FEATURE_INFO; the API refuses it with 403 "plan_required".
+TIER_ORDER = ("basic", "pro", "enterprise")
+FEATURE_MIN_TIER: dict[str, str] = {"analytics_export": "pro"}
+FEATURE_INFO: dict[str, str] = {"analytics_export": "Xuất báo cáo CSV"}
+
 TIER_DISPLAY = {
     "basic": "Base",
     "pro": "Pro",
@@ -105,3 +112,28 @@ def check_limit(tenant, resource: str, current_count: int) -> tuple[bool, str]:
         msg = f"Gói {tier} chỉ cho phép tối đa {limit} {resource}. Hãy nâng cấp gói để thêm."
         return False, msg
     return True, ""
+
+
+def has_feature(tenant, feature: str) -> bool:
+    override = ((tenant.settings or {}).get("features") or {}).get(feature)
+    if override is not None:
+        return bool(override)
+    need = FEATURE_MIN_TIER.get(feature)
+    if need is None:
+        return True
+    tier = tenant.subscription_tier if tenant.subscription_tier in TIER_ORDER else "basic"
+    return TIER_ORDER.index(tier) >= TIER_ORDER.index(need)
+
+
+def feature_state(tenant) -> dict[str, dict]:
+    """What the UI needs to lock a feature: allowed flag, plan name to upgrade to, tooltip text."""
+    out = {}
+    for key, need in FEATURE_MIN_TIER.items():
+        need_name = TIER_DISPLAY[need]
+        out[key] = {
+            "allowed": has_feature(tenant, key),
+            "min_tier": need,
+            "name": FEATURE_INFO.get(key, key),
+            "hint": f"Nâng cấp gói {need_name} để dùng",
+        }
+    return out

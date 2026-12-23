@@ -259,6 +259,7 @@ const navItems = () => NAV.filter((item) => (!item.min || can(item.min)) && (!it
 let current = null; // { live(ev) } of the visible page
 
 function shell(title, body) {
+  loadQuota();
   const hash = location.hash || "#/";
   const nav = h("nav", { class: "nav", "aria-label": "Điều hướng chính" },
     h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icon.svg", alt: "" }), h("span", { text: "Trợ lý Zalo AI" })),
@@ -273,6 +274,7 @@ function shell(title, body) {
   const top = h("header", { class: "topbar" },
     h("div", { class: "title" }, h("h1", { class: "ellipsis", text: title }), h("div", { class: "tenant ellipsis", text: (state.tenant ? state.tenant.name : "") + (state.me ? " · " + state.me.username + " (" + label("role", state.me.role) + ")" : "") })),
     h("a", { class: "btn ghost small search-btn", href: "#/search", title: "Tìm kiếm (phím /)", "aria-label": "Tìm kiếm" }, icon("search")),
+    planBar(),
     h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
     h("button", { class: "btn ghost small", onclick: logout, text: "Đăng xuất" }));
   const stop = state.stats && state.stats.emergency_stop
@@ -287,7 +289,37 @@ function setStats(stats) {
   state.stats = stats;
   return stats;
 }
+// --- Plan bar (header): current plan + the busiest quota; feature locks come from the same call.
+let quotaLoadedAt = 0;
+function planBar() {
+  const q = state.quota;
+  if (!q) return h("a", { id: "plan-bar", class: "plan-bar hidden", href: "#/settings/account" });
+  const used = q.items.filter((i) => i.limit).sort((a, b) => (b.pct || 0) - (a.pct || 0));
+  const top = used.find((i) => i.key === "channels" || i.key === "groups") || used[0];
+  const level = used.some((i) => i.level === "bad") ? "bad" : used.some((i) => i.level === "warn") ? "warn" : "ok";
+  const tip = "Gói " + q.tier_name + ": " + used.map((i) => i.name + " " + fmtNum(i.used) + "/" + fmtNum(i.limit) + " (" + (i.pct || 0) + "%)").join(", ") + (q.nudge ? ". " + q.nudge_text : "");
+  return h("a", { id: "plan-bar", class: "plan-bar " + level, href: "#/settings/account", title: tip, "aria-label": tip },
+    h("strong", { text: q.tier_name }),
+    top ? h("span", { class: "plan-use", text: top.name + " " + fmtNum(top.used) + "/" + fmtNum(top.limit) }) : null,
+    level === "ok" ? null : h("span", { class: "plan-up", text: "Nâng cấp" }));
+}
+async function loadQuota(force) {
+  if (!force && Date.now() - quotaLoadedAt < 60000) return;
+  quotaLoadedAt = Date.now();
+  try {
+    state.quota = await api("/api/ops/quota/");
+    const old = document.getElementById("plan-bar");
+    if (old) old.replaceWith(planBar());
+  } catch (e) { /* the bar simply stays hidden */ }
+}
+// A feature above the plan: { allowed, hint } (hint = "Nâng cấp gói Pro để dùng").
+const featureLock = (key) => {
+  const f = state.quota && state.quota.features && state.quota.features[key];
+  return f && !f.allowed ? f : null;
+};
+
 async function loadStats() {
+  loadQuota();
   try {
     setStats(await api("/api/dashboard/stats/"));
     for (const el of document.querySelectorAll("[data-badge]")) {

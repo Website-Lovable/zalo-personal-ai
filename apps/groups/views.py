@@ -17,6 +17,7 @@ from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
 from apps.channels.models import Channel, ChannelType
+from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
 from common.tenancy import get_request_tenant
 
@@ -190,7 +191,8 @@ class GroupReplyDraftViewSet(
     action_roles = {"reject": "viewer", "send": "viewer", "counts": "viewer"}
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        tenant = get_request_tenant(self.request)
+        return hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
 
     @action(detail=False, methods=["get"])
     def counts(self, request):
