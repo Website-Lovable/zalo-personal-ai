@@ -428,3 +428,40 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
 .work-cta.compact { padding: 8px 14px; }
 .work-cta.compact .value { font-size: 20px; }
 #start-card > summary { cursor: pointer; list-style: none; }
+
+/* Đợt 4: Cài đặt groups */
+.settings-group { margin-bottom: 8px; }
+.settings-group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px 2px; }
+.settings-row { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.settings-icon { flex: none; width: 24px; height: 24px; color: var(--primary); display: flex; align-items: center; justify-content: center; }
+.settings-icon svg { width: 20px; height: 20px; }
+
+/* Đợt 4: Operator monitor */
+.monitor-list { display: flex; flex-direction: column; gap: 8px; }
+.monitor-card { padding: 12px 14px; }
+.monitor-card[data-level="bad"] { border-left: 4px solid var(--danger); }
+.monitor-card[data-level="warn"] { border-left: 4px solid var(--warn); }
+.monitor-card[data-level="idle"] { border-left: 4px solid var(--border); }
+.monitor-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.monitor-reason { margin-top: 4px; }
+.monitor-stats { margin-top: 6px; flex-wrap: wrap; gap: 10px; }
+.mini-bars { gap: 10px; flex-wrap: wrap; }
+.mini-usage { display: flex; align-items: center; gap: 4px; min-width: 70px; }
+.mini-label { font-size: 11px; color: var(--muted); flex: none; width: 24px; }
+.mini-bar { width: 60px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.mini-fill { height: 100%; border-radius: 3px; background: var(--primary); transition: width .3s; }
+.mini-fill.warn { background: var(--warn); }
+.warn-text { color: var(--warn); }
+.danger-text { color: var(--danger); }
+
+/* Đợt 4: Operator table mobile */
+@media (max-width: 640px) {
+  .data-table { font-size: 12px; }
+  .data-table th, .data-table td { padding: 4px 4px 4px 0; }
+  .data-table .hide-mobile { display: none; }
+  .monitor-card .row { flex-wrap: wrap; }
+}
+/* Đợt 4: Settings mobile */
+@media (max-width: 640px) {
+  .settings-row { gap: 8px; min-height: 48px; }
+}

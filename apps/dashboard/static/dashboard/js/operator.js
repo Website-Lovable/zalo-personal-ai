@@ -149,8 +149,9 @@ async function operatorPayments() {
 function operatorTabs(active) {
   const tab = (key, href, text) => h("a", { class: "btn small" + (active === key ? " primary" : " ghost"), href, "aria-current": active === key ? "page" : null, text });
   return h("div", { class: "row tabs", role: "tablist" },
-    tab("tenants", "#/operator", "Khách hàng và thanh toán"),
-    tab("health", "#/operator/health", "Sức khỏe nền tảng"));
+    tab("tenants", "#/operator", "Khách hàng"),
+    tab("monitor", "#/operator/monitor", "Theo dõi"),
+    tab("health", "#/operator/health", "Sức khỏe"));
 }
 
 async function viewOperatorHealth() {
@@ -176,5 +177,63 @@ async function viewOperatorHealth() {
           line("Sao lưu gần nhất", b.level, b.at ? ago(b.at) : "chưa ghi nhận")),
         h("p", { class: "muted small", text: m.standby_note })),
       h("div", { class: "card stack" }, h("h2", { text: "Tài khoản đang có sự cố" }), tenants));
+  });
+}
+
+// --- Operator Console › Theo dõi khách thuê (tenant monitoring) --------------------------
+const MON_LEVEL = { bad: ["Sự cố", "danger"], warn: ["Chú ý", "warn"], idle: ["Không hoạt động", ""], ok: ["Tốt", "ok"], off: ["Đã tắt", ""] };
+async function viewOperatorMonitor() {
+  current = null;
+  await page("Quản trị nền tảng", async () => {
+    const data = await api("/api/ops/tenants/");
+    const sm = data.summary;
+    const filterSel = select("mon_filter", { "": "Tất cả (" + sm.total + ")", bad: "Sự cố (" + (sm.bad || 0) + ")", warn: "Chú ý (" + (sm.warn || 0) + ")", idle: "Không hoạt động (" + (sm.idle || 0) + ")", ok: "Tốt (" + (sm.ok || 0) + ")", off: "Đã tắt (" + (sm.off || 0) + ")" }, "", { "aria-label": "Lọc theo trạng thái" });
+    const search = h("input", { type: "search", placeholder: "Tìm tên / slug", "aria-label": "Tìm khách thuê" });
+    const body = h("div", {});
+    const renderList = () => {
+      let rows = data.results;
+      if (filterSel.value) rows = rows.filter((r) => r.level === filterSel.value);
+      const q = search.value.trim().toLowerCase();
+      if (q) rows = rows.filter((r) => r.name.toLowerCase().includes(q) || r.slug.toLowerCase().includes(q));
+      body.replaceChildren(rows.length ? h("div", { class: "monitor-list" }, rows.map((r) => {
+        const [lvText, lvKind] = MON_LEVEL[r.level] || [r.level, ""];
+        const usageBars = Object.entries({ channels: "Kênh", users: "Users", contacts: "LH" }).map(([k, lbl]) => {
+          const used = r.usage[k] || 0, max = r.limits[k];
+          if (!max) return null;
+          const pct = Math.min(100, Math.round(used * 100 / max));
+          const bar = h("div", { class: "mini-bar" }, h("div", { class: "mini-fill" + (pct >= 80 ? " warn" : "") }));
+          bar.querySelector(".mini-fill").style.width = pct + "%";
+          return h("div", { class: "mini-usage", title: lbl + ": " + used + "/" + max }, h("span", { class: "mini-label", text: lbl }), bar);
+        }).filter(Boolean);
+        return h("div", { class: "card monitor-card", "data-level": r.level },
+          h("div", { class: "row spread" },
+            h("div", { class: "monitor-name" },
+              h("strong", { text: r.name }),
+              h("span", { class: "muted small", text: "/" + r.slug })),
+            h("div", { class: "row", style: "gap:6px" }, chip(lvText, lvKind), chip(TIER_NAME[r.tier] || r.tier, r.tier === "basic" ? "" : "ok"),
+              r.requested_tier ? chip("↑ " + (TIER_NAME[r.requested_tier] || r.requested_tier), "warn") : null)),
+          h("div", { class: "monitor-reason small", text: r.reason }),
+          h("div", { class: "row spread monitor-stats" },
+            h("div", { class: "row mini-bars" }, ...usageBars),
+            h("div", { class: "row small muted", style: "gap:10px" },
+              h("span", { text: "7d: " + fmtNum(r.messages_7d) + " tin" }),
+              r.last_message_at ? h("span", { text: "Cuối: " + ago(r.last_message_at) }) : h("span", { text: "Chưa có tin" }),
+              r.failed_24h ? h("span", { class: "danger-text", text: r.failed_24h + " lỗi" }) : null)));
+      })) : empty("Không có khách thuê nào khớp bộ lọc."));
+    };
+    filterSel.addEventListener("change", renderList);
+    search.addEventListener("input", debounce(renderList, 200));
+    renderList();
+    return h("div", { class: "stack" },
+      operatorTabs("monitor"),
+      h("div", { class: "value-grid" },
+        h("div", { class: "value-tile" }, h("span", { class: "value", text: sm.total }), h("span", { class: "label", text: "Tổng khách thuê" })),
+        h("div", { class: "value-tile" }, h("span", { class: "value" + (sm.bad ? " danger-text" : ""), text: sm.bad || 0 }), h("span", { class: "label", text: "Sự cố" })),
+        h("div", { class: "value-tile" }, h("span", { class: "value" + (sm.warn ? " warn-text" : ""), text: sm.warn || 0 }), h("span", { class: "label", text: "Chú ý" })),
+        h("div", { class: "value-tile" }, h("span", { class: "value", text: sm.ok || 0 }), h("span", { class: "label", text: "Tốt" })),
+      ),
+      sm.upgrade_requests ? h("div", { class: "banner warn small", text: sm.upgrade_requests + " khách thuê đang yêu cầu nâng cấp gói." }) : null,
+      h("div", { class: "row", style: "gap:8px" }, filterSel, h("div", { class: "grow" }, search)),
+      body);
   });
 }

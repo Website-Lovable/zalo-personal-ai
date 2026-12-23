@@ -380,3 +380,122 @@ class PlatformHealthView(APIView):
                 "tenants": tenants,
             }
         )
+
+
+class TenantMonitorView(APIView):
+    """Operator: one row per tenant (plan use, channel problems, failed replies, last activity),
+    sorted so the tenants that need attention come first. Platform staff only."""
+
+    permission_classes = [IsAdminUser]
+
+    @extend_schema(tags=["ops"], responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        from datetime import timedelta
+
+        from django.db.models import Count, Max
+        from django.utils import timezone
+
+        from apps.accounts.models import Tenant
+        from apps.channels.models import Channel
+        from apps.contacts.models import Contact
+        from apps.conversations.models import Message
+
+        User = get_user_model()
+
+        now = timezone.now()
+        week = now - timedelta(days=7)
+        users = dict(
+            User.objects.exclude(tenant=None)
+            .values_list("tenant_id")
+            .annotate(n=Count("id"))
+            .values_list("tenant_id", "n")
+        )
+        channels = dict(
+            Channel.objects.alive()
+            .values_list("tenant_id")
+            .annotate(n=Count("id"))
+            .values_list("tenant_id", "n")
+        )
+        contacts = dict(
+            Contact.objects.values_list("tenant_id")
+            .annotate(n=Count("id"))
+            .values_list("tenant_id", "n")
+        )
+        last_msg = dict(
+            Message.objects.values_list("tenant_id")
+            .annotate(last=Max("created_at"))
+            .values_list("tenant_id", "last")
+        )
+        msgs_7d = dict(
+            Message.objects.filter(created_at__gte=week)
+            .values_list("tenant_id")
+            .annotate(n=Count("id"))
+            .values_list("tenant_id", "n")
+        )
+        order = {"bad": 0, "warn": 1, "idle": 2, "ok": 3, "off": 4}
+        rows = []
+        for tenant in Tenant.objects.order_by("name"):
+            limits = get_limits(tenant)
+            use = {
+                "channels": channels.get(tenant.pk, 0),
+                "users": users.get(tenant.pk, 0),
+                "contacts": contacts.get(tenant.pk, 0),
+            }
+            limit_map = {
+                "channels": "max_channels",
+                "users": "max_users",
+                "contacts": "max_contacts",
+            }
+            pcts = [
+                round(use[k] * 100 / limits[limit_map[k]])
+                for k in use
+                if isinstance(limits.get(limit_map[k]), int) and limits[limit_map[k]] > 0
+            ]
+            quota_pct = max(pcts) if pcts else 0
+            down, failed = [], 0
+            if tenant.is_active:
+                down = [
+                    r["name"]
+                    for r in health.channel_rows(tenant, probe_sidecar=False)
+                    if r["level"] == "bad"
+                ]
+                failed = health.failures(tenant)["failed"]
+            last = last_msg.get(tenant.pk)
+            if not tenant.is_active:
+                level, reason = "off", "Đã vô hiệu hóa"
+            elif down:
+                level, reason = "bad", "Kênh hỏng: " + ", ".join(down)
+            elif failed:
+                level, reason = "warn", f"{failed} tin AI gửi lỗi trong 24 giờ"
+            elif quota_pct >= QUOTA_NUDGE_PCT:
+                level, reason = "warn", f"Đã dùng {quota_pct}% hạn mức gói"
+            elif last is None or last < now - timedelta(days=7):
+                level, reason = "idle", "Không có tin nhắn 7 ngày qua"
+            else:
+                level, reason = "ok", "Hoạt động bình thường"
+            signup = (tenant.settings or {}).get("signup") or {}
+            rows.append(
+                {
+                    "id": tenant.pk,
+                    "name": tenant.name,
+                    "slug": tenant.slug,
+                    "tier": tenant.subscription_tier,
+                    "requested_tier": signup.get("requested_tier"),
+                    "is_active": tenant.is_active,
+                    "level": level,
+                    "reason": reason,
+                    "usage": use,
+                    "limits": {k: limits.get(limit_map[k]) for k in use},
+                    "quota_pct": quota_pct,
+                    "channels_down": down,
+                    "failed_24h": failed,
+                    "messages_7d": msgs_7d.get(tenant.pk, 0),
+                    "last_message_at": last.isoformat() if last else None,
+                }
+            )
+        rows.sort(key=lambda r: (order[r["level"]], r["name"].lower()))
+        summary = {"total": len(rows)}
+        for lv in order:
+            summary[lv] = sum(1 for r in rows if r["level"] == lv)
+        summary["upgrade_requests"] = sum(1 for r in rows if r["requested_tier"])
+        return Response({"summary": summary, "results": rows})
