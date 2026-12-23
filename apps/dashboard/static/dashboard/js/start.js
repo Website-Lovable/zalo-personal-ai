@@ -18,11 +18,15 @@ function startCard(ob) {
   hide.addEventListener("click", async () => {
     try { await api("/api/ops/onboarding/", { method: "POST", body: { mark: "dismissed" } }); viewDashboard(); } catch (e) { toast(e.message, "error"); }
   });
-  return h("div", { class: "card stack", id: "start-card" },
-    h("div", { class: "row spread" }, h("h2", { text: "🚀 Cài đặt trợ lý: " + ob.done + "/5 bước" }), hide),
-    h("ol", { class: "steps" }, ob.steps.map((s, i) => h("li", { class: s.done ? "done" : i === next ? "now" : "" },
-      h("a", { href: "#/start?step=" + (i + 1), text: (s.done ? "✓ " : "") + s.label })))),
-    h("a", { class: "btn primary", href: "#/start?step=" + (next + 1), text: "Tiếp tục bước " + (next + 1) + ": " + ob.steps[next].label }));
+  const list = h("ol", { class: "steps" }, ob.steps.map((s, i) => h("li", { class: s.done ? "done" : i === next ? "now" : "" },
+    h("a", { href: "#/start?step=" + (i + 1), text: (s.done ? "✓ " : "") + s.label }))));
+  const go = h("a", { class: "btn primary", href: "#/start?step=" + (next + 1), text: "Tiếp tục bước " + (next + 1) + ": " + ob.steps[next].label });
+  // Folded once most of the setup is done, so it stops pushing the numbers off the screen.
+  const folded = ob.done >= 3;
+  const box = h("details", { class: "card stack", id: "start-card", open: folded ? null : "" },
+    h("summary", { class: "row spread" }, h("strong", { text: "🚀 Cài đặt trợ lý: " + ob.done + "/5 bước" + (folded ? " · còn: " + ob.steps.filter((x) => !x.done).map((x) => x.label).join(", ") : "") }), hide),
+    list, go);
+  return box;
 }
 
 async function viewStart(stepParam) {

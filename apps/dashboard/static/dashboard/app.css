@@ -405,3 +405,7 @@ label.check input { width: 20px; height: 20px; flex: none; }
 .kpi .help { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .start-done { padding: 8px 12px; }
 .demo-toggle { display: flex; gap: 8px; align-items: center; }
+.today-now-title { margin: 0; font-size: 16px; }
+.work-cta.compact { padding: 8px 14px; }
+.work-cta.compact .value { font-size: 20px; }
+#start-card > summary { cursor: pointer; list-style: none; }
