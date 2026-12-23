@@ -308,3 +308,17 @@ def test_held_auto_send_draft_exposes_why_it_was_held(client_a, tenant_a):
     _draft(group, hold_reason="Không gửi được: mất kết nối")
     row = client_a.get("/api/group-drafts/?status=pending").json()["results"][0]
     assert row["hold_reason"] == "Không gửi được: mất kết nối"
+
+
+def test_sync_without_channel_covers_every_personal_channel(client_a, tenant_a):
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+
+    FakePersonalAdapter.reset()
+    ch1 = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    ch2 = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal")
+    FakePersonalAdapter.group_sync_results[ch1.pk] = [{"group_id": "g1", "name": "VXS"}]
+    FakePersonalAdapter.group_sync_results[ch2.pk] = [{"group_id": "g2", "name": "HAPAM"}]
+    response = client_a.post("/api/groups/sync/")
+    assert response.status_code == 200, response.json()
+    assert {g["name"] for g in response.json()} == {"VXS", "HAPAM"}
+    assert ZaloGroup.objects.filter(tenant=tenant_a, name="HAPAM", channel=ch2).exists()
