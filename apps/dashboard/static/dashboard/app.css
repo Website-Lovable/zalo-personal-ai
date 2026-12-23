@@ -410,3 +410,8 @@ label.check input { width: 20px; height: 20px; flex: none; }
 table.plan-compare th.current, table.plan-compare td.current { background: var(--ok-soft); }
 table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child) { text-align: center; }
 .nick-line { gap: 6px; }
+
+.today-now-title { margin: 0; font-size: 16px; }
+.work-cta.compact { padding: 8px 14px; }
+.work-cta.compact .value { font-size: 20px; }
+#start-card > summary { cursor: pointer; list-style: none; }

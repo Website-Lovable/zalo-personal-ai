@@ -25,7 +25,7 @@ async function viewDashboard() {
     // V6.0 GĐ4: the 5-step setup replaces the old 4-item checklist.
     const onboardingWidget = startCard(onboarding);
     const work = stats.work_total || 0;
-    const workCard = h("a", { class: "card work-cta" + (work ? " alert" : " calm"), href: "#/work" },
+    const workCard = h("a", { class: "card work-cta" + (work ? " alert" : " calm compact"), href: "#/work" },
       h("div", { class: "value", text: work ? fmtNum(work) : "✓" }),
       h("div", { class: "grow" },
         h("strong", { text: work ? "việc đang chờ bạn" : "Không có việc nào chờ bạn" }),
@@ -39,7 +39,8 @@ async function viewDashboard() {
     // "Cần làm ngay" comes first: waiting work, then anything that stops the AI answering.
     const urgent = [workCard, healthBanner || restricted, healthBanner ? null : idle, quota ? quotaCard(quota, { compact: true }) : null].filter(Boolean);
     return h("div", { class: "stack" },
-      h("section", { class: "stack today-now", id: "today-now", "aria-label": "Cần làm ngay" }, ...urgent),
+      h("section", { class: "stack today-now", id: "today-now", "aria-label": "Cần làm ngay" },
+        h("h2", { class: "today-now-title", text: work || urgent.length > 1 ? "Cần làm ngay" : "Cần làm ngay: không có việc nào" }), ...urgent),
       onboardingWidget,
       demoNotice(stats),
       valueCard(),

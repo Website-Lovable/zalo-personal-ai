@@ -13,7 +13,13 @@ from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
 from common.tenancy import TenantScopedViewSet, get_request_tenant
 
-from .models import Conversation, ConversationNote, Message, PendingOwnerSend
+from .models import (
+    Conversation,
+    ConversationNote,
+    Message,
+    PendingOwnerSend,
+    takeover_active_q,
+)
 from .serializers import (
     ConversationNoteSerializer,
     ConversationSerializer,
@@ -45,7 +51,6 @@ class ConversationViewSet(TenantScopedViewSet):
     # ?view= quick filters of the inbox (one at a time).
     VIEWS = {
         "hot": Q(is_hot_lead=True),
-        "takeover": Q(human_takeover=True),
         "ai_off": Q(ai_enabled=False),
         "unanswered": Q(last_direction=Message.Direction.INBOUND),
     }
@@ -69,6 +74,8 @@ class ConversationViewSet(TenantScopedViewSet):
         view = self.request.query_params.get("view", "")
         if view == "mine":
             qs = qs.filter(assigned_to=self.request.user)
+        elif view == "takeover":
+            qs = qs.filter(takeover_active_q())
         elif view in self.VIEWS:
             qs = qs.filter(self.VIEWS[view])
         return qs

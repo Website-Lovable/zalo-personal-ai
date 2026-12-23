@@ -14,7 +14,12 @@ from django.utils import timezone
 from apps.ai_engine.models import AIControl, AIReplyLog, LLMUsage
 from apps.channels.models import Channel
 from apps.contacts.models import Contact
-from apps.conversations.models import Conversation, Message, PendingOwnerSend
+from apps.conversations.models import (
+    Conversation,
+    Message,
+    PendingOwnerSend,
+    takeover_active_q,
+)
 from apps.groups.models import GroupReplyDraft
 from apps.permissions.models import ApprovalQueue
 from common.models import AuditLog
@@ -36,6 +41,7 @@ def overview(tenant, user=None) -> dict:
     today = _start_of_day(timezone.localdate())
     staff_ref = getattr(user, "staff_ref", "")
     seen = show_demo(tenant)
+    now = timezone.now()
 
     def scoped(model):
         return hide_demo(model.objects.for_tenant(tenant), tenant)
@@ -55,7 +61,7 @@ def overview(tenant, user=None) -> dict:
     )
     data |= scoped(Conversation).aggregate(
         conversations=Count("id"),
-        conversations_taken_over=Count("id", filter=Q(human_takeover=True) & _OPEN),
+        conversations_taken_over=Count("id", filter=takeover_active_q(now) & _OPEN),
     )
     data |= (
         scoped(ApprovalQueue)
