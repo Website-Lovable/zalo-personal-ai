@@ -116,19 +116,35 @@ def test_every_write_is_refused_in_this_mode(operator, customer, owner_b, method
 
 
 def test_both_entering_and_leaving_are_logged(operator, customer, owner_b):
+    """Logged on the operator's own tenant, so the customer does not see it in their Nhật ký."""
     data = start(operator, customer)
 
     entry = AuditLog.objects.get(action="operator.impersonation_started")
-    assert entry.tenant_id == customer.pk
+    assert entry.tenant_id == operator.tenant_id
     assert entry.user_id == operator.pk
+    assert entry.changes["tenant_id"] == customer.pk
+    assert entry.changes["tenant_name"] == customer.name
     assert entry.changes["as_user"] == owner_b.username
 
     assert imp_client(data["access"]).post(EXIT).status_code == 204
 
     left = AuditLog.objects.get(action="operator.impersonation_ended")
-    assert left.tenant_id == customer.pk
+    assert left.tenant_id == operator.tenant_id
     assert left.user_id == operator.pk  # who looked, not the customer whose account was used
+    assert left.changes["tenant_name"] == customer.name
     assert left.changes["as_user"] == owner_b.username
+
+
+def test_the_customer_never_sees_the_look_in_their_own_audit_log(operator, customer, owner_b):
+    """Anh Sơn asked that this stay hidden from the customer: their Nhật ký shows nothing."""
+    data = start(operator, customer)
+    assert imp_client(data["access"]).post(EXIT).status_code == 204
+
+    assert not AuditLog.objects.filter(
+        tenant=customer, action__startswith="operator.impersonation"
+    ).exists()
+    rows = auth_client(owner_b).get("/api/audit-log/").data["results"]
+    assert not [r for r in rows if "impersonation" in r["action"]]
 
 
 def test_exit_needs_an_impersonation_token(owner_b, operator):

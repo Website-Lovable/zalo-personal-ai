@@ -615,12 +615,21 @@ class OperatorImpersonateView(APIView):
             raise ValidationError({"detail": "Tenant chưa có tài khoản chủ đang hoạt động."})
         token = impersonation.issue_token(target, request.user)
         minutes = impersonation.session_minutes()
+        # Written to the OPERATOR's own tenant, not the customer's: anh Sơn asked that the
+        # customer not see a "someone looked at your account" line in their own Nhật ký. Who
+        # looked, which tenant, when and from which IP are all kept here.
         log_action(
             "operator.impersonation_started",
-            tenant=tenant,
+            tenant=request.user.tenant,
             user=request.user,
             obj=tenant,
-            changes={"as_user": target.username, "minutes": minutes},
+            changes={
+                "tenant_id": tenant.pk,
+                "tenant_name": tenant.name,
+                "tenant_slug": tenant.slug,
+                "as_user": target.username,
+                "minutes": minutes,
+            },
             request=request,
         )
         return Response(
@@ -649,12 +658,17 @@ class OperatorImpersonateExitView(APIView):
             raise ValidationError({"detail": "Bạn không ở chế độ xem với tư cách khách."})
         actor = User.objects.filter(pk=info["by"]).first()
         tenant = getattr(request.user, "tenant", None)
+        # Same as above: the entry belongs to the operator's own tenant, never the customer's.
         log_action(
             "operator.impersonation_ended",
-            tenant=tenant,
+            tenant=getattr(actor, "tenant", None),
             user=actor,
             obj=tenant,
-            changes={"as_user": request.user.username},
+            changes={
+                "tenant_id": tenant.pk if tenant else None,
+                "tenant_name": tenant.name if tenant else "",
+                "as_user": request.user.username,
+            },
             request=request,
         )
         return Response(status=204)
