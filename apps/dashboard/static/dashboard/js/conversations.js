@@ -71,6 +71,7 @@ function inboxRow(c) {
       h("span", { class: "small muted nowrap", text: fmtTime(c.last_message_at) })),
     h("div", { class: "preview ellipsis", text: previewText(c) }),
     h("div", { class: "row tags" },
+      c.channel_identity && c.channel_identity.role ? roleChip(c.channel_identity) : null,
       unanswered ? chip("Chưa trả lời", "warn") : null,
       c.is_hot_lead ? chip("🔥 Lead nóng", "danger") : null,
       c.human_takeover ? chip("Đang tiếp quản", "warn") : !c.ai_enabled ? chip("Tắt AI") : null,

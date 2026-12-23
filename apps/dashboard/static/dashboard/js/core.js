@@ -360,6 +360,9 @@ const loading = () => h("div", { class: "stack" }, h("div", { class: "skeleton" 
 const empty = (text) => h("div", { class: "empty card flat", text });
 const errorBox = (e) => h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message });
 const chip = (text, kind) => h("span", { class: "chip " + (kind || ""), text });
+// Who is behind a channel: role chip ("Nick quản trị" / "Nick trợ lý (khách)") from the API's identity block.
+const roleChip = (id) => (id && id.role_label ? chip(id.role_label, id.role === "assistant" ? "warn" : "info") : null);
+const nickText = (id) => (id ? [id.nick_name, id.phone_masked].filter(Boolean).join(" · ") : "");
 const originChip = (o) => (o === "demo" ? chip("demo", "info") : null);
 
 async function page(title, build) {
