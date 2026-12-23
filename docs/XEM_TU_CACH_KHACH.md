@@ -27,8 +27,9 @@ tài khoản của mình, không gia hạn được: phiên xem không có refre
   `is_staff`/`is_superuser`; token phát ra luôn thuộc tài khoản **chủ** của khách, nên không
   vào lại được màn Quản trị nền tảng.
 - **Nhật ký:** `operator.impersonation_started` khi vào và `operator.impersonation_ended` khi
-  thoát, ghi trên tenant của khách, kèm ai xem, xem tài khoản nào, lúc nào, từ IP nào.
-  Khách cũng thấy hai dòng này trong Nhật ký của họ — cố ý, vì đây là dữ liệu riêng tư của họ.
+  thoát, kèm ai xem, tenant nào (id, tên, slug), xem bằng tài khoản nào, lúc nào, từ IP nào.
+  Ghi trên **tenant của nền tảng**, KHÔNG ghi trên tenant của khách: theo yêu cầu của anh Sơn
+  (23/12), khách không thấy dòng "đã xem" nào trong Nhật ký của họ.
 - Trong chế độ này không mở kết nối thông báo trực tiếp (WebSocket), vì phiếu kết nối cũng là
   một lệnh ghi.
 
