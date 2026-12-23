@@ -125,7 +125,15 @@ def sync_groups(channel) -> list[ZaloGroup]:
         group_id = str(remote.get("group_id") or "")
         if not group_id:
             continue
-        group = get_or_create_group(channel, group_id, str(remote.get("name") or ""))
+        name = str(remote.get("name") or "")
+        if (
+            name
+            and ZaloGroup.objects.filter(tenant=channel.tenant, name=name, channel__is_active=True)
+            .exclude(channel=channel)
+            .exists()
+        ):
+            continue
+        group = get_or_create_group(channel, group_id, name)
         member_count = remote.get("member_count")
         if isinstance(member_count, int) and group.member_count != member_count:
             group.member_count = member_count
@@ -191,6 +199,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             mention_uid=draft.mention_uid,
             mention_name=draft.mention_name,
             quote_msg_id=draft.trigger_message.zalo_msg_id,
+            quote_cli_msg_id=draft.trigger_message.zalo_cli_msg_id,
             quote_from_id=draft.trigger_message.from_zalo_uid,
             quote_text=draft.trigger_message.text,
             quote_ts_ms=_epoch_ms(draft.trigger_message.zalo_timestamp),
@@ -215,6 +224,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             group=group,
             direction=GroupMessage.Direction.OUTBOUND,
             zalo_msg_id=result.message_id,
+            zalo_cli_msg_id=result.cli_message_id,
             text=text,
             zalo_timestamp=timezone.now(),
             idempotency_key=f"{APP_SENT_PREFIX}{draft.pk}",

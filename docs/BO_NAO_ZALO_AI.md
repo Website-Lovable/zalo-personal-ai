@@ -2944,6 +2944,101 @@ bản này lấy số tiếp theo.)
 | V5.13-2 | Việc nặng chờ lâu hơn một chút: tạo ảnh/thiết kế, làm thơ, làm nhạc, xem video, tra cứu mạng cộng thêm 8-20 giây, tối đa 90 giây (`AI_PERSONAL_REPLY_HEAVY_EXTRA_MIN_SECONDS`) | code `pipeline._heavy_request` |
 | V5.13-3 | "Đang soạn tin" hiện trên cửa sổ chat của khách suốt thời gian chờ, làm mới mỗi 4 giây, đến lúc gửi; có tin mới của khách hoặc chủ tiếp quản thì thôi | code `pipeline.typing_plan`, sidecar `typing` |
 | V5.13-4 | Kênh tư vấn đang tư vấn: trần chờ nâng từ 15 lên 60 giây (việc nặng 90 giây) để tin dài có thời gian gõ tự nhiên. Người lạ vẫn tối thiểu 5 giây; giới hạn chống spam giữ nguyên. Đặt `AI_PERSONAL_REPLY_PACE_BY_LENGTH=false` để quay về nhịp V5.9 | code `send_auto_reply` + `.env` |
+## Bổ sung V5.14 (16/12/2026): trợ lý trong nhóm Zalo B2B chỉ trao giá trị
+
+Chủ chốt 16/12/2026 cho chương trình "Quà AI 9h Thứ Hai - Thứ Năm" ở các nhóm khách B2B sau đào
+tạo. Hai thay đổi chỉ áp cho tin trong NHÓM; kênh nhắn riêng 1-1 giữ nguyên cách xưng hô cũ.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.14-1 | Trong nhóm, trợ lý tự giới thiệu đúng câu "Em là <tên trợ lý của nhóm> - Trợ lý <tên chủ> <chức danh>", ví dụ "Em là AI SoNai - Trợ lý Anh Sơn GĐKD Học Viện AI"; xưng "em", gọi người trong nhóm là "anh chị". Tên và chức danh đặt theo từng nhóm (Nhóm Zalo › tên trợ lý, chức danh của chủ), không lấy tên của kênh 1-1 | code `apps/groups/persona.py` |
+| V5.14-2 | Trong nhóm chỉ trao giá trị: trả lời điều được hỏi và trao quà khi có người xin. Không tư vấn chủ động, không giới thiệu dịch vụ hay khóa học, không chào bán, không hỏi thăm để khơi gợi nhu cầu, không xin số điện thoại. Ai tự hỏi về dịch vụ thì trả lời ngắn rồi mời nhắn riêng. Lý do: chưa có sản phẩm và gói cao hơn cho B2B, chèo kéo gây phản cảm | code `apps/groups/persona.py` |
+| V5.14-3 | Kho quà là bảng riêng của từng tenant, nạp từ Google Sheets của chính tenant đó; quà không ở trạng thái ĐÃ DUYỆT hoặc không có link file thì không bao giờ được đăng | code `apps/gifts` (import_gifts) |
+
+## Bổ sung V5.15 (16/12/2026): chương trình "Quà AI 9h Thứ Hai - Thứ Năm"
+
+Chủ chốt 16/12/2026: trợ lý vào nhóm khách B2B sau đào tạo và mỗi tuần tặng đúng 2 món quà từ kho
+quà của chính tenant, 9h thứ Hai và 9h thứ Năm, luân phiên theo phòng ban; thành viên nhắn "XIN"
+thì được mời kết bạn, quà chỉ gửi qua Zalo riêng sau khi chính khách nhắn trước. (Trên máy PC-02
+phần nhóm B2B mang số V5.14, nên bản này lấy số tiếp theo là V5.15.)
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.15-1 | Bài quà chỉ đăng vào nhóm "Đang chạy" + "Tự động gửi", đúng 9h thứ Hai và 9h thứ Năm, mỗi lượt một món, có nhắc cả nhóm (@All). Máy không chạy đúng giờ (quá 9h15) thì BỎ lượt đó và báo chủ, không đăng bù muộn | code `apps/gifts/tasks.py` (post_gift_slot) |
+| V5.15-2 | Mỗi bài phải được chủ duyệt trước: 9h thứ Sáu trợ lý nhắn chủ một link duyệt cả 2 bài của tuần sau kèm báo cáo tuần. Bài chưa duyệt thì không đăng, trợ lý báo lại chứ không tự quyết | code `apps/gifts/tasks.py` (prepare_weekly_approval), `qua-tuan/<token>/` |
+| V5.15-3 | Nội dung bài quà chỉ lấy từ dòng quà trong kho (tên, chủ đề, phòng ban, link) - không tự nghĩ thêm con số, giá, cam kết hay lời hứa nào | code `apps/gifts/compose.py` |
+| V5.15-4 | Ai nhắn "XIN" dưới bài quà thì được trả lời ngay dưới tin đó, mời kết bạn để nhận quà riêng. Quà KHÔNG bao giờ được đẩy vào tin riêng trước; chỉ khi chính người đó nhắn vào Zalo riêng thì mới gửi link quà cho họ | code `apps/gifts/services.py`, `apps/gifts/signals.py` |
+| V5.15-5 | Bất kỳ thành viên nào nhắn "DỪNG" (viết hoa) thì nhóm đó được tạm dừng ngay, tắt tự động gửi và báo chủ. Công tắc chung trên trang Nhóm Zalo dừng cả chương trình ở mọi nhóm | code `apps/gifts/services.py` (stop_group), `GiftProgram.posts_enabled` |
+
+## Bổ sung V5.16 (16/12/2026): từ khóa QUÀ, mỗi lượt vài món, quà không gửi lại lần hai
+
+Anh Sơn 16/12/2026 sửa lại chương trình quà: "Nên thay từ XIN bằng từ QUÀ... Cần linh hoạt quy
+tắc cú pháp soạn tin... dù viết hoa hay viết thường, dù lỗi chính tả có sai, nhưng đúng mạch
+logic vụ việc thì vẫn thực thi gửi quà tặng cho khách". Quà lấy từ thư mục "Kết quả" trên Drive
+(file .html theo từng ngày sản xuất), không dùng kho cũ nữa.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.16-1 | Từ khóa nhận quà là "QUÀ": khách reply tin quà rồi soạn chữ QUÀ, hoặc gõ "@&lt;tên trợ lý> QUÀ". Hiểu mọi kiểu gõ cùng mạch nghĩa: QUA, Quạ, Quả, nhận quà, quà tặng, xin quà, Quà AI, hoa thường lẫn lộn, không dấu. Không nhầm với "hay quá", "hôm qua", "gửi qua Zalo", "kết quả" | code `apps/gifts/keywords.py` |
+| V5.16-1b | Tin thật từ Zalo mang sẵn phần "@Tên Trợ Lý" ở đầu, mà tên hiển thị trên Zalo ("Tro Ly Sonai") khác tên trợ lý đặt trong nhóm ("AI SoNai"). Phải bóc phần @ ra trước khi xét từ khóa, và lấy cả tên hiển thị của kênh làm tên trợ lý | code `apps/gifts/keywords.py` (strip_mentions) + `apps/gifts/services.py` (gift_names) |
+| V5.16-2 | Khách reply chữ QUÀ dưới tin quà nào thì nhận đúng món đó (nhận ra qua tin được trích dẫn); không trích dẫn tin nào thì nhận món mới nhất | code `apps/gifts/services.py` (item_for_message) |
+| V5.16-3 | Mỗi lượt gửi có thể gồm 2-3 món cho 2-3 phòng ban khác nhau (giai đoạn đầu để thu hút), mỗi món là MỘT tin riêng để người phòng nào đọc tin phòng đó; khi nhóm đã quen thì rút về 1 món/lượt | code `apps/gifts` (GiftPostItem, `GiftProgram.gifts_per_slot`) |
+| V5.16-4 | Một món quà chỉ được gửi đúng một lần, không bao giờ gửi lại (tránh phản cảm). Kho hết món hợp phòng ban nào thì lượt đó phòng ấy nghỉ, không bịa quà, không gửi lại món cũ | code `apps/gifts/rotation.py` (chỉ chọn quà `posted_count = 0`) |
+| V5.16-5 | Nguồn quà là thư mục "Kết quả" trên Drive: file .html trong thư mục theo ngày sản xuất. Nội dung tin đăng phải đúng với quà và đúng phòng ban được tặng, viết từ chính nội dung file quà | quy trình chuẩn bị quà hằng tuần + `import_gifts` (cột "Mã file Drive", "Thư mục ngày", "Ngày sản xuất") |
+
+## Bổ sung V5.17 (16/12/2026): mỗi lượt một món, 9h thứ Ba - thứ Năm - thứ Bảy
+
+Anh Sơn chỉnh lại chương trình quà ngay trong ngày: "khi gửi 2 tin nhắn cùng lên nhóm về 2 món
+quà, như vậy khá phản cảm, cảm giác nhiều quà quá sẽ không chân quý... Tốt nhất là chỉ nên gửi 1
+tin nhắn 1 quà thôi", và "1 tuần gửi 3 lần vào các nhóm đã bật, được gửi tự động vào 9 giờ sáng
+các thứ 3, thứ 5 và thứ 7 hàng tuần. Lịch duyệt thì gửi anh qua zalo vào chiều thứ 2 lúc 3h chiều".
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.17-1 | Mỗi lượt đăng đúng MỘT tin cho MỘT món quà, dành cho MỘT phòng ban. Không gửi hai món cùng lúc vào một nhóm | code `apps/gifts` (`GiftProgram.gifts_per_slot` mặc định 1) |
+| V5.17-2 | Nhịp đăng: 9h sáng thứ Ba, thứ Năm, thứ Bảy hằng tuần, vào mọi nhóm đang chạy + đã bật tự động gửi (3 bài/tuần/nhóm, đúng hạn mức chốt 02/12) | beat `gifts-post-tuesday/thursday/saturday` |
+| V5.17-3 | Link duyệt cả 3 bài của tuần gửi anh qua Zalo lúc 15h chiều thứ Hai (thay cho 9h thứ Sáu), bấm một lần duyệt cả ba | beat `gifts-weekly-approval` + `/qua-tuan/<token>/` |
+| V5.17-4 | Khách gõ "@&lt;tên trợ lý> QUÀ" mà không reply tin nào thì nhận món quà đăng gần nhất trong chính nhóm đó; có reply thì nhận đúng món của tin được reply | code `apps/gifts/services.py` (item_for_message) |
+| V5.17-4b | Lần đầu được đưa vào một nhóm (chủ bật tự động gửi), trợ lý tự giới thiệu MỘT lần: mình là ai, làm được gì cho nhóm, lịch quà 9h thứ Ba/Năm/Bảy, cách nhận quà (reply + QUÀ hoặc "@&lt;tên> QUÀ", nhận qua Zalo riêng), và chữ DỪNG để dừng. Ngắn gọn, viết sẵn bằng mã, không chào lại lần hai | code `apps/gifts/compose.py::intro_text` + `services.introduce_group` + `ZaloGroup.introduced_at` |
+| V5.17-4c | Lệnh DỪNG của thành viên chỉ tính khi viết HOA ("DỪNG"). Anh Sơn chốt 17/12/2026: giữ nguyên như vậy, không nới cho chữ thường, để câu đời thường có chữ "dừng" không tắt nhầm chương trình của cả nhóm | code `apps/gifts/keywords.py::is_stop_command` |
+| V5.17-4d | Nhóm đánh dấu là nhóm THỬ thì quà gửi vào đó KHÔNG bị khóa: vẫn được xếp lại cho nhóm khách thật sau này. Chỉ khi một món đã vào nhóm khách thật mới khóa vĩnh viễn | code `ZaloGroup.is_test` + `apps/gifts/tasks.py` + `rotation.gifts_already_scheduled` |
+| V5.17-4e | Nhãn "dành cho phòng ..." trong bài quà phải đúng với chính món quà (đọc cột phòng ban của dòng quà), không dán nhãn phòng đang đến lượt lên một món của phòng khác. Lịch xoay vòng chỉ nói thứ tự ưu tiên | code `apps/gifts/rotation.py::department_of` + `services.plan_week` chọn quà trước, ghi phòng sau |
+| V5.17-5 | Tin trích dẫn do Zalo gửi về mang mã `cliMsgId`, khác mã nhận được lúc gửi, nên mỗi tin nhóm phải lưu cả hai mã mới tra đúng món | code `apps/groups` (`GroupMessage.zalo_cli_msg_id`) + sidecar |
+
+## Bổ sung V5.18 (16/12/2026): trao quà thẳng vào Zalo riêng, kèm file, thả tim rồi khép lại
+
+Anh Sơn sau khi tự nhận quà thật trong nhóm CSKH ZALO B2B: "việc kêu gọi kết bạn để nhận quà
+không mang tính bắt buộc, nếu mang lại giá trị cho họ thì họ sẽ tự kết bạn"; "lưu ý thời gian
+gửi đừng gửi quá nhanh, hiện tại anh đang thấy sau khi reply QUÀ lập tức gửi luôn, không giống
+hành vi của người thật"; "quà gửi cho khách hiện tại đang ở dạng link, phải bấm vào để xem, điều
+này gây tâm lý lo sợ bị lừa đảo... anh yêu cầu em gửi tin nhắn riêng cho khách kèm cả file quà
+tặng (file .html)"; và tin chào phải nói rõ ai đưa trợ lý vào nhóm, giọng thư ký/trợ lý giám đốc.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.18-1 | Không lấy việc kết bạn làm điều kiện nhận quà. Khách reply hoặc gõ đúng cú pháp QUÀ là trợ lý gửi thẳng quà vào Zalo riêng của họ, rồi reply trong nhóm báo "em gửi quà vào Zalo riêng rồi, anh chị kiểm tra giúp em" | code `apps/gifts/tasks.py::serve_gift_request` + `services.confirm_in_group` |
+| V5.18-2 | Nhịp trao quà theo đúng quy tắc thời gian V5.13: đọc tin vài giây rồi "gõ" theo độ dài tin (cộng thời gian lấy file), không bao giờ gửi tức thì sau chữ QUÀ | code `apps/gifts/services.py::serve_wait_seconds` (dùng `human_compose_seconds`) |
+| V5.18-3 | Gửi riêng không được vì Zalo khách chặn tin người lạ: nhắn trong nhóm nói rõ lý do đó và nhờ khách kết bạn để nhận quà - đây là đường dự phòng, không phải bước bắt buộc | code `apps/gifts/services.py::invite_requester` + `compose.invite_text` |
+| V5.18-4 | Quà gửi KÈM CHÍNH FILE .html, không chỉ gửi link (link lạ làm khách sợ lừa đảo). File lấy từ bản sao trong ứng dụng, chưa có thì tải một lần từ Drive rồi lưu lại; không lấy được file mới gửi link | code `apps/gifts/files.py` + `GiftItem.file` + `manage.py import_gift_files` |
+| V5.18-5 | Tin chào lần đầu vào nhóm nói rõ trợ lý do ai tạo ra và đưa vào trực nhóm, @ đúng người đó (sự kiện "join" của Zalo cho biết ai thêm mình), giọng thư ký/trợ lý giám đốc: chuyên nghiệp, lịch sự, dí dỏm, ngắn gọn | code `apps/gifts/compose.py::intro_text` + `ZaloGroup.added_by_uid/added_by_name` + sidecar `group_event: join` |
+| V5.18-6 | Khách cảm ơn sau khi nhận quà: thả tim vào tin đó, nói một câu chốt (em luôn sẵn lòng hỗ trợ, cần gì cứ nhắn) rồi khép cuộc trò chuyện riêng lại; khách cảm ơn thêm lần nữa thì chỉ thả tim | code `apps/gifts/closing.py` + `services.close_after_thanks` |
+| V5.18-7 | Trừ khi khách hỏi sang tư vấn, khóa học, phần mềm hay giải pháp AI: lúc đó KHÔNG khép lại, tư vấn tiếp, xin nhu cầu và số điện thoại để đẩy lead sang CRS theo luồng sẵn có | code `apps/gifts/keywords.py::asks_about_services` + luồng lead CRS |
+
+## Bổ sung V5.19 (17/12/2026): file quà phải đi trước lời nhắn, không rơi về link
+
+Chạy thử thật ngày 17/12 trong nhóm TEST NHÓM ZALO B2B: khách gõ QUÀ, trợ lý chờ đúng nhịp người
+thật rồi nhắn riêng, nhưng anh Sơn báo "đã nhận được quà, nhưng vẫn ở dạng link tải google drive".
+Nguyên nhân: cửa nhận file của sidecar chỉ cho qua tên file đuôi .mp3, nên file .html tên tiếng Việt
+có dấu cách bị từ chối, Django tưởng gửi file hỏng và rơi xuống đường dự phòng gửi link - khách nhận
+hai tin, tin nào cũng chỉ có link.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.19-1 | Gửi FILE TRƯỚC rồi mới gửi lời nhắn. Nếu file không gửi được thì chỉ gửi đúng MỘT tin (bản có link dự phòng), không bao giờ để khách nhận hai tin cho một món quà | code `apps/gifts/services.py::deliver_gift` |
+| V5.19-2 | Tên file gửi đi bỏ dấu tiếng Việt và sidecar nhận các đuôi quà thật (.html, .htm, .pdf, .docx, .xlsx, ảnh, .mp3), không chỉ .mp3 | code `apps/gifts/files.py::file_name_for` + sidecar `ALLOWED_FILE_NAME` |
+| V5.19-3 | Khách gõ QUÀ lúc chưa có bài quà nào đang mở: trả lời gọn một câu rằng chưa có quà, lịch đăng quà là khi nào - không lúng túng, không soạn tin dài | code `apps/gifts/services.py::say_no_gift_open` + `compose.no_open_gift_text` |
+| V5.19-4 | Khách xin lại đúng món đã nhận: nhắc một lần rằng em đã gửi vào Zalo riêng rồi, không gửi lại món cũ | code `apps/gifts/services.py::say_already_sent` + `compose.already_sent_text` |
+| V5.19-5 | Tin reply trong nhóm sau khi trao quà gọi "anh chị", không lặp tên đầy đủ của khách hai lần | code `apps/gifts/compose.py::delivered_in_group_text` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
@@ -3096,6 +3191,8 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
+| V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |
+| V5.19-1..5 Quà gửi đi là CHÍNH FILE (17/12/2026): file đi trước lời nhắn, file hỏng thì chỉ một tin có link, tên file bỏ dấu và sidecar nhận đủ đuôi quà, chưa có bài quà hay xin lại món cũ thì trả lời gọn một câu | code `apps/gifts` (`services.deliver_gift`, `files.file_name_for`), sidecar `ALLOWED_FILE_NAME` | (code, test_brain_v518.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
 

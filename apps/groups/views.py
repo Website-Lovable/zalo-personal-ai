@@ -7,7 +7,8 @@ assistant (CLAUDE.md rule 2); sending a draft is the human approval step (rule 3
 
 from __future__ import annotations
 
-from django.db.models import Count, Max, Q
+from django.db import transaction
+from django.db.models import Count, Max, Min, Q, Subquery
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
@@ -40,7 +41,12 @@ class SyncGroupsResponseSerializer(serializers.Serializer):
     warnings = serializers.ListField(child=serializers.CharField())
 
 
-class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+class ZaloGroupViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
     """Danh sách nhóm Zalo và công tắc bật/tắt (rule 2: tenant phải xác nhận rủi ro).
 
     Groups are created only from the sidecar webhook (``services.get_or_create_group``), never
@@ -57,13 +63,28 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         "disable": "owner",
         "sync": "admin",
         "auto_send": "owner",
+        # Cách trợ lý tự giới thiệu trong nhóm: chỉ chủ tài khoản được đổi.
+        "update": "owner",
+        "partial_update": "owner",
     }
 
     def get_queryset(self):
+        tenant = get_request_tenant(self.request)
+        # Cùng một nhóm Zalo thật có thể nằm trên nhiều kênh cá nhân của tenant (23/12/2026):
+        # chỉ giữ bản đầu tiên theo TÊN, và chỉ cho những nhóm đã có tên — nhóm chưa kịp lấy tên
+        # về thì tên rỗng, gộp theo tên sẽ nuốt mất hết trừ một nhóm.
+        keep_ids = (
+            ZaloGroup.objects.filter(tenant=tenant, channel__is_active=True)
+            .exclude(name="")
+            .values("name")
+            .annotate(keep_id=Min("id"))
+            .values("keep_id")
+        )
         return (
             super()
             .get_queryset()
-            .filter(tenant=get_request_tenant(self.request))
+            .filter(tenant=tenant, channel__is_active=True)
+            .filter(Q(name="") | Q(id__in=Subquery(keep_ids)))
             .annotate(
                 pending_drafts=Count(
                     "drafts", filter=Q(drafts__status=GroupReplyDraft.Status.PENDING)
@@ -72,7 +93,6 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
                     "drafts__handled_at", filter=Q(drafts__status=GroupReplyDraft.Status.SENT)
                 ),
             )
-            # Aggregating drops Meta.ordering (GROUP BY); keep newest-first for stable pages.
             .order_by("-id")
         )
 
@@ -125,7 +145,9 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         group = self.get_object()
         tenant = get_request_tenant(self.request)
         limit = services.max_active_groups(tenant)
-        active_count = ZaloGroup.objects.filter(tenant=tenant, status=GroupStatus.ACTIVE).count()
+        active_count = ZaloGroup.objects.filter(
+            tenant=tenant, status=GroupStatus.ACTIVE, channel__is_active=True
+        ).count()
         if limit is not None and group.status != GroupStatus.ACTIVE and active_count >= limit:
             raise ValidationError(
                 {
@@ -169,6 +191,12 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         group.auto_send = not group.auto_send
         group.save(update_fields=["auto_send", "updated_at"])
         self._audit("auto_send_enabled" if group.auto_send else "auto_send_disabled", group)
+        if group.auto_send and not group.introduced_at:
+            # Nhóm mới bật: trợ lý tự giới thiệu một lần để cả nhóm biết mình là ai, giúp
+            # được gì và lịch tặng quà ra sao (anh Sơn 16/12/2026).
+            from apps.gifts.tasks import introduce_group_task
+
+            transaction.on_commit(lambda: introduce_group_task.delay(group.pk))
         return Response(self.get_serializer(group).data)
 
     @action(detail=True, methods=["get"])

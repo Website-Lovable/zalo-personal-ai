@@ -21,8 +21,8 @@ x-app: &app
   env_file:
     - path: .env
       required: false
-  # One media folder for web, worker and beat: a file a customer uploads through the web
-  # container must be readable by the worker that hands it over in Zalo.
+  # Bản sao file quà (.html) gửi kèm cho khách: web, worker và beat dùng chung một chỗ, và
+  # chỗ đó phải sống qua mỗi lần dựng lại (nếu mất thì phải tải lại từ Drive).
   volumes:
     - media:/app/media
   depends_on:
@@ -125,5 +125,5 @@ services:
         condition: service_healthy
 
 volumes:
-  pgdata:
   media:
+  pgdata:

@@ -36,6 +36,12 @@ class ZaloGroup(TenantScopedModel):
     # Mẫu ngành / cách xưng hô (đào tạo, spa, bất động sản...); giữ tối giản cho bản 2 ngày.
     industry = models.CharField(max_length=30, default="training")
     assistant_name = models.CharField(max_length=100, blank=True)
+    # Chức danh của chủ tài khoản khi trợ lý nhắc tới trong nhóm ("GĐKD Học Viện AI"), để câu
+    # tự giới thiệu đúng như chủ chốt 16/12/2026. Trống = chỉ gọi tên chủ như cũ.
+    owner_title = models.CharField(max_length=120, blank=True)
+    # Cách gọi chủ tài khoản TRONG NHÓM ("Anh Sơn"), tách khỏi tên thật lưu ở hồ sơ chủ
+    # ("Nguyễn Thế Sơn") vì kênh nhắn riêng 1-1 vẫn dùng tên thật. Trống = lấy tên ở hồ sơ chủ.
+    owner_display = models.CharField(max_length=120, blank=True)
     # 0 = không giới hạn (mặc định, theo yêu cầu của chủ); đặt số > 0 để bật lại trần.
     max_replies_per_day = models.PositiveIntegerField(default=0)
     max_replies_per_hour = models.PositiveIntegerField(default=0)
@@ -47,6 +53,15 @@ class ZaloGroup(TenantScopedModel):
         "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     enabled_at = models.DateTimeField(null=True, blank=True)
+    #: Lần đã tự giới thiệu với nhóm (chỉ chào một lần, chào lại đọc như spam).
+    introduced_at = models.DateTimeField(null=True, blank=True)
+    #: Nhóm để thử, không phải nhóm khách thật. Quà gửi vào nhóm thử KHÔNG bị khóa, nên
+    #: vẫn dùng lại được cho nhóm khách sau này (anh Sơn 17/12/2026).
+    is_test = models.BooleanField(default=False)
+    #: Ai đã thêm trợ lý vào nhóm này (sự kiện "join" của Zalo). Tin chào nhắc đúng người đó
+    #: và @ họ thật (anh Sơn 16/12/2026: "nhắc đến việc anh đưa vào nhóm và giao nhiệm vụ").
+    added_by_uid = models.CharField(max_length=64, blank=True)
+    added_by_name = models.CharField(max_length=255, blank=True)
     removed_at = models.DateTimeField(null=True, blank=True)  # bị mời ra khỏi nhóm
 
     class Meta:
@@ -77,6 +92,9 @@ class GroupMessage(TenantScopedModel):
     group = models.ForeignKey(ZaloGroup, on_delete=models.CASCADE, related_name="messages")
     direction = models.CharField(max_length=10, choices=Direction.choices)
     zalo_msg_id = models.CharField(max_length=100, blank=True)
+    #: Mã tin do máy gửi đặt (``cliMsgId``). Zalo gửi tin trích dẫn kèm mã này chứ không phải
+    #: ``zalo_msg_id``, nên thiếu nó thì "reply dưới tin quà nào" không tra ra được món nào.
+    zalo_cli_msg_id = models.CharField(max_length=100, blank=True)
     from_zalo_uid = models.CharField(max_length=64, blank=True)
     from_name = models.CharField(max_length=255, blank=True)
     text = models.TextField(blank=True)

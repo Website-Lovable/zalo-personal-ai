@@ -170,9 +170,9 @@ networks:
   backend: {}
 
 volumes:
+  media: {}
   pgdata: {}
   redisdata: {}
-  media: {}
   caddy_data: {}
   caddy_config: {}
   promdata: {}

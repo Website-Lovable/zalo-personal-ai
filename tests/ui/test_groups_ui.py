@@ -1,10 +1,14 @@
-"""Trang "Nhóm Zalo": hai mục (Tin chờ duyệt / Nhóm), mỗi nhóm một dòng thu gọn."""
+"""Trang "Nhóm Zalo": ba mục (Tin chờ duyệt / Nhóm / Quà tặng), mỗi nhóm một dòng thu gọn."""
 
 import os
+import secrets
+from datetime import timedelta
 
 import pytest
 from django.utils import timezone
 
+from apps.gifts.models import GiftItem, GiftPost, GiftPostItem, GiftProgram
+from apps.gifts.rotation import week_start
 from apps.groups.models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
 from tests.factories import ChannelFactory, UserFactory
 
@@ -46,17 +50,37 @@ def owner():
                 trigger_message=message,
                 draft_text="Học phí là 2 triệu em nhé.",
             )
+    GiftProgram.for_tenant(owner.tenant)
+    monday = week_start(timezone.localdate()) + timedelta(days=7)
+    for slot, dept in (("tue", "Marketing"), ("thu", "Nhân sự"), ("sat", "Kinh doanh")):
+        gift = GiftItem.objects.create(
+            tenant=owner.tenant, code=f"G-{slot}", title=f"Quà {dept}", department=dept
+        )
+        post = GiftPost.objects.create(
+            tenant=owner.tenant,
+            week_start=monday,
+            slot=slot,
+            approval_token=secrets.token_urlsafe(32),
+        )
+        GiftPostItem.objects.create(
+            tenant=owner.tenant,
+            post=post,
+            gift=gift,
+            department=dept,
+            post_text=f"Quà AI 9h · Dành cho phòng {dept}\nAnh chị reply chữ QUÀ nhé.",
+        )
     return owner
 
 
 @pytest.mark.parametrize("mobile", [False, True])
-def test_groups_page_tabs_and_collapsed_rows(ui, owner, mobile):
+def test_groups_page_tabs_collapsed_rows_and_gifts(ui, owner, mobile):
     page = ui(owner, mobile=mobile)
     page.goto(page.base + "#/groups")
     tabs = page.locator('[aria-label="Mục của trang Nhóm Zalo"] button')
-    expect(tabs).to_have_count(2)
-    # Default tab: only the reply drafts; no group list on the page.
+    expect(tabs).to_have_count(3)
+    # Default tab: only the reply drafts; no group list and no gift programme on the page.
     expect(page.locator("details.group-row")).to_have_count(0)
+    expect(page.locator("#gift-programme")).to_have_count(0)
     if SHOTS:
         page.screenshot(path=f"{SHOTS}/drafts-{'m' if mobile else 'd'}.png", full_page=True)
 
@@ -72,4 +96,9 @@ def test_groups_page_tabs_and_collapsed_rows(ui, owner, mobile):
     if SHOTS:
         page.screenshot(path=f"{SHOTS}/groups-{'m' if mobile else 'd'}.png", full_page=True)
 
+    tabs.nth(2).click()
+    expect(page.locator("#gift-programme")).to_be_visible()
+    expect(page.locator("#gift-programme details.fold", has_text="Quà AI 9h")).to_have_count(3)
+    if SHOTS:
+        page.screenshot(path=f"{SHOTS}/gifts-{'m' if mobile else 'd'}.png", full_page=True)
     assert page.js_errors == []

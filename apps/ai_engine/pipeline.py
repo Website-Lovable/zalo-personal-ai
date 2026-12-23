@@ -683,6 +683,14 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
 
     _flag_hot_lead(conversation, message, now)
 
+    # Khách vừa nhận quà và chỉ nói lời cảm ơn: thả tim + một câu chốt rồi khép lại, không
+    # soạn thêm câu trả lời nào (anh Sơn 16/12/2026, bộ não V5.18). Khách hỏi sang tư vấn,
+    # khóa học, phần mềm hay giải pháp AI thì KHÔNG vào đây - luồng tư vấn chạy tiếp.
+    from apps.gifts import closing as gift_closing
+
+    if gift_closing.enabled() and gift_closing.handle_thanks(message, conversation):
+        return _finish(run, Outcome.SKIPPED, reasons=["gift_thanks_closed"])
+
     decision = checker.check_before_llm(message, conversation, now=now)
     if decision.skip:
         return _finish(run, Outcome.SKIPPED, decision)

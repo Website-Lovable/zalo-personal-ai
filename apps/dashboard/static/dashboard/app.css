@@ -271,7 +271,7 @@ details.card[open] > summary { margin-bottom: 12px; }
 .strip-stat strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 .strip-stat span { font-size: 13px; color: var(--muted); }
 .strip-stat.alert strong { color: var(--warn); }
-/* Thẻ thu gọn: một dòng tóm tắt, bấm để mở chi tiết. */
+/* Thẻ thu gọn: một dòng tóm tắt, bấm để mở chi tiết (nhóm, bài quà, lượt xin quà). */
 .fold { padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .fold > :not(summary) { margin: 0 14px; }
 .fold > :last-child { margin-bottom: 12px; }
@@ -280,6 +280,9 @@ details.card[open] > summary { margin-bottom: 12px; }
 .fold > summary::before { content: "▸"; color: var(--muted); flex: none; }
 .fold[open] > summary::before { content: "▾"; }
 .fold > summary .btn { flex: none; }
+.group-row > summary { gap: 8px; }
+.gift-request { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.draft-status-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .group-filters { align-items: flex-start; }
 .group-filter { width: auto; max-width: 100%; min-width: 180px; }
 .group-target { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

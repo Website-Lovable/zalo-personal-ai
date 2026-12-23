@@ -364,8 +364,15 @@ class OperatorTenantsView(APIView):
             .values_list("tenant_id", flat=True)
         )
         protected.add(getattr(request.user, "tenant_id", None))
+        owners = {
+            u.tenant_id: u
+            for u in User.objects.filter(tenant__in=qs[offset : offset + limit], role="owner").only(
+                "tenant_id", "first_name", "last_name", "email", "phone"
+            )
+        }
         rows = []
         for t in qs[offset : offset + limit].prefetch_related():
+            owner = owners.get(t.id)
             rows.append(
                 {
                     "id": t.id,
@@ -382,6 +389,9 @@ class OperatorTenantsView(APIView):
                     "channels": Channel.objects.filter(tenant=t).alive().count(),
                     "created_at": t.created_at.isoformat(),
                     "protected": t.id in protected,
+                    "owner_name": owner.get_full_name() if owner else "",
+                    "owner_email": owner.email if owner else "",
+                    "owner_phone": owner.phone if owner else "",
                 }
             )
         return Response({"count": total, "results": rows})

@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.contacts",
     "apps.conversations",
     "apps.groups",
+    "apps.gifts",
     "apps.design",
     "apps.music",
     "apps.ai_engine",
@@ -577,6 +578,37 @@ CELERY_BEAT_SCHEDULE["ai-refresh-knowledge-sites"] = {
     "task": "apps.ai_engine.tasks.refresh_knowledge_sites",
     "schedule": 6 * 3600.0,
 }
+# --- Chương trình "Quà AI 9h Thứ Hai - Thứ Năm" cho nhóm B2B (16/12/2026) ---
+# Giờ theo TIME_ZONE (Asia/Ho_Chi_Minh). Máy tắt đúng 9h thì bỏ lượt, báo chủ, không đăng bù.
+GIFT_PROGRAMME_ENABLED = env("GIFT_PROGRAMME_ENABLED", "true").lower() == "true"
+if GIFT_PROGRAMME_ENABLED:
+    from celery.schedules import crontab as _gift_crontab
+
+    CELERY_BEAT_SCHEDULE["gifts-post-tuesday"] = {
+        "task": "apps.gifts.tasks.post_gift_tuesday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=2),
+    }
+    CELERY_BEAT_SCHEDULE["gifts-post-thursday"] = {
+        "task": "apps.gifts.tasks.post_gift_thursday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=4),
+    }
+    CELERY_BEAT_SCHEDULE["gifts-post-saturday"] = {
+        "task": "apps.gifts.tasks.post_gift_saturday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=6),
+    }
+    # 15h chiều thứ Hai: nhắn anh link duyệt cả 3 bài của chính tuần đó.
+    CELERY_BEAT_SCHEDULE["gifts-weekly-approval"] = {
+        "task": "apps.gifts.tasks.prepare_weekly_approval",
+        "schedule": _gift_crontab(minute=0, hour=15, day_of_week=1),
+    }
+
+# Gửi kèm CHÍNH FILE quà (.html) trong tin riêng, không chỉ gửi link (16/12/2026). Chưa có
+# bản sao trong ứng dụng thì tải một lần từ Drive rồi lưu lại; tắt cờ này khi máy không ra
+# được Drive và quà luôn được nạp sẵn bằng ``manage.py import_gift_files``.
+GIFT_FILE_FETCH_FROM_DRIVE = env("GIFT_FILE_FETCH_FROM_DRIVE", "true").lower() == "true"
+# Khách cảm ơn sau khi nhận quà: thả tim + một câu chốt rồi khép cuộc trò chuyện riêng lại.
+GIFT_CLOSE_AFTER_THANKS = env("GIFT_CLOSE_AFTER_THANKS", "true").lower() == "true"
+
 CELERY_BEAT_SCHEDULE["knowledge-refresh-sources"] = {
     "task": "apps.knowledge.tasks.refresh_knowledge_sources",
     "schedule": 24 * 3600.0,
