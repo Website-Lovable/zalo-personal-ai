@@ -8,7 +8,7 @@ assistant (CLAUDE.md rule 2); sending a draft is the human approval step (rule 3
 from __future__ import annotations
 
 from django.db import transaction
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Max, Min, Q, Subquery
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
@@ -68,10 +68,17 @@ class ZaloGroupViewSet(
     }
 
     def get_queryset(self):
+        tenant = get_request_tenant(self.request)
+        keep_ids = (
+            ZaloGroup.objects.filter(tenant=tenant, channel__is_active=True)
+            .values("name")
+            .annotate(keep_id=Min("id"))
+            .values("keep_id")
+        )
         return (
             super()
             .get_queryset()
-            .filter(tenant=get_request_tenant(self.request))
+            .filter(tenant=tenant, channel__is_active=True, id__in=Subquery(keep_ids))
             .annotate(
                 pending_drafts=Count(
                     "drafts", filter=Q(drafts__status=GroupReplyDraft.Status.PENDING)
@@ -80,7 +87,6 @@ class ZaloGroupViewSet(
                     "drafts__handled_at", filter=Q(drafts__status=GroupReplyDraft.Status.SENT)
                 ),
             )
-            # Aggregating drops Meta.ordering (GROUP BY); keep newest-first for stable pages.
             .order_by("-id")
         )
 
@@ -133,7 +139,9 @@ class ZaloGroupViewSet(
         group = self.get_object()
         tenant = get_request_tenant(self.request)
         limit = services.max_active_groups(tenant)
-        active_count = ZaloGroup.objects.filter(tenant=tenant, status=GroupStatus.ACTIVE).count()
+        active_count = ZaloGroup.objects.filter(
+            tenant=tenant, status=GroupStatus.ACTIVE, channel__is_active=True
+        ).count()
         if limit is not None and group.status != GroupStatus.ACTIVE and active_count >= limit:
             raise ValidationError(
                 {

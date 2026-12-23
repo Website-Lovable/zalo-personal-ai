@@ -92,7 +92,7 @@ function giftSection(programme) {
   const weekLabel = nextWeek ? "tuần sau" : "tuần này";
   const list = posts.length
     ? h("div", { class: "list" }, posts.map(giftPostCard))
-    : empty("Chưa có lịch quà. Bấm “Soạn lịch tuần sau” để em chọn quà theo phòng ban, rồi anh duyệt.");
+    : empty("Chưa có lịch quà. Bấm \"Soạn lịch tuần sau\" để em chọn quà theo phòng ban, rồi anh duyệt.");
   const requests = programme.requests || [];
   const owner = can("owner");
   return h("section", { class: "stack", id: "gift-programme" },
@@ -167,27 +167,27 @@ function groupOverview(groups) {
 const stripStat = (n, text, alert) => h("div", { class: "strip-stat" + (alert ? " alert" : "") }, h("strong", { text: fmtNum(n) }), h("span", { text }));
 
 function groupDraftSection(counts, drafts, groups, byId) {
-  const tabs = h(“div”, { class: “draft-status-tabs”, role: “group”, “aria-label”: “Lọc theo trạng thái” },
-    GROUP_DRAFT_TABS.filter(([k]) => k !== “expired” || counts.expired || groupDraftTab === “expired”).map(([k, t]) =>
-      h(“button”, { class: “btn small”, “aria-pressed”: String(groupDraftTab === k), onclick: () => { groupDraftTab = k; viewGroups(); }, text: `${t} (${fmtNum(counts[k] || 0)})` })));
-  const groupSelect = h(“select”, { “aria-label”: “Lọc theo nhóm”, class: “group-filter” },
-    h(“option”, { value: “”, text: “Tất cả nhóm” }),
-    groups.map((g) => h(“option”, { value: String(g.id), selected: String(g.id) === groupDraftGroup ? true : null, text: groupLabel(g) + (g.pending_drafts ? ` (${g.pending_drafts} chờ)` : “”) })));
-  groupSelect.addEventListener(“change”, () => { groupDraftGroup = groupSelect.value; viewGroups(); });
+  const tabs = h("div", { class: "draft-status-tabs", role: "group", "aria-label": "Lọc theo trạng thái" },
+    GROUP_DRAFT_TABS.filter(([k]) => k !== "expired" || counts.expired || groupDraftTab === "expired").map(([k, t]) =>
+      h("button", { class: "btn small", "aria-pressed": String(groupDraftTab === k), onclick: () => { groupDraftTab = k; viewGroups(); }, text: `${t} (${fmtNum(counts[k] || 0)})` })));
+  const groupSelect = h("select", { "aria-label": "Lọc theo nhóm", class: "group-filter" },
+    h("option", { value: "", text: "Tất cả nhóm" }),
+    groups.map((g) => h("option", { value: String(g.id), selected: String(g.id) === groupDraftGroup ? true : null, text: groupLabel(g) + (g.pending_drafts ? ` (${g.pending_drafts} chờ)` : "") })));
+  groupSelect.addEventListener("change", () => { groupDraftGroup = groupSelect.value; viewGroups(); });
   const filtered = groupDraftGroup && byId[groupDraftGroup];
   const emptyText = {
-    pending: filtered ? `Nhóm “${groupLabel(filtered)}” không có tin nào chờ duyệt.` : “Không có tin nào chờ duyệt. Khi thành viên @ trợ lý hoặc trả lời tin của trợ lý, bản nháp sẽ hiện ở đây (nhóm bật Tự động gửi thì tin được gửi luôn và nằm ở tab Đã gửi).”,
-    sent: “Chưa có tin nào được gửi” + (filtered ? “ vào nhóm này.” : “.”),
-    rejected: “Chưa có tin nào bị từ chối.”,
-    expired: “Không có tin nào hết hạn.”,
+    pending: filtered ? `Nhóm "${groupLabel(filtered)}" không có tin nào chờ duyệt.` : "Không có tin nào chờ duyệt. Khi thành viên @ trợ lý hoặc trả lời tin của trợ lý, bản nháp sẽ hiện ở đây (nhóm bật Tự động gửi thì tin được gửi luôn và nằm ở tab Đã gửi).",
+    sent: "Chưa có tin nào được gửi" + (filtered ? " vào nhóm này." : "."),
+    rejected: "Chưa có tin nào bị từ chối.",
+    expired: "Không có tin nào hết hạn.",
   }[groupDraftTab];
-  const list = drafts.results.length ? h(“div”, { class: “list” }, drafts.results.map(groupDraftCard)) : empty(emptyText);
-  return h(“section”, { class: “stack”, id: “group-drafts” },
-    h(“div”, { class: “draft-filters” },
+  const list = drafts.results.length ? h("div", { class: "list" }, drafts.results.map(groupDraftCard)) : empty(emptyText);
+  return h("section", { class: "stack", id: "group-drafts" },
+    h("div", { class: "draft-filters" },
       tabs,
-      h(“div”, { class: “draft-group-filter” }, groupSelect)),
-    filtered ? h(“div”, { class: “row small” }, chip(“Đang xem nhóm: “ + groupLabel(filtered), “info”),
-      h(“button”, { class: “btn small ghost”, onclick: () => { groupDraftGroup = “”; viewGroups(); }, text: “Bỏ lọc” })) : null,
+      h("div", { class: "draft-group-filter" }, groupSelect)),
+    filtered ? h("div", { class: "row small" }, chip("Đang xem nhóm: " + groupLabel(filtered), "info"),
+      h("button", { class: "btn small ghost", onclick: () => { groupDraftGroup = ""; viewGroups(); }, text: "Bỏ lọc" })) : null,
     list,
     drafts.results.length ? moreButton(list, drafts.next, groupDraftCard) : null);
 }
@@ -256,13 +256,13 @@ function editGroupIntro(g) {
     const title = h("input", { type: "text", value: g.owner_title || "", maxlength: 120, placeholder: "Ví dụ: GĐKD Học Viện AI", "aria-label": "Chức danh của chủ" });
     const owner = h("input", { type: "text", value: g.owner_display || "", maxlength: 120, placeholder: "Ví dụ: Anh Sơn", "aria-label": "Cách gọi chủ trong nhóm" });
     const preview = h("p", { class: "muted small" });
-    const refresh = () => { preview.textContent = `Trợ lý sẽ nói: “Em là ${name.value.trim() || "<tên trợ lý>"} - Trợ lý ${owner.value.trim() || "<tên của anh>"}${title.value.trim() ? " " + title.value.trim() : ""}”.`; };
+    const refresh = () => { preview.textContent = `Trợ lý sẽ nói: "Em là ${name.value.trim() || "<tên trợ lý>"} - Trợ lý ${owner.value.trim() || "<tên của anh>"}${title.value.trim() ? " " + title.value.trim() : ""}".`; };
     name.addEventListener("input", refresh); title.addEventListener("input", refresh); owner.addEventListener("input", refresh); refresh();
     const ok = h("button", { type: "submit", class: "btn primary", text: "Lưu" });
     const cancel = h("button", { type: "button", class: "btn ghost", text: "Hủy" });
     cancel.addEventListener("click", () => close(null));
     const form = h("form", { class: "stack" },
-      h("p", { class: "dialog-title", text: `Cách xưng hô trong nhóm “${groupLabel(g)}”` }),
+      h("p", { class: "dialog-title", text: `Cách xưng hô trong nhóm "${groupLabel(g)}"` }),
       field("Tên trợ lý trong nhóm", name),
       field("Cách gọi anh trong nhóm (để trống thì lấy tên ở hồ sơ chủ)", owner),
       field("Chức danh của anh (để trống nếu chỉ gọi tên)", title),
@@ -285,22 +285,22 @@ function groupCard(g) {
   const toggle = async (ev) => {
     const btn = ev.currentTarget;
     const turningOn = g.status !== "active";
-    if (turningOn && !await askConfirm(`Bật trợ lý cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ đọc tin trong nhóm và soạn trả lời khi được nhắc tên hoặc khi có người trả lời tin của trợ lý, ${limitText(g)}.`)) return;
-    if (!turningOn && !await askConfirm(`Tạm dừng nhóm “${groupLabel(g)}”?\n\nTrợ lý ngừng đọc và trả lời nhóm này. Tự động gửi cũng sẽ tắt, khi bật lại cần bật lại tự động gửi.`)) return;
+    if (turningOn && !await askConfirm(`Bật trợ lý cho nhóm "${groupLabel(g)}"?\n\nTrợ lý sẽ đọc tin trong nhóm và soạn trả lời khi được nhắc tên hoặc khi có người trả lời tin của trợ lý, ${limitText(g)}.`)) return;
+    if (!turningOn && !await askConfirm(`Tạm dừng nhóm "${groupLabel(g)}"?\n\nTrợ lý ngừng đọc và trả lời nhóm này. Tự động gửi cũng sẽ tắt, khi bật lại cần bật lại tự động gửi.`)) return;
     busy(btn, true, turningOn ? "Đang bật…" : "Đang dừng…");
     try {
       await api(`/api/groups/${g.id}/${turningOn ? "enable" : "disable"}/`, { method: "POST" });
-      toast(turningOn ? `Đã bật trợ lý cho nhóm “${groupLabel(g)}”.` : `Đã tạm dừng nhóm “${groupLabel(g)}”.`);
+      toast(turningOn ? `Đã bật trợ lý cho nhóm "${groupLabel(g)}".` : `Đã tạm dừng nhóm "${groupLabel(g)}".`);
       viewGroups();
     } catch (e) { toast(e.message, "error"); busy(btn, false, turningOn ? "Bật trợ lý" : "Tạm dừng"); }
   };
   const toggleAutoSend = async (ev) => {
     const btn = ev.currentTarget;
-    if (!g.auto_send && !await askConfirm(`Bật tự động gửi cho nhóm “${groupLabel(g)}”?\n\nTrợ lý sẽ gửi thẳng câu trả lời vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, ${limitText(g)}. Tin nào không gửi được sẽ nằm lại ở “Chờ duyệt” kèm lý do.`)) return;
+    if (!g.auto_send && !await askConfirm(`Bật tự động gửi cho nhóm "${groupLabel(g)}"?\n\nTrợ lý sẽ gửi thẳng câu trả lời vào nhóm ngay, KHÔNG chờ anh duyệt từng tin, ${limitText(g)}. Tin nào không gửi được sẽ nằm lại ở "Chờ duyệt" kèm lý do.`)) return;
     busy(btn, true, "Đang lưu…");
     try {
       await api(`/api/groups/${g.id}/auto-send/`, { method: "POST" });
-      toast(g.auto_send ? `Đã tắt tự động gửi cho nhóm “${groupLabel(g)}”.` : `Đã bật tự động gửi cho nhóm “${groupLabel(g)}”.`);
+      toast(g.auto_send ? `Đã tắt tự động gửi cho nhóm "${groupLabel(g)}".` : `Đã bật tự động gửi cho nhóm "${groupLabel(g)}".`);
       viewGroups();
     } catch (e) { toast(e.message, "error"); busy(btn, false, g.auto_send ? "Tắt tự động gửi" : "Bật tự động gửi"); }
   };
@@ -335,7 +335,7 @@ function groupCard(g) {
 function groupDraftHoldNote(d) {
   if (d.status !== "pending") return null;
   if (d.group_status !== "active") {
-    return h("div", { class: "banner warn small", text: `Nhóm đang ${label("group_status", d.group_status).toLowerCase()}, chưa gửi được. Bật lại nhóm trong “Danh sách nhóm” để gửi.` });
+    return h("div", { class: "banner warn small", text: `Nhóm đang ${label("group_status", d.group_status).toLowerCase()}, chưa gửi được. Bật lại nhóm trong "Danh sách nhóm" để gửi.` });
   }
   if (d.group_auto_send) {
     return h("div", { class: "banner warn small" },
@@ -394,11 +394,11 @@ function groupDraftCard(d) {
     setBusy(true, "send");
     try {
       await api(`/api/group-drafts/${d.id}/send/`, { method: "POST", body: { text: body } });
-      done(`Đã gửi vào nhóm “${d.group_name}”.`);
+      done(`Đã gửi vào nhóm "${d.group_name}".`);
     } catch (e) { fail(e); }
   });
   rejectBtn.addEventListener("click", async () => {
-    if (!await askConfirm(`Từ chối, không gửi câu trả lời này vào nhóm “${d.group_name}”?`)) return;
+    if (!await askConfirm(`Từ chối, không gửi câu trả lời này vào nhóm "${d.group_name}"?`)) return;
     setBusy(true, "reject");
     try {
       await api(`/api/group-drafts/${d.id}/reject/`, { method: "POST" });

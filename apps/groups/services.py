@@ -125,7 +125,12 @@ def sync_groups(channel) -> list[ZaloGroup]:
         group_id = str(remote.get("group_id") or "")
         if not group_id:
             continue
-        group = get_or_create_group(channel, group_id, str(remote.get("name") or ""))
+        name = str(remote.get("name") or "")
+        if name and ZaloGroup.objects.filter(
+            tenant=channel.tenant, name=name, channel__is_active=True
+        ).exclude(channel=channel).exists():
+            continue
+        group = get_or_create_group(channel, group_id, name)
         member_count = remote.get("member_count")
         if isinstance(member_count, int) and group.member_count != member_count:
             group.member_count = member_count
