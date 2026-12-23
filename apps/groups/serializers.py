@@ -9,6 +9,7 @@ from .models import GroupMessage, GroupReplyDraft, ZaloGroup
 
 class ZaloGroupSerializer(serializers.ModelSerializer):
     channel = serializers.PrimaryKeyRelatedField(read_only=True)
+    channel_name = serializers.CharField(source="channel.name", read_only=True)
     # Annotated by ``ZaloGroupViewSet.get_queryset``; 0/None when the row was built elsewhere
     # (e.g. the sync action's own response), so the field never breaks a serializer call.
     pending_drafts = serializers.SerializerMethodField()
@@ -26,6 +27,7 @@ class ZaloGroupSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "channel",
+            "channel_name",
             "zalo_group_id",
             "name",
             "status",

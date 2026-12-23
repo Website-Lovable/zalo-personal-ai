@@ -93,25 +93,34 @@ class ZaloGroupViewSet(
         )
         channel_id = serializer.validated_data.get("channel")
         if channel_id:
-            channel = channels.filter(pk=channel_id).first()
-            if channel is None:
+            targets = list(channels.filter(pk=channel_id))
+            if not targets:
                 raise ValidationError({"detail": "Không tìm thấy kênh Zalo cá nhân."})
         else:
-            matches = list(channels[:2])
-            if not matches:
+            # No channel picked: sync every personal channel of the tenant, so groups of all
+            # connected accounts show up (a tenant may own several personal accounts).
+            targets = list(channels.order_by("id"))
+            if not targets:
                 raise ValidationError({"detail": "Chưa kết nối kênh Zalo cá nhân."})
-            if len(matches) > 1:
-                raise ValidationError(
-                    {"detail": "Có nhiều kênh Zalo cá nhân, hãy chọn kênh cụ thể."}
-                )
-            channel = matches[0]
-        try:
-            services.sync_groups(channel)
-        except services.SyncFailed as exc:
-            raise ValidationError({"detail": str(exc)}) from exc
-        self._audit("synced", channel, tenant=tenant)
-        groups = self.get_queryset().filter(channel=channel)
-        return Response(self.get_serializer(groups, many=True).data)
+        errors = []
+        synced = []
+        for channel in targets:
+            try:
+                services.sync_groups(channel)
+            except services.SyncFailed as exc:
+                errors.append(f"{channel.name or 'Kênh ' + str(channel.pk)}: {exc}")
+                continue
+            synced.append(channel)
+            self._audit("synced", channel, tenant=tenant)
+        if not synced:
+            raise ValidationError({"detail": " | ".join(errors)})
+        groups = self.get_queryset().filter(channel__in=synced)
+        data = self.get_serializer(groups, many=True).data
+        response = Response(data)
+        if errors:
+            # Partial success: some accounts could not be reached (e.g. logged out).
+            response["X-Sync-Warnings"] = " | ".join(errors).encode("ascii", "ignore").decode()
+        return response
 
     @extend_schema(request=None, responses=ZaloGroupSerializer)
     @action(detail=True, methods=["post"])
