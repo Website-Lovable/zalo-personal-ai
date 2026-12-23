@@ -2,15 +2,20 @@
 
     python manage.py xoa_tai_khoan_thu
 
-Chỉ xóa tenant mang dấu ``settings["demo_account"]`` và slug bắt đầu bằng ``thu-``. Nếu trong
-tenant đó có bất kỳ bản ghi nào ``data_origin=real`` thì dừng và báo, không xóa (CLAUDE.md quy
-tắc 6: dữ liệu demo không lẫn dữ liệu thật).
+Chỉ đụng tới tenant của bộ thử: slug nằm đúng trong :data:`TRIAL_SLUGS`, hoặc tenant mang dấu
+``settings["demo_account"]`` kèm slug ``thu-*`` (bộ cũ). Tenant thật tình cờ có slug bắt đầu bằng
+``thu-`` (ví dụ ``thu-zalo-phu`` của chính chủ) KHÔNG bị chọn, nếu không lệnh sẽ luôn dừng vì
+tenant đó không mang dấu và bộ thử không bao giờ dọn được.
+
+Vẫn giữ hai lớp chặn: tenant được chọn phải mang dấu tài khoản thử, và nếu trong đó có bất kỳ bản
+ghi nào ``data_origin=real`` thì dừng và báo, không xóa (CLAUDE.md quy tắc 6).
 """
 
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from apps.accounts.models import Tenant, User
 from apps.channels.models import Channel, ChannelRiskAcknowledgement
@@ -29,7 +34,12 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        tenants = list(Tenant.objects.filter(slug__startswith=SLUG_PREFIX))
+        tenants = list(
+            Tenant.objects.filter(
+                Q(slug__in=TRIAL_SLUGS)
+                | Q(settings__demo_account=True, slug__startswith=SLUG_PREFIX)
+            )
+        )
         if not tenants:
             self.stdout.write("Không có tenant thử nào để xóa.")
             return
