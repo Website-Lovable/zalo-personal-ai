@@ -65,10 +65,10 @@ function quotaCard(q, opts = {}) {
   });
   const nudge = q.nudge ? h("div", { class: "banner warn", id: "quota-nudge" },
     h("span", { class: "grow", text: q.nudge_text }),
-    can("owner") ? h("a", { class: "btn small primary", href: "#/settings/account", text: "Nâng cấp gói" }) : h("span", { class: "small", text: "Báo chủ tài khoản để nâng cấp." })) : null;
+    can("owner") ? h("a", { class: "btn small primary", href: "#/plan", text: "Nâng cấp gói" }) : h("span", { class: "small", text: "Báo chủ tài khoản để nâng cấp." })) : null;
   if (opts.compact && !q.nudge) return null;
   return h("div", { class: "card stack", id: "quota-card" },
-    h("div", { class: "row spread" }, h("h2", { text: "Hạn mức gói " + q.tier_name }), h("a", { class: "small", href: "#/settings/account", text: "Chi tiết gói" })),
+    h("div", { class: "row spread" }, h("h2", { text: "Hạn mức gói " + q.tier_name }), h("a", { class: "small", href: "#/plan", text: "Chi tiết gói" })),
     nudge, h("div", { class: "bars" }, rows));
 }
 

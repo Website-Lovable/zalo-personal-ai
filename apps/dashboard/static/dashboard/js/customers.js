@@ -52,7 +52,7 @@ async function viewLeads(tabParam) {
       emptyText: (q) => (q ? "Không tìm thấy khách nào khớp." : counts.all ? "Không có khách nào ở mục này." : "Chưa có khách nào để lại số điện thoại. Khi khách nhắn số điện thoại cho trợ lý, khách sẽ hiện ở đây và được đẩy sang CRS."),
     });
     return h("div", { class: "stack" },
-      h("p", { class: "muted small", text: "Khách nhắn số điện thoại cho trợ lý được lưu ở đây và đẩy sang CRS (nếu đã bật). Bấm vào khách để xem chi tiết." }),
+      h("p", { class: "muted small", text: "Khách nhắn số điện thoại cho trợ lý được lưu ở đây và đẩy sang CRS (nếu đã bật). Bấm vào khách để xem chi tiết và gọi." }),
       tabs, list);
   });
 }
@@ -69,7 +69,9 @@ function leadRow(lead) {
       h("div", { class: "row small" },
         h("span", { class: "mono", text: lead.phone }),
         h("span", { class: "grow muted ellipsis", text: need }),
-        h("span", { class: "muted nowrap", text: fmtTime(lead.captured_at) }))));
+        h("span", { class: "muted nowrap", text: fmtTime(lead.captured_at) })),
+      lead.channel_identity && nickText(lead.channel_identity)
+        ? h("div", { class: "row small muted nick-line" }, h("span", { class: "ellipsis", text: "Qua nick: " + nickText(lead.channel_identity) }), roleChip(lead.channel_identity)) : null));
   details.addEventListener("toggle", () => {
     if (!details.open || details.dataset.filled) return;
     details.dataset.filled = "1";
@@ -80,7 +82,7 @@ function leadRow(lead) {
 
 function leadDetail(lead) {
   const kv = [["Công ty", lead.company], ["Vai trò", lead.role], ["Lĩnh vực", lead.field], ["Quy mô", lead.scale],
-    ["Vấn đề", lead.problem], ["Tóm tắt", lead.summary], ["Kênh", lead.channel_name], ["Nguồn", lead.source],
+    ["Vấn đề", lead.problem], ["Tóm tắt", lead.summary], ["Nguồn", lead.source],
     ["CRS", lead.status === "sent" ? label("lead_action", lead.action) + (lead.crs_lead_id ? " · mã " + lead.crs_lead_id : "") : leadReason(lead.last_error) || label("lead_status", lead.status)],
     ["Báo chủ", lead.notify_status]].filter(([, v]) => v);
   const actions = h("div", { class: "row wrap" },
@@ -197,7 +199,8 @@ async function viewLibrary(tabParam) {
     });
     // Image lists are a grid of tiles rather than rows.
     if (tab === "images") list.querySelectorAll(".list").forEach((el) => el.classList.add("tile-grid"));
-    return h("div", { class: "stack" }, tabs, list);
+    return h("div", { class: "stack" },
+      h("p", { class: "muted small", text: "Ảnh và bài hát trợ lý đã làm cho khách. Bấm vào mục để xem, nghe hoặc tải về." }), tabs, list);
   });
 }
 

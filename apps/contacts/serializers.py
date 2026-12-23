@@ -1,6 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.channels.identity import channel_identity
 from common.tenancy import TenantScopedSerializer
 
 from .models import ConsentStatus, Contact, ContactGroup
@@ -8,12 +9,17 @@ from .models import ConsentStatus, Contact, ContactGroup
 
 class ContactSerializer(TenantScopedSerializer):
     has_consent = serializers.BooleanField(read_only=True)
+    channel_identity = serializers.SerializerMethodField()
+
+    def get_channel_identity(self, obj) -> dict:
+        return channel_identity(obj.channel)
 
     class Meta:
         model = Contact
         fields = [
             "id",
             "channel",
+            "channel_identity",
             "zalo_user_id",
             "display_name",
             "avatar_url",

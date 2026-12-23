@@ -21,6 +21,7 @@ function viewSettings() {
     ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt"],
     ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi"],
     ["#/settings/account", "Tài khoản & người dùng", "Thông tin tenant, người dùng và vai trò"],
+    ["#/plan", "Gói và thanh toán", "Gói hiện tại, so sánh gói, nâng cấp và lịch sử thanh toán"],
     can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần (mặc định tắt)"] : null,
     can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách"] : null,
     can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng"] : null,

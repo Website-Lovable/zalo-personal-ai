@@ -30,6 +30,7 @@ const ROUTES = [
   [/^#\/settings\/rules$/, viewSettingsRules],
   [/^#\/settings\/aiva$/, viewSettingsAIVA],
   [/^#\/settings\/account$/, viewSettingsAccount],
+  [/^#\/plan$/, viewPlan],
   [/^#\/settings\/staff$/, viewSettingsStaff],
   [/^#\/settings\/audit$/, viewSettingsAudit],
   [/^#\/settings\/kpi(?:\?week=(\d{4}-\d{2}-\d{2}))?$/, viewSettingsKPI],

@@ -250,9 +250,9 @@ const NAV = [
   { href: "#/groups", name: "Nhóm Zalo", icon: "groups", badge: "pending_group_drafts", match: /^#\/groups/, desktop: true, min: "team_lead" },
   { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true, min: "team_lead" },
   { href: "#/health", name: "Sức khỏe hệ thống", icon: "pulse", match: /^#\/health/, desktop: true, min: "admin" },
-  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|start|help)/, desktop: true },
+  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|start|help|plan)/, desktop: true },
   { href: "#/operator", name: "Quản trị nền tảng", icon: "shield", match: /^#\/operator/, desktop: true, staff: true },
-  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|health|settings|start|help|operator)/, mobile: true },
+  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|health|settings|start|help|plan|operator)/, mobile: true },
 ];
 // `staff` items (the platform operator area) are only for platform staff, never for a tenant.
 const navItems = () => NAV.filter((item) => (!item.min || can(item.min)) && (!item.staff || (state.me && state.me.is_staff)));
@@ -293,12 +293,12 @@ function setStats(stats) {
 let quotaLoadedAt = 0;
 function planBar() {
   const q = state.quota;
-  if (!q) return h("a", { id: "plan-bar", class: "plan-bar hidden", href: "#/settings/account" });
+  if (!q) return h("a", { id: "plan-bar", class: "plan-bar hidden", href: "#/plan" });
   const used = q.items.filter((i) => i.limit).sort((a, b) => (b.pct || 0) - (a.pct || 0));
   const top = used.find((i) => i.key === "channels" || i.key === "groups") || used[0];
   const level = used.some((i) => i.level === "bad") ? "bad" : used.some((i) => i.level === "warn") ? "warn" : "ok";
   const tip = "Gói " + q.tier_name + ": " + used.map((i) => i.name + " " + fmtNum(i.used) + "/" + fmtNum(i.limit) + " (" + (i.pct || 0) + "%)").join(", ") + (q.nudge ? ". " + q.nudge_text : "");
-  return h("a", { id: "plan-bar", class: "plan-bar " + level, href: "#/settings/account", title: tip, "aria-label": tip },
+  return h("a", { id: "plan-bar", class: "plan-bar " + level, href: "#/plan", title: tip, "aria-label": tip },
     h("strong", { text: q.tier_name }),
     top ? h("span", { class: "plan-use", text: top.name + " " + fmtNum(top.used) + "/" + fmtNum(top.limit) }) : null,
     level === "ok" ? null : h("span", { class: "plan-up", text: "Nâng cấp" }));

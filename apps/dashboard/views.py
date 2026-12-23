@@ -212,6 +212,7 @@ UI_PAGES = (
     "settings",
     "ai-settings",
     "account",
+    "plan",
     "operator",
     "kpi",
     "staff",

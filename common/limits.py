@@ -85,12 +85,20 @@ def price_label(tier: str) -> str:
 
 def plan_catalog() -> list[dict]:
     """PLAN_CATALOG with each tier's VND price and limits attached (copy, safe to serialize)."""
+    from apps.groups.services import PLAN_MAX_ACTIVE_GROUPS
+
     return [
         {
             **plan,
             "price_vnd": price_vnd(plan["code"]),
             "price_label": price_label(plan["code"]),
             "limits": dict(TIER_LIMITS[plan["code"]]),
+            # Extra rows of the comparison table on "Gói và thanh toán" (None = unlimited).
+            "compare": {
+                "max_groups": PLAN_MAX_ACTIVE_GROUPS.get(plan["code"]),
+                "analytics_export": TIER_ORDER.index(plan["code"])
+                >= TIER_ORDER.index(FEATURE_MIN_TIER["analytics_export"]),
+            },
         }
         for plan in PLAN_CATALOG
     ]
