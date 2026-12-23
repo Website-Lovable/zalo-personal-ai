@@ -21,6 +21,7 @@ from apps.channels.models import Channel, ChannelType
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
 from common.tenancy import get_request_tenant
+from common.text import fold
 
 from . import services
 from .models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
@@ -57,7 +58,9 @@ class ZaloGroupViewSet(
     permission_classes = [IsTenantMember, RolePermission]
     queryset = ZaloGroup.objects.select_related("channel")
     filterset_fields = ["status", "channel", "data_origin"]
-    search_fields = ["name", "zalo_group_id"]
+    # Tìm theo tên có bỏ dấu, xử lý trong ``filter_queryset`` chứ không qua SearchFilter:
+    # chủ tài khoản gõ "hoc vien" phải ra "Nhóm học viên" (xem ``_search_ids``).
+    search_fields: list[str] = []
     action_roles = {
         "enable": "owner",
         "disable": "owner",
@@ -95,6 +98,25 @@ class ZaloGroupViewSet(
             )
             .order_by("-id")
         )
+
+    def filter_queryset(self, queryset):
+        """Lọc như thường, rồi lọc thêm theo ô tìm kiếm (bỏ dấu) nếu có ``?search=``."""
+        queryset = super().filter_queryset(queryset)
+        term = fold(self.request.query_params.get("search", ""))
+        if not term:
+            return queryset
+        return queryset.filter(pk__in=self._search_ids(queryset, term))
+
+    @staticmethod
+    def _search_ids(queryset, term: str) -> list[int]:
+        """Mã các nhóm có tên (bỏ dấu) hoặc mã nhóm chứa từ khóa.
+
+        Bỏ dấu không làm được bằng SQL trên cả Postgres lẫn SQLite nếu chưa bật extension
+        ``unaccent``, nên so sánh trong Python: một tenant chỉ có vài trăm đến vài nghìn nhóm
+        nên đây là một truy vấn nhẹ (chỉ lấy id + tên), chạy mỗi lần gõ xong một từ.
+        """
+        rows = queryset.values_list("pk", "name", "zalo_group_id")
+        return [pk for pk, name, gid in rows if term in fold(name) or term in fold(gid)]
 
     def _audit(self, verb: str, obj, *, tenant=None) -> None:
         log_action(f"zalo_group.{verb}", tenant=tenant or obj.tenant, obj=obj, request=self.request)

@@ -62,6 +62,29 @@ def test_groups_can_be_searched_by_name_or_zalo_id(client_a, tenant_a):
     assert [g["zalo_group_id"] for g in by_id["results"]] == ["g1"]
 
 
+def test_group_search_ignores_vietnamese_accents(client_a, tenant_a):
+    """Chủ tài khoản gõ không dấu ("hoc vien") vẫn phải ra nhóm có dấu."""
+    _group(tenant_a, zalo_group_id="g1", name="Nhóm chăm sóc học viên K12")
+    _group(tenant_a, zalo_group_id="g2", name="Khách hàng thân thiết")
+    plain = client_a.get("/api/groups/?search=hoc vien").json()
+    assert [g["zalo_group_id"] for g in plain["results"]] == ["g1"]
+    # Gõ có dấu, chữ hoa, và chỉ một phần tên cũng phải khớp như cũ.
+    assert client_a.get("/api/groups/?search=HỌC VIÊN").json()["count"] == 1
+    assert client_a.get("/api/groups/?search=than thiet").json()["count"] == 1
+    assert client_a.get("/api/groups/?search=khong co nhom nay").json()["count"] == 0
+
+
+def test_group_search_stays_inside_the_tenant(client_a, client_b, tenant_a, tenant_b):
+    _group(tenant_a, zalo_group_id="ga", name="Nhóm học viên của A")
+    _group(tenant_b, zalo_group_id="gb", name="Nhóm học viên của B")
+    assert [
+        g["zalo_group_id"] for g in client_a.get("/api/groups/?search=hoc vien").json()["results"]
+    ] == ["ga"]
+    assert [
+        g["zalo_group_id"] for g in client_b.get("/api/groups/?search=hoc vien").json()["results"]
+    ] == ["gb"]
+
+
 def test_enable_turns_a_group_active_and_stamps_who(client_a, tenant_a, owner_a):
     group = _group(tenant_a)
     response = client_a.post(f"/api/groups/{group.pk}/enable/")
