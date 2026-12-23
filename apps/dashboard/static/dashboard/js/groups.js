@@ -177,8 +177,13 @@ async function syncGroups(ev) {
   const btn = ev && ev.currentTarget;
   if (btn) { btn.disabled = true; btn.textContent = "Đang đồng bộ…"; }
   try {
-    const groups = await api("/api/groups/sync/", { method: "POST" });
+    const result = await api("/api/groups/sync/", { method: "POST" });
+    // The API answers {groups, warnings}; older deploys answered a bare list.
+    const groups = Array.isArray(result) ? result : result.groups;
+    const warnings = (Array.isArray(result) ? [] : result.warnings) || [];
     toast(`Đã đồng bộ, tìm thấy ${groups.length} nhóm.`);
+    // An account that could not be read must never be swallowed by a success toast.
+    warnings.forEach((w) => toast("Không lấy được nhóm — " + w, "error"));
     viewGroups();
   } catch (e) {
     toast(e.message, "error");

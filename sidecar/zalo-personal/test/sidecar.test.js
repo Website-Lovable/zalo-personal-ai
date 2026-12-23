@@ -377,6 +377,60 @@ test("listGroups with no groups, no session, and a failing call", async () => {
   assert.equal(result.body.ok, false);
 });
 
+test("listGroups asks Zalo in batches so a big account is not refused", async () => {
+  // Field report 23/12/2026: an owner with 120 groups got "Tham số không hợp lệ" and an
+  // empty list, because every id went into one getGroupInfo call.
+  const api = fakeApi();
+  const ids = Array.from({ length: 120 }, (_, i) => "g" + i);
+  api.getAllGroups = async () => ({ gridVerMap: Object.fromEntries(ids.map((id) => [id, "1"])) });
+  const batches = [];
+  api.getGroupInfo = async (batch) => {
+    batches.push(batch.length);
+    if (batch.length > 50) throw new Error("Tham số không hợp lệ");
+    return {
+      gridInfoMap: Object.fromEntries(
+        batch.map((id) => [id, { groupId: id, name: "Nhóm " + id, totalMember: 3 }]),
+      ),
+    };
+  };
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.listGroups(KEY);
+  assert.deepEqual(batches, [50, 50, 20]);
+  assert.equal(result.body.ok, true);
+  assert.equal(result.body.groups.length, 120);
+  assert.equal(result.body.missing, undefined);
+});
+
+test("listGroups keeps the batches that worked and reports a total failure", async () => {
+  const api = fakeApi();
+  const ids = Array.from({ length: 60 }, (_, i) => "g" + i);
+  api.getAllGroups = async () => ({ gridVerMap: Object.fromEntries(ids.map((id) => [id, "1"])) });
+  let call = 0;
+  api.getGroupInfo = async (batch) => {
+    call += 1;
+    if (call === 1) throw new Error("Tham số không hợp lệ");
+    return {
+      gridInfoMap: Object.fromEntries(
+        batch.map((id) => [id, { groupId: id, name: "Nhóm " + id, totalMember: 3 }]),
+      ),
+    };
+  };
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const partial = await manager.listGroups(KEY);
+  assert.equal(partial.body.ok, true);
+  assert.equal(partial.body.groups.length, 10);
+  assert.equal(partial.body.missing, 50);
+
+  api.getGroupInfo = async () => {
+    throw new Error("Tham số không hợp lệ");
+  };
+  const failed = await manager.listGroups(KEY);
+  assert.equal(failed.body.ok, false);
+  assert.equal(failed.body.error, "Tham số không hợp lệ");
+});
+
 test("listener kicked -> restriction event and session dropped", async () => {
   const api = fakeApi();
   const events = [];

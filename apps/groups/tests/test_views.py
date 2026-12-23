@@ -205,7 +205,8 @@ def test_sync_pulls_groups_from_the_zalo_account(client_a, tenant_a):
     ]
     response = client_a.post("/api/groups/sync/")
     assert response.status_code == 200, response.json()
-    assert [g["zalo_group_id"] for g in response.json()] == ["g1"]
+    assert [g["zalo_group_id"] for g in response.json()["groups"]] == ["g1"]
+    assert response.json()["warnings"] == []
     assert ZaloGroup.objects.filter(tenant=tenant_a, zalo_group_id="g1").exists()
 
 
@@ -360,5 +361,23 @@ def test_sync_without_channel_covers_every_personal_channel(client_a, tenant_a):
     FakePersonalAdapter.group_sync_results[ch2.pk] = [{"group_id": "g2", "name": "HAPAM"}]
     response = client_a.post("/api/groups/sync/")
     assert response.status_code == 200, response.json()
-    assert {g["name"] for g in response.json()} == {"VXS", "HAPAM"}
+    assert {g["name"] for g in response.json()["groups"]} == {"VXS", "HAPAM"}
     assert ZaloGroup.objects.filter(tenant=tenant_a, name="HAPAM", channel=ch2).exists()
+
+
+def test_sync_reports_the_channel_it_could_not_read(client_a, tenant_a):
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+
+    FakePersonalAdapter.reset()
+    # The broken one is created first: channels are synced in id order and the fake's
+    # scripted failure applies to the next call.
+    ChannelFactory(tenant=tenant_a, channel_type="zalo_personal", name="Kênh hỏng")
+    ok = ChannelFactory(tenant=tenant_a, channel_type="zalo_personal", name="Kênh chạy được")
+    FakePersonalAdapter.group_sync_results[ok.pk] = [{"group_id": "g1", "name": "VXS"}]
+    FakePersonalAdapter.fail_next_sync("Tham số không hợp lệ")
+    response = client_a.post("/api/groups/sync/")
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert [g["name"] for g in body["groups"]] == ["VXS"]
+    assert len(body["warnings"]) == 1
+    assert "Tham số không hợp lệ" in body["warnings"][0]
