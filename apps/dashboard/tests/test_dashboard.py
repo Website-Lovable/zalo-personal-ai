@@ -299,3 +299,20 @@ def test_plan_lock_on_export(client_a, tenant_a):
     tenant_a.save()
     assert client_a.get("/api/ops/quota/").json()["features"]["analytics_export"]["allowed"] is True
     assert client_a.get("/api/dashboard/analytics/export/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_expired_takeover_is_not_counted(client_a, tenant_a):
+    ch = ChannelFactory(tenant=tenant_a)
+    contact = ContactFactory(channel=ch)
+    now = timezone.now()
+    ConversationFactory(
+        contact=contact, human_takeover=True, takeover_until=now - timedelta(hours=1)
+    )
+    live = ConversationFactory(
+        contact=contact, human_takeover=True, takeover_until=now + timedelta(minutes=10)
+    )
+    forever = ConversationFactory(contact=contact, human_takeover=True, takeover_until=None)
+    assert client_a.get("/api/dashboard/stats/").json()["conversations_taken_over"] == 2
+    rows = client_a.get("/api/conversations/?open=1&view=takeover").json()["results"]
+    assert {r["id"] for r in rows} == {live.id, forever.id}
