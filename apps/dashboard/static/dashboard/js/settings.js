@@ -121,7 +121,7 @@ function liveCard(lv) {
 async function viewSettingsAIVA() {
   current = { live: (ev) => { if (ev.type === "aiva.outbox_dead") viewSettingsAIVA(); } };
   await page("Tích hợp AIVA", async () => {
-    const [st, outbox, logs, lv] = await Promise.all([api("/api/integrations/aiva/status/"), api("/api/integrations/aiva/outbox/?page_size=20"), api("/api/integrations/aiva/exchanges/?page_size=20"), can("admin") ? api("/api/integrations/aiva/live/") : Promise.resolve(null)]);
+    const [st, outbox, logs, lv] = await Promise.all([api("/api/integrations/aiva/status/"), can("admin") ? api("/api/integrations/aiva/outbox/?page_size=20") : { results: [] }, api("/api/integrations/aiva/exchanges/?page_size=20"), can("admin") ? api("/api/integrations/aiva/live/") : Promise.resolve(null)]);
     const modeText = { off: "Tắt — không trao đổi dữ liệu", sandbox: "Sandbox — chỉ dữ liệu demo", live: "Live — dữ liệu thật" }[st.mode];
     const rows = outbox.results.map((o) => h("tr", {},
       h("td", { text: o.event_type }), h("td", {}, chip(label("outbox", o.status), { sent: "ok", dead: "danger", failed: "warn" }[o.status] || "")),

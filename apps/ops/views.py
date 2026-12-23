@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.visibility import visible_to
 from common.audit import log_action
 from common.limits import PAID_TIERS, TIER_DISPLAY, feature_state, get_limits
 from common.tenancy import get_request_tenant
@@ -138,7 +139,8 @@ class AlertListView(APIView):
         except ValueError:
             page = 1
         size = 20
-        qs = UrgentAlert.objects.for_tenant(tenant).order_by("-created_at", "-id")
+        qs = visible_to(request.user, UrgentAlert.objects.for_tenant(tenant))
+        qs = qs.order_by("-created_at", "-id")
         kind = request.query_params.get("kind")
         if kind in UrgentAlert.Kind.values:
             qs = qs.filter(kind=kind)

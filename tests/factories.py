@@ -1,7 +1,7 @@
 import factory
 from django.utils import timezone
 
-from apps.accounts.models import Tenant, User
+from apps.accounts.models import ChannelMember, Tenant, User
 from apps.channels.models import Channel
 from apps.contacts.models import Contact, ContactGroup
 from apps.conversations.models import Conversation, Message
@@ -112,3 +112,9 @@ class LongTermMemoryFactory(factory.django.DjangoModelFactory):
     contact = factory.SubFactory(ContactFactory)
     tenant = factory.SelfAttribute("contact.tenant")
     content = "Thích cà phê"
+
+
+def grant_channel(user, channel):
+    """Let a team lead, staff member or viewer see this channel's conversations."""
+    ChannelMember.objects.get_or_create(user=user, channel=channel)
+    return user

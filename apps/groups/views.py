@@ -16,6 +16,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.visibility import visible_to
 from apps.channels.models import Channel, ChannelType
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
@@ -60,10 +61,9 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     }
 
     def get_queryset(self):
+        qs = super().get_queryset().filter(tenant=get_request_tenant(self.request))
         return (
-            super()
-            .get_queryset()
-            .filter(tenant=get_request_tenant(self.request))
+            visible_to(self.request.user, qs)
             .annotate(
                 pending_drafts=Count(
                     "drafts", filter=Q(drafts__status=GroupReplyDraft.Status.PENDING)
@@ -192,7 +192,8 @@ class GroupReplyDraftViewSet(
 
     def get_queryset(self):
         tenant = get_request_tenant(self.request)
-        return hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
+        qs = visible_to(self.request.user, super().get_queryset().filter(tenant=tenant))
+        return hide_demo_in_lists(self, qs, tenant)
 
     @action(detail=False, methods=["get"])
     def counts(self, request):

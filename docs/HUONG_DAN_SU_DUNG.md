@@ -23,7 +23,12 @@ Trên điện thoại, **Chờ chủ gửi**, **Kênh Zalo**, **Thống kê** v�
 
 - **Chủ tài khoản**: mọi thứ, gồm sửa thông tin tài khoản và mã tenant bên CRS.
 - **Quản trị**: duyệt, tiếp quản, gửi tin, sửa liên hệ, quy tắc, cài đặt AI, dừng/bật AI.
-- **Chỉ xem**: xem mọi màn hình; vẫn được duyệt các mục giao đúng mã nhân viên của mình.
+- **Trưởng nhóm, Nhân viên, Chỉ xem**: chỉ thấy hội thoại, liên hệ, bản nháp, khách để lại số và nhóm Zalo thuộc
+  **kênh được cấp**, cộng với hội thoại giao riêng cho mình và khách có đúng mã nhân viên của mình. Vẫn được duyệt
+  các mục giao đúng mã nhân viên của mình.
+
+**Cấp kênh cho nhân viên:** Chủ tài khoản hoặc Quản trị vào **Cài đặt › Nhân viên**, đánh dấu các kênh dưới tên từng
+người. Người mới chưa được cấp kênh nào thì chưa thấy hội thoại nào.
 
 ## Thông báo trực tiếp
 

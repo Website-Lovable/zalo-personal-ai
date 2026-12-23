@@ -8,6 +8,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
+from apps.accounts.visibility import visible_to
 from apps.ai_engine import control
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
@@ -56,7 +57,7 @@ class ConversationViewSet(TenantScopedViewSet):
     }
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = visible_to(self.request.user, super().get_queryset())
         # The newest message of each conversation, so the inbox can show a preview line
         # and tell which ones still wait for an answer.
         last = Message.objects.filter(conversation=OuterRef("pk")).order_by("-created_at", "-id")
@@ -201,7 +202,8 @@ class PendingOwnerSendViewSet(
 
     def get_queryset(self):
         tenant = get_request_tenant(self.request)
-        return hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
+        qs = visible_to(self.request.user, super().get_queryset().filter(tenant=tenant))
+        return hide_demo_in_lists(self, qs, tenant)
 
     def _handle(self, request, new_status, audit_action):
         item = self.get_object()

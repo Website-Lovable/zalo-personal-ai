@@ -446,7 +446,7 @@ def notify_owner(lead: CRSLead, config: CRSSettings) -> str:
     status = _notify_zalo(config, text)
     if not status.startswith("zalo:ok") and config.notify_email:
         status += " | " + _notify_email(lead, text)
-    notify(lead.tenant_id, "crs.lead", lead_id=lead.pk, status=lead.status)
+    notify(lead.tenant_id, "crs.lead", scope=lead, lead_id=lead.pk, status=lead.status)
     lead.notify_status = status[:200]
     CRSLead.objects.filter(pk=lead.pk).update(notify_status=lead.notify_status)
     log_action("crs.owner_notified", obj=lead, changes={"lead_id": lead.pk, "via": status})

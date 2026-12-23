@@ -166,7 +166,7 @@ async function api(path, opts = {}, retried = false) {
   return data;
 }
 const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
-const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
+const can = (min, role = state.me && state.me.role) => (ROLES[role] || 0) >= (ROLES[min] || 0);
 
 function logout() {
   // Revoke the refresh token on the server (best effort) so a copied token stops working.

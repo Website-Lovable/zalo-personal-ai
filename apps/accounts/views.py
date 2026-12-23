@@ -268,6 +268,8 @@ class ChannelMemberViewSet(viewsets.ModelViewSet):
         user = serializer.validated_data["user"]
         if user.tenant_id != tenant.id:
             raise ValidationError({"user": "Người dùng không thuộc tenant này."})
+        if serializer.validated_data["channel"].tenant_id != tenant.id:
+            raise ValidationError({"channel": "Kênh không thuộc tenant này."})
         serializer.save()
         log_action(
             "channel_member.added",
@@ -276,6 +278,16 @@ class ChannelMemberViewSet(viewsets.ModelViewSet):
             request=self.request,
             changes={"channel_id": serializer.instance.channel_id},
         )
+
+    def perform_destroy(self, instance):
+        log_action(
+            "channel_member.removed",
+            tenant=get_request_tenant(self.request),
+            obj=instance.user,
+            request=self.request,
+            changes={"channel_id": instance.channel_id},
+        )
+        instance.delete()
 
 
 class AuditLogView(APIView):

@@ -3,22 +3,72 @@
  * which load in order from app.html; app.js loads last and starts the app. */
 "use strict";
 
+// Every page of a list: a missing grant here would show a channel as "not allowed".
+async function allRows(path) {
+  const rows = [];
+  let url = path + (path.includes("?") ? "&" : "?") + "page_size=200";
+  while (url) {
+    const data = await api(url);
+    rows.push(...data.results);
+    const next = data.next ? new URL(data.next, location.origin) : null;
+    url = next ? next.pathname + next.search : null;
+  }
+  return rows;
+}
+
+// Team leads, staff and viewers only see conversations of the channels ticked here (plus the
+// ones assigned to them). Owner and admin always see everything, so they get no list.
+function channelAccess(user, channels, members) {
+  if (can("admin", user.role)) return null;
+  const granted = new Map(members.filter((m) => m.user === user.id).map((m) => [m.channel, m.id]));
+  const status = h("p", { class: "muted small" });
+  const describe = () => {
+    status.textContent = granted.size ? "" : "Chưa được cấp kênh nào: người này chỉ thấy hội thoại và khách được giao riêng.";
+    status.hidden = granted.size > 0;
+  };
+  describe();
+  const boxes = channels.map((ch) => {
+    const box = h("input", { type: "checkbox", checked: granted.has(ch.id) || null });
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      try {
+        if (box.checked) {
+          const row = await api("/api/channel-members/", { method: "POST", body: { user: user.id, channel: ch.id } });
+          granted.set(ch.id, row.id);
+        } else {
+          await api(`/api/channel-members/${granted.get(ch.id)}/`, { method: "DELETE" });
+          granted.delete(ch.id);
+        }
+        toast("Đã cập nhật kênh được xem.");
+      } catch (e) { toast(e.message, "error"); box.checked = granted.has(ch.id); }
+      box.disabled = false;
+      describe();
+    });
+    return h("label", { class: "row check-row" }, box, h("span", { text: ch.name }));
+  });
+  return h("fieldset", { class: "channel-access stack-tight" },
+    h("legend", { class: "small", text: "Kênh được xem của " + user.username }),
+    boxes.length ? boxes : h("p", { class: "muted small", text: "Chưa có kênh Zalo nào." }), status);
+}
+
 async function viewSettingsStaff() {
   current = null;
   await page("Nhân viên", async () => {
-    const [users, invites] = await Promise.all([api("/api/users/"), api("/api/invites/")]);
+    const [users, invites, channels, members] = await Promise.all([
+      api("/api/users/"), api("/api/invites/"), allRows("/api/channels/"), allRows("/api/channel-members/")]);
     const staffRoles = ["team_lead", "staff", "viewer"];
     const userRows = users.results.map((u) => {
       const roleSelect = can("owner") && u.role !== "owner" ? select("role_" + u.id, Object.fromEntries(staffRoles.map((r) => [r, label("role", r)])), u.role) : null;
       if (roleSelect) roleSelect.addEventListener("change", async () => {
         try { await api(`/api/users/${u.id}/`, { method: "PATCH", body: { role: roleSelect.value } }); toast("Đã cập nhật vai trò."); } catch (e) { toast(e.message, "error"); roleSelect.value = u.role; }
       });
-      return h("div", { class: "row small card flat" },
+      const row = h("div", { class: "row small" },
         h("strong", { class: "grow", text: u.username }),
         u.email ? h("span", { class: "muted small", text: u.email }) : null,
         roleSelect || chip(label("role", u.role)),
         u.is_active ? null : chip("Đã khóa", "danger"),
         deleteUserButton(u, viewSettingsStaff));
+      return h("div", { class: "card flat stack-tight" }, row, channelAccess(u, channels, members));
     });
     const inviteRows = invites.results.map((inv) => h("div", { class: "row small" },
       h("span", { class: "grow", text: inv.email || "(chưa gắn email)" }),

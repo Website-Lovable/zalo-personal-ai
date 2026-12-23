@@ -20,6 +20,7 @@ from tests.factories import (
     ConversationFactory,
     MessageFactory,
     UserFactory,
+    grant_channel,
 )
 
 pytestmark = pytest.mark.django_db
@@ -251,6 +252,7 @@ def test_outreach_goes_to_staff_queue_and_is_not_sent(aiva, sandbox, demo_contac
     # The staff member in charge (a viewer with the matching staff_ref) approves -> sent.
     staff = UserFactory(tenant=demo_contact.tenant, role="viewer", staff_ref="staff-01")
     other = UserFactory(tenant=demo_contact.tenant, role="viewer", staff_ref="staff-99")
+    grant_channel(other, demo_contact.channel)
     assert auth_client(other).post(f"/api/approvals/{approval.pk}/approve/").status_code == 403
     response = auth_client(staff).post(f"/api/approvals/{approval.pk}/approve/")
     assert response.status_code == 200 and response.json()["status"] == "approved"
