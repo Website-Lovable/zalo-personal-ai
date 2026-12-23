@@ -35,7 +35,9 @@ def watch_channels():
     for tenant in Tenant.objects.filter(is_active=True):
         for row in health.channel_rows(tenant, probe_sidecar=True):
             channel = row["_channel"]
-            if row["down_reason"] == "disconnected" and channel.connected_at is None:
+            if row["down_reason"] == "never_connected" or (
+                row["down_reason"] == "disconnected" and channel.connected_at is None
+            ):
                 continue  # never connected yet: that is setup, not an outage
             if row["down_reason"]:
                 on_channel_down(channel, row["down_reason"])

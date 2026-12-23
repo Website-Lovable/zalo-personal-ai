@@ -794,6 +794,9 @@ AI_MUSIC_DAILY_LIMIT_PER_CONTACT = int(env("AI_MUSIC_DAILY_LIMIT_PER_CONTACT", "
 # takes over.
 CLUSTER_ENABLED = env_bool("CLUSTER_ENABLED", False)
 CLUSTER_NODE_NAME = (env("CLUSTER_NODE_NAME", "") or os.environ.get("HOSTNAME", "") or "node")[:100]
+# False when the name above fell back to the container hostname: the operator screen then
+# says "Máy này" instead of showing a hash nobody can read.
+CLUSTER_NODE_NAME_SET = bool(env("CLUSTER_NODE_NAME", ""))
 # The main machine (SONNGUYEN) takes over quickly; the standby waits longer so a short
 # restart of the main machine does not trigger a switch.
 CLUSTER_PREFERRED = env_bool("CLUSTER_PREFERRED", False)

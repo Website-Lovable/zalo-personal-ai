@@ -37,7 +37,7 @@ const ROUTES = [
   [/^#\/settings\/kpi(?:\?week=(\d{4}-\d{2}-\d{2}))?$/, viewSettingsKPI],
   [/^#\/operator$/, viewOperator],
   [/^#\/operator\/health$/, viewOperatorHealth],
-  [/^#\/operator\/monitor$/, viewOperatorMonitor],
+  [/^#\/operator\/monitor(?:\?q=([^&]*))?$/, viewOperatorMonitor],
   [/^#\/health$/, viewHealth],
   [/^#\/settings\/alerts$/, viewSettingsAlerts],
   [/^#\/start(?:\?step=(\d))?$/, viewStart],

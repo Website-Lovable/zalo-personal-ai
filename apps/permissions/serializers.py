@@ -5,6 +5,18 @@ from common.tenancy import TenantScopedSerializer
 from .models import ApprovalQueue, PermissionRule
 
 
+def _staff_names(serializer, tenant_id) -> dict[str, str]:
+    """Cached per serializer instance: one query for a whole list, not one per row."""
+    from apps.accounts.models import staff_name_map
+
+    cache = getattr(serializer, "_staff_name_cache", None)
+    if cache is None:
+        cache = serializer._staff_name_cache = {}
+    if tenant_id not in cache:
+        cache[tenant_id] = staff_name_map(tenant_id)
+    return cache[tenant_id]
+
+
 class PermissionRuleSerializer(TenantScopedSerializer):
     class Meta:
         model = PermissionRule
@@ -47,6 +59,11 @@ class ApprovalSerializer(serializers.ModelSerializer):
     hot_lead_keyword = serializers.CharField(
         source="conversation.hot_lead_keyword", read_only=True, default=""
     )
+    # Đợt A: the UI shows a person's name, never the raw login ("thu-staff-13").
+    owner_staff_name = serializers.SerializerMethodField()
+
+    def get_owner_staff_name(self, obj) -> str:
+        return _staff_names(self, obj.tenant_id).get(obj.owner_staff_ref, obj.owner_staff_ref)
 
     class Meta:
         model = ApprovalQueue
@@ -66,6 +83,7 @@ class ApprovalSerializer(serializers.ModelSerializer):
             "ai_confidence",
             "status",
             "owner_staff_ref",
+            "owner_staff_name",
             "reviewed_by",
             "reviewed_at",
             "modified_response",

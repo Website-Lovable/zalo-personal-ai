@@ -14,6 +14,14 @@ class ContactSerializer(TenantScopedSerializer):
     def get_channel_identity(self, obj) -> dict:
         return channel_identity(obj.channel)
 
+    # Đợt A: the UI shows a person's name, never the raw login ("thu-staff-13").
+    owner_staff_name = serializers.SerializerMethodField()
+
+    def get_owner_staff_name(self, obj) -> str:
+        from apps.permissions.serializers import _staff_names
+
+        return _staff_names(self, obj.tenant_id).get(obj.owner_staff_ref, obj.owner_staff_ref)
+
     class Meta:
         model = Contact
         fields = [
@@ -33,6 +41,7 @@ class ContactSerializer(TenantScopedSerializer):
             "crs_customer_id",
             "segment",
             "owner_staff_ref",
+            "owner_staff_name",
             "has_messaged_first",
             "data_origin",
             "created_at",

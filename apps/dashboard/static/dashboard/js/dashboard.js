@@ -42,8 +42,10 @@ async function viewDashboard() {
       h("section", { class: "stack today-now", id: "today-now", "aria-label": "Cần làm ngay" },
         h("h2", { class: "today-now-title", text: work || urgent.length > 1 ? "Cần làm ngay" : "Cần làm ngay: không có việc nào" }), ...urgent),
       onboardingWidget,
+      // Đợt A: the value card only ever counts real data, so it goes ABOVE the demo banner —
+      // "số liệu bên dưới gồm cả dữ liệu demo" then says the truth about what follows it.
+      valueCard(stats),
       demoNotice(stats),
-      valueCard(),
       h("div", { class: "kpis" },
         kpi(stats.hot_leads_open || 0, "🔥 Lead nóng đang mở", "#/conversations?view=hot", (stats.hot_leads_open || 0) > 0, "Hội thoại chưa lưu trữ mà AI thấy khách muốn mua."),
         kpi(stats.messages_in_today, "Tin đến hôm nay", "#/conversations", false, "Tin khách nhắn từ 0 giờ hôm nay."),
@@ -66,7 +68,7 @@ async function viewDashboard() {
 
 // Demo data is hidden by default; the switch (admin) is saved per tenant and changes every number.
 function demoNotice(stats) {
-  return stats.show_demo ? h("div", { class: "banner info small", id: "demo-notice", text: "Đang hiện cả dữ liệu demo (mẫu chạy thử). Số liệu bên dưới gồm cả dữ liệu demo." }) : null;
+  return stats.show_demo ? h("div", { class: "banner info small", id: "demo-notice", text: "Đang hiện cả dữ liệu demo (mẫu chạy thử). Mọi số liệu và danh sách bên dưới gồm cả dữ liệu demo." }) : null;
 }
 function demoSwitch(stats) {
   const box = h("input", { type: "checkbox", id: "show-demo", checked: stats.show_demo ? "" : null, disabled: can("admin") ? null : true });
