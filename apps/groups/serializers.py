@@ -4,16 +4,22 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from apps.channels.identity import channel_identity
+
 from .models import GroupMessage, GroupReplyDraft, ZaloGroup
 
 
 class ZaloGroupSerializer(serializers.ModelSerializer):
     channel = serializers.PrimaryKeyRelatedField(read_only=True)
     channel_name = serializers.CharField(source="channel.name", read_only=True)
+    channel_identity = serializers.SerializerMethodField()
     # Annotated by ``ZaloGroupViewSet.get_queryset``; 0/None when the row was built elsewhere
     # (e.g. the sync action's own response), so the field never breaks a serializer call.
     pending_drafts = serializers.SerializerMethodField()
     last_sent_at = serializers.SerializerMethodField()
+
+    def get_channel_identity(self, obj) -> dict:
+        return channel_identity(obj.channel)
 
     def get_pending_drafts(self, obj) -> int:
         return getattr(obj, "pending_drafts", 0) or 0
@@ -28,6 +34,7 @@ class ZaloGroupSerializer(serializers.ModelSerializer):
             "id",
             "channel",
             "channel_name",
+            "channel_identity",
             "zalo_group_id",
             "name",
             "status",

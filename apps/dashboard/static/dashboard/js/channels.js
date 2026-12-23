@@ -62,6 +62,7 @@ async function viewChannels() {
         catch (e) { toast(e.message, "error"); }
       };
       const stopPersonal = async () => {
+        if (!await askConfirm(`Dừng khẩn cấp kênh “${ch.name}”?\n\nAI ngừng nhận và gửi tin trên kênh này ngay. Chỉ chủ tài khoản chạy lại được.`, { danger: true, okText: "Dừng kênh" })) return;
         const reason = await askText("Lý do dừng khẩn cấp kênh này (có thể để trống):", "");
         if (reason === null) return;
         try { await api(`/api/personal-channels/${ch.id}/emergency-stop/`, { method: "POST", body: { reason } }); toast("Đã dừng kênh."); viewChannels(); }
@@ -69,6 +70,7 @@ async function viewChannels() {
       };
       return h("article", { class: "card stack" },
         h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: ch.name }), chip(label("channel_type", ch.channel_type), "info"), originChip(ch.data_origin)),
+        personal ? h("div", { class: "row small channel-identity" }, roleChip(ch.identity), h("span", { class: "muted", text: nickText(ch.identity) || "Chưa có số điện thoại" })) : null,
         h("div", { class: "row small" }, chip(label("channel_status", ch.status), statusKind), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
         ch.last_error ? h("div", { class: "banner danger small", text: sessionExpired ? "Phiên đăng nhập Zalo đã hết hạn (Zalo đã đăng xuất, thường do số này mở Zalo Web/PC ở nơi khác). AI không nhận được tin nhắn cho tới khi chủ tài khoản bấm “Quét lại mã QR”." : ch.last_error }) : null,
         h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
@@ -78,9 +80,13 @@ async function viewChannels() {
           h("button", { class: "btn small", onclick: toggleMode, text: ch.mode === "auto" ? "Chuyển sang: chủ tự gửi" : "Chuyển sang: tự động gửi" }),
           personal && stopped && can("owner") && !sessionExpired ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
           personal && stopped && can("owner") ? h("a", { class: "btn small" + (sessionExpired ? " primary" : ""), href: `#/channels/${ch.id}/connect`, text: "Quét lại mã QR" }) : null,
-          personal && ch.status === "active" ? h("button", { class: "btn small danger", onclick: stopPersonal, text: "Dừng khẩn cấp kênh" }) : null,
-          ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small primary", href: `#/channels/${ch.id}/connect`, text: "Kết nối" }) : null,
-          can("owner") ? h("button", { class: "btn small ghost danger-text", onclick: removeChannel, text: "Xóa kênh" }) : null) : null);
+          ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small primary", href: `#/channels/${ch.id}/connect`, text: "Kết nối" }) : null) : null,
+        // Dangerous actions live apart from the everyday buttons, behind a fold, and each asks twice.
+        can("admin") && ((personal && ch.status === "active") || can("owner")) ? h("details", { class: "danger-zone small" },
+          h("summary", { text: "Thao tác nguy hiểm" }),
+          h("div", { class: "row" },
+            personal && ch.status === "active" ? h("button", { class: "btn small danger", onclick: stopPersonal, text: "Dừng khẩn cấp kênh" }) : null,
+            can("owner") ? h("button", { class: "btn small ghost danger-text", onclick: removeChannel, text: "Xóa kênh" }) : null)) : null);
     })));
   });
 }
@@ -91,9 +97,12 @@ function personaEditor(ch) {
   const cfg = ch.config || {};
   const role = h("select", {}, Object.entries(L.channel_speak_as).map(([v, t]) => h("option", { value: v, selected: v === (cfg.speak_as || "") ? true : null, text: t })));
   const name = h("input", { value: cfg.assistant_name || "", maxlength: 100, placeholder: "Ví dụ: AI - Trợ lý Thầy Sơn" });
+  const phone = h("input", { value: "", inputmode: "tel", maxlength: 20, placeholder: (ch.identity && ch.identity.phone_masked) || "Ví dụ: 0983581369" });
   const save = async () => {
     try {
-      await api(`/api/channels/${ch.id}/persona/`, { method: "PATCH", body: { speak_as: role.value, assistant_name: name.value.trim() } });
+      const body = { speak_as: role.value, assistant_name: name.value.trim() };
+      if (phone.value.trim()) body.account_phone = phone.value.trim();
+      await api(`/api/channels/${ch.id}/persona/`, { method: "PATCH", body });
       toast("Đã lưu vai trò AI cho kênh này.");
       viewChannels();
     } catch (e) { toast(e.message, "error"); }
@@ -102,6 +111,7 @@ function personaEditor(ch) {
     h("div", { class: "stack" },
       h("div", { class: "field" }, h("label", { text: "AI trả lời với vai trò" }), role),
       h("div", { class: "field" }, h("label", { text: "Tên trợ lý trên kênh này (để trống = theo cài đặt chung)" }), name),
+      ch.channel_type === "zalo_personal" ? h("div", { class: "field" }, h("label", { text: "Số điện thoại của nick này (chỉ hiện dạng che, để trống = giữ nguyên)" }), phone) : null,
       h("p", { class: "muted small", text: "Trợ lý tư vấn khách: lần đầu xưng \"Tôi\", gọi \"Anh/Chị\" và tự giới thiệu bằng tên trợ lý; sau đó xưng Em/Anh/Cháu/Tôi theo ngữ cảnh và tên lưu trong danh bạ." }),
       h("button", { class: "btn small primary", onclick: save, text: "Lưu" })));
 }

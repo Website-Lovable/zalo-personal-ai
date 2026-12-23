@@ -390,3 +390,6 @@ label.check input { width: 20px; height: 20px; flex: none; }
 .skill-total { font-size: 18px; }
 .try-preview { max-height: none; }
 .why-reasons { margin: 0; padding-left: 18px; }
+.channel-identity { gap: 8px; align-items: center; }
+.danger-zone { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--danger); }
+.danger-zone > summary { color: var(--danger); cursor: pointer; min-height: 44px; display: flex; align-items: center; }

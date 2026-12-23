@@ -17,6 +17,8 @@ from django.db.models import Max
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.channels.identity import channel_identity
+
 logger = logging.getLogger(__name__)
 
 LEVELS = ("off", "ok", "warn", "bad")
@@ -85,6 +87,7 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
         row = {
             "id": ch.pk,
             "name": ch.name,
+            "identity": channel_identity(ch),
             "channel_type": ch.channel_type,
             "status": ch.status,
             "mode": ch.mode,

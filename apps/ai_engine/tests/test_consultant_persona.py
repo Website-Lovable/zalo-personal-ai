@@ -90,7 +90,9 @@ def test_owner_channel_has_no_first_contact_hint(tenant_a):
 
 def test_persona_api_merges_config_and_audits(client_a, consult_channel):
     url = f"/api/channels/{consult_channel.id}/persona/"
-    assert client_a.get(url).json() == {"speak_as": "consultant", "assistant_name": NAME}
+    body = client_a.get(url).json()
+    assert body["speak_as"] == "consultant" and body["assistant_name"] == NAME
+    assert body["identity"]["role_label"] == "Nick trợ lý (khách)"
     r = client_a.patch(url, {"assistant_name": "AI - Trợ lý Cô Lan"}, format="json")
     assert r.status_code == 200, r.content
     consult_channel.refresh_from_db()

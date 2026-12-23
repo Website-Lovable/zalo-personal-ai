@@ -105,8 +105,9 @@ async function viewHealth() {
       ? h("div", { class: "list" }, data.channels.items.map((r) => h("div", { class: "list-item health-row", "data-level": r.level, "data-channel": r.id },
           h("div", { class: "row spread" },
             h("strong", { class: "ellipsis", text: r.name }),
+            roleChip(r.identity),
             levelChip(r.level, r.level === "ok" ? "Đang chạy" : null)),
-          h("div", { class: "muted small", text: label("channel_type", r.channel_type) + " · " + label("channel_status", r.status) + " · " + label("mode", r.mode) +
+          h("div", { class: "muted small", text: label("channel_type", r.channel_type) + (r.identity && r.identity.phone_masked ? " · " + r.identity.phone_masked : "") + " · " + label("channel_status", r.status) + " · " + label("mode", r.mode) +
             " · Tin đến gần nhất: " + ago(r.last_inbound_at) }),
           r.problem ? h("p", { class: "small", text: r.problem + (r.since ? " Từ: " + fmtTime(r.since) + "." : "") }) : null,
           r.fix_href && can("admin") ? h("a", { class: "btn small" + (r.level === "bad" ? " primary" : ""), href: r.fix_href, text: r.fix || "Xem kênh" }) : null)))

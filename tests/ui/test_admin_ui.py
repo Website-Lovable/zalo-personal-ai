@@ -155,6 +155,7 @@ def test_dangerous_action_asks_in_a_dialog_and_cancel_keeps_data(ui, shop):
     owner, channel, _ = shop
     page = ui(owner)
     page.goto(page.base + "#/channels")
+    page.get_by_text("Thao tác nguy hiểm").first.click()
     page.get_by_role("button", name="Xóa kênh").first.click()
     dialog = page.locator("dialog.dialog")
     dialog.wait_for()
