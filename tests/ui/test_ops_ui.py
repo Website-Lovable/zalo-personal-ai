@@ -135,7 +135,7 @@ def test_operator_area_is_separate_and_only_for_platform_staff(ui, owner):
     staff = UserFactory(tenant=owner.tenant, role="owner", is_staff=True)
     page = ui(staff)
     page.get_by_role("link", name="Quản trị nền tảng").click()
-    page.get_by_role("link", name="Sức khỏe nền tảng").click()
+    page.get_by_role("link", name="Sức khỏe", exact=True).click()
     page.wait_for_url("**#/operator/health")
     expect(page.locator("main")).to_contain_text("Zalo phụ rớt")
     assert page.js_errors == []
