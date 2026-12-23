@@ -365,6 +365,20 @@ def test_sync_without_channel_covers_every_personal_channel(client_a, tenant_a):
     assert ZaloGroup.objects.filter(tenant=tenant_a, name="HAPAM", channel=ch2).exists()
 
 
+def test_sync_answers_400_with_a_reason_when_the_zalo_session_expired(client_a, tenant_a):
+    """Phiên Zalo hết hiệu lực phải ra lỗi 400 có lời giải thích, không phải 500."""
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+
+    FakePersonalAdapter.reset()
+    ChannelFactory(tenant=tenant_a, channel_type="zalo_personal", name="Kênh Zalo")
+    FakePersonalAdapter.restrict_next_sync("session_expired")
+
+    response = client_a.post("/api/groups/sync/")
+
+    assert response.status_code == 400, response.content
+    assert "Quét lại mã QR" in response.json()["detail"]
+
+
 def test_sync_reports_the_channel_it_could_not_read(client_a, tenant_a):
     from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
 
