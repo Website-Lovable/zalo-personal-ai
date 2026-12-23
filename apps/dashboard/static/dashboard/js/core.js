@@ -120,7 +120,8 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
 };
 // dirty: the user typed into a field on the current page; live events must not redraw it.
-const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false };
+// imp: platform staff is looking at one customer's UI ("xem với tư cách khách"), read-only.
+const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false, imp: null };
 
 class ApiError extends Error {
   constructor(status, data) {
@@ -151,16 +152,32 @@ async function refreshAccess() {
   return true;
 }
 
+const IMP_EXIT_PATH = "/api/operator/impersonate/exit/";
+const IMP_READ_ONLY = "Đang xem với tư cách khách: chế độ chỉ đọc, không gửi tin, không đổi cài đặt, không xóa, không thanh toán.";
+
 async function api(path, opts = {}, retried = false) {
-  if (!state.access && state.refresh && !retried) await refreshAccess();
+  const method = (opts.method || "GET").toUpperCase();
+  // Read-only mode: stop the write here as well, so the button says why without a round trip.
+  // The server refuses it too (ImpersonationMiddleware) — this is only the friendlier message.
+  if (state.imp && !["GET", "HEAD", "OPTIONS"].includes(method) && path !== IMP_EXIT_PATH) {
+    throw new ApiError(403, { detail: IMP_READ_ONLY });
+  }
+  if (!state.imp && !state.access && state.refresh && !retried) await refreshAccess();
   const headers = { Accept: "application/json" };
   // A FormData body (file upload) goes as it is: the browser sets its own multipart
   // Content-Type with the boundary, which we must not overwrite.
   const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
   if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
-  if (state.access) headers.Authorization = "Bearer " + state.access;
+  if (state.imp) headers.Authorization = "Bearer " + state.imp.access;
+  else if (state.access) headers.Authorization = "Bearer " + state.access;
   const body = opts.body === undefined ? undefined : isForm ? opts.body : JSON.stringify(opts.body);
   const res = await fetch(path, { method: opts.method || "GET", headers, body });
+  // An expired "view as customer" token is never refreshed (there is no refresh token for it):
+  // the look simply ends and the staff account comes back.
+  if (res.status === 401 && state.imp) {
+    exitImpersonation({ expired: true });
+    throw new ApiError(401, { detail: "Phiên xem với tư cách khách đã hết hạn." });
+  }
   if (res.status === 401 && !retried && (await refreshAccess())) return api(path, opts, true);
   if (res.status === 401) { logout(); throw new ApiError(401, { detail: "Phiên đăng nhập đã hết hạn." }); }
   const text = await res.text();
@@ -173,6 +190,7 @@ const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
 const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
 
 function logout() {
+  if (state.imp) return exitImpersonation();
   // Revoke the refresh token on the server (best effort) so a copied token stops working.
   if (state.refresh) {
     fetch("/api/auth/logout/", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: state.refresh }) }).catch(() => {});
@@ -182,10 +200,55 @@ function logout() {
   render();
 }
 
+// --- "Xem với tư cách khách" (platform staff, read-only) -----------------------------
+function closeWS() {
+  if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; setLive(false); }
+}
+// Enter: mint a short-lived read-only token for that tenant's owner and reload the whole app
+// with it, so every screen shows exactly what the customer sees.
+async function enterImpersonation(tenant) {
+  const r = await api("/api/operator/tenants/" + tenant.id + "/impersonate/", { method: "POST" });
+  state.imp = { access: r.access, tenant_name: r.tenant_name, tenant_id: r.tenant_id, username: r.username };
+  closeWS();
+  state.quota = null; quotaLoadedAt = 0;
+  location.hash = "#/";
+  try {
+    await boot();
+  } catch (e) {
+    state.imp = null;
+    throw e;
+  }
+  toast("Đang xem với tư cách " + r.tenant_name + " — chỉ đọc.");
+}
+// Leave: write the audit entry with the customer's token, then come back to the staff account.
+async function exitImpersonation(opts = {}) {
+  const imp = state.imp;
+  state.imp = null;
+  if (imp && !opts.expired) {
+    fetch(IMP_EXIT_PATH, { method: "POST", keepalive: true, headers: { Authorization: "Bearer " + imp.access } }).catch(() => {});
+  }
+  state.access = null; state.quota = null; quotaLoadedAt = 0;
+  closeWS();
+  location.hash = "#/operator";
+  await boot();
+  toast(opts.expired
+    ? "Phiên xem với tư cách khách đã hết hạn, đã quay lại tài khoản của bạn."
+    : "Đã thoát chế độ xem với tư cách khách.");
+}
+function impBanner() {
+  if (!state.imp) return null;
+  const out = h("button", { class: "btn small", text: "Thoát" });
+  out.addEventListener("click", () => exitImpersonation().catch((e) => toast(e.message, "error")));
+  return h("div", { class: "banner warn", role: "status" },
+    h("strong", { text: "Đang xem với tư cách " + state.imp.tenant_name }),
+    h("span", { class: "grow small", text: "Chế độ chỉ đọc: không gửi tin, không đổi cài đặt, không xóa, không thanh toán." }),
+    out);
+}
+
 // --- Real-time notifications --------------------------------------------------------
 let wsRetry = 0;
 async function connectWS() {
-  if (!state.me || state.ws) return;
+  if (!state.me || state.ws || state.imp) return;
   let ticket;
   try { ticket = await api("/api/notifications/ticket/", { method: "POST" }); } catch (e) { return scheduleWS(); }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -283,11 +346,11 @@ function shell(title, body) {
     h("a", { class: "btn ghost small search-btn", href: "#/search", title: "Tìm kiếm (phím /)", "aria-label": "Tìm kiếm" }, icon("search")),
     planBar(),
     h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
-    h("button", { class: "btn ghost small", onclick: logout, text: "Đăng xuất" }));
+    h("button", { class: "btn ghost small", onclick: logout, text: state.imp ? "Thoát xem khách" : "Đăng xuất" }));
   const stop = state.stats && state.stats.emergency_stop
     ? h("div", { class: "banner danger" }, h("strong", { text: "AI đang dừng khẩn cấp." }), h("span", { class: "grow", text: "Không có tin nào được AI tự gửi." }), can("admin") ? h("button", { class: "btn small", onclick: resumeAI, text: "Bật lại AI" }) : null)
     : null;
-  return h("div", { class: "shell" }, top, nav, h("main", { class: "stack" }, stop, body));
+  return h("div", { class: "shell" }, top, nav, h("main", { class: "stack" }, impBanner(), stop, body));
 }
 
 // Everything waiting for a person, shown as one number on "Việc cần làm".

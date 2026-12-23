@@ -78,6 +78,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.accounts.middleware.TenantMiddleware",
+    # "Xem với tư cách khách" (operator): refuses every write made with such a token.
+    "apps.accounts.impersonation.ImpersonationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -178,6 +180,9 @@ REST_FRAMEWORK = {
 # 0 = ignore X-Forwarded-For entirely (direct exposure, local dev).
 TRUSTED_PROXY_COUNT = int(env("TRUSTED_PROXY_COUNT", "0"))
 REST_FRAMEWORK["NUM_PROXIES"] = TRUSTED_PROXY_COUNT or None
+
+# "Xem với tư cách khách" (Quản trị nền tảng): how long one read-only look lasts, in minutes.
+IMPERSONATION_MINUTES = int(env("IMPERSONATION_MINUTES", "30"))
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(env("JWT_ACCESS_MINUTES", "30"))),

@@ -43,6 +43,16 @@ urlpatterns = [
         views.OperatorTenantDetailView.as_view(),
         name="operator-tenant-detail",
     ),
+    path(
+        "operator/tenants/<int:pk>/impersonate/",
+        views.OperatorImpersonateView.as_view(),
+        name="operator-tenant-impersonate",
+    ),
+    path(
+        "operator/impersonate/exit/",
+        views.OperatorImpersonateExitView.as_view(),
+        name="operator-impersonate-exit",
+    ),
     path("operator/payments/", OperatorPaymentsView.as_view(), name="operator-payments"),
     *router.urls,
 ]

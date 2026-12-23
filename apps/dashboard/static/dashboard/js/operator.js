@@ -3,6 +3,8 @@
  * which load in order from app.html; app.js loads last and starts the app. */
 "use strict";
 
+const IMP_MINUTES_TEXT = "một phiên ngắn (mặc định 30 phút)";
+
 async function viewOperator() {
   current = null;
   await page("Quản trị nền tảng", async () => {
@@ -43,12 +45,19 @@ async function viewOperator() {
       try { await api(`/api/operator/tenants/${t.id}/`, { method: "DELETE", body: { confirm_name: typed.trim() } }); toast("Đã xóa tenant " + t.name + "."); viewOperator(); }
       catch (e) { toast(e.message, "error"); }
     };
+    // Read-only look at the customer's own UI. No password of theirs is used or changed.
+    const viewAs = async (t) => {
+      if (!await askConfirm(`Xem giao diện của “${t.name}” với tư cách khách?\n\nBạn sẽ thấy đúng màn hình và dữ liệu riêng tư của họ trong ${IMP_MINUTES_TEXT}, ở chế độ CHỈ ĐỌC: không gửi tin Zalo, không đổi cài đặt, không xóa, không thanh toán. Lần vào và lần thoát đều được ghi nhật ký.`, { okText: "Xem với tư cách khách" })) return;
+      try { await enterImpersonation(t); }
+      catch (e) { toast(e.message, "error"); }
+    };
     const actionsCell = (t) => t.protected
       ? h("td", { class: "muted small", text: "Tài khoản quản trị" })
       : h("td", {}, h("div", { class: "row" },
           t.is_active
             ? h("button", { class: "btn small ghost", text: "Vô hiệu hóa", "aria-label": "Vô hiệu hóa " + t.name, onclick: () => setActive(t, false) })
             : h("button", { class: "btn small", text: "Kích hoạt lại", "aria-label": "Kích hoạt lại " + t.name, onclick: () => setActive(t, true) }),
+          h("button", { class: "btn small ghost", text: "Xem với tư cách khách", "aria-label": "Xem giao diện của " + t.name + " với tư cách khách", onclick: () => viewAs(t) }),
           h("a", { class: "btn small ghost", href: `#/operator/tenants/${t.id}/skills`, text: "Kỹ năng AI", "aria-label": "Kỹ năng AI của " + t.name }),
           h("button", { class: "btn small ghost danger-text", text: "Xóa", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) })));
     const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
