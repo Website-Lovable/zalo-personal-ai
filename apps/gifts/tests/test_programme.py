@@ -141,14 +141,13 @@ def test_a_gift_sent_only_to_a_test_group_can_be_used_again(monkeypatch):
 
     """Anh Sơn 17/12: nhóm TEST thì được dùng lại quà; chỉ nhóm khách thật mới khóa món đó."""
     FakePersonalAdapter.reset()
-    # Lượt quà chỉ đăng quanh 9h; không chốt giờ thì test chỉ đạt khi chạy trước 9h sáng.
-    nine = timezone.localtime().replace(hour=9, minute=0)
-    monkeypatch.setattr(tasks.timezone, "localtime", lambda *a, **k: nine)
     group = _group()
     group.is_test = True
     group.save(update_fields=["is_test"])
     post = _approved_post(group)
     item = _first_item(post)
+    # Lượt quà chỉ đăng đúng ngày của ô đó, lúc 9h; không chốt đồng hồ thì test đỏ giả.
+    _pin_slot_day(monkeypatch, post)
     tasks.post_gift_slot(post.slot)
     item.gift.refresh_from_db()
     assert item.gift.posted_count == 0  # không khóa vì chỉ vào nhóm thử
@@ -292,6 +291,18 @@ def _first_item(post):
     return post.items.select_related("gift").first()
 
 
+def _pin_slot_day(monkeypatch, post, hour=9, minute=0):
+    """Giả lập đồng hồ máy đúng ngày + giờ của ô đó (V5.20-1 chỉ cho đăng đúng ngày)."""
+    from apps.gifts import tasks
+
+    day = tasks.slot_date(post)
+    when = timezone.localtime().replace(
+        year=day.year, month=day.month, day=day.day, hour=hour, minute=minute
+    )
+    monkeypatch.setattr(tasks.timezone, "localtime", lambda *a, **k: when)
+    return when
+
+
 def test_post_to_group_mentions_everyone_and_signs_with_the_group_name():
     FakePersonalAdapter.reset()
     group = _group()
@@ -332,8 +343,7 @@ def test_a_post_is_skipped_and_the_owner_told_when_the_machine_missed_nine(monke
     from apps.gifts import tasks
 
     monkeypatch.setattr(tasks.services, "notify_owner", lambda tenant, text: notices.append(text))
-    late = timezone.localtime().replace(hour=11, minute=30)
-    monkeypatch.setattr(tasks.timezone, "localtime", lambda *a, **k: late)
+    _pin_slot_day(monkeypatch, post, hour=11, minute=30)
     tasks.post_gift_slot(post.slot)
 
     post.refresh_from_db()

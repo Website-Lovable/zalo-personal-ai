@@ -596,6 +596,12 @@ if GIFT_PROGRAMME_ENABLED:
         "task": "apps.gifts.tasks.post_gift_saturday",
         "schedule": _gift_crontab(minute=0, hour=9, day_of_week=6),
     }
+    # 9h20 mỗi ngày: rà lượt đã qua ngày mà chưa đăng rồi báo chủ, để một lượt lỡ không trôi
+    # qua trong im lặng như thứ Bảy 19/12/2026 (máy tắt cả ngày, không ai được báo).
+    CELERY_BEAT_SCHEDULE["gifts-sweep-missed"] = {
+        "task": "apps.gifts.tasks.sweep_missed_slots",
+        "schedule": _gift_crontab(minute=20, hour=9),
+    }
     # 15h chiều thứ Hai: nhắn anh link duyệt cả 3 bài của chính tuần đó.
     CELERY_BEAT_SCHEDULE["gifts-weekly-approval"] = {
         "task": "apps.gifts.tasks.prepare_weekly_approval",
