@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
 from common.audit import log_action
-from common.limits import PAID_TIERS, TIER_DISPLAY, get_limits
+from common.limits import PAID_TIERS, TIER_DISPLAY, feature_state, get_limits
 from common.tenancy import get_request_tenant
 
 from . import health, templates_industry
@@ -216,6 +216,7 @@ def quota(tenant) -> dict:
         "tier": tier,
         "tier_name": TIER_DISPLAY.get(tier, tier),
         "items": items,
+        "features": feature_state(tenant),
         "nudge": bool(near and upgrade_to),
         "nudge_text": (
             f"Bạn đã dùng {near[0]['pct']}% hạn mức {near[0]['name']} của gói "

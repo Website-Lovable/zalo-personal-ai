@@ -5,9 +5,14 @@
 
 const START_STEPS = ["industry", "profile", "channel", "alerts", "try"];
 
-// Card on "Hôm nay" while the setup is not finished.
+// Card on "Hôm nay": open while the setup is not finished, one folded line once it is done.
 function startCard(ob) {
-  if (!ob || ob.all_done || ob.dismissed || !can("admin")) return null;
+  if (!ob || ob.dismissed || !can("admin")) return null;
+  if (ob.all_done) {
+    return h("details", { class: "card start-done", id: "start-card", "data-done": "1" },
+      h("summary", { text: "✓ Đã cài đặt xong 5/5 bước" }),
+      h("ol", { class: "steps" }, ob.steps.map((s) => h("li", { class: "done" }, h("a", { href: "#/start?step=" + (START_STEPS.indexOf(s.id) + 1), text: "✓ " + s.label })))));
+  }
   const next = ob.steps.findIndex((s) => !s.done);
   const hide = h("button", { class: "btn ghost small", text: "Ẩn" });
   hide.addEventListener("click", async () => {

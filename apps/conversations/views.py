@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
 from apps.ai_engine import control
+from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
 from common.tenancy import TenantScopedViewSet, get_request_tenant
 
@@ -60,6 +61,11 @@ class ConversationViewSet(TenantScopedViewSet):
             last_is_ai=Subquery(last.values("is_ai_generated")[:1]),
             last_type=Subquery(last.values("message_type")[:1]),
         )
+        # Demo conversations stay out of the inbox unless the tenant turned them on ("Hôm nay").
+        if "data_origin" not in self.request.query_params:
+            qs = hide_demo_in_lists(self, qs, self.get_tenant())
+        if self.request.query_params.get("open") in ("1", "true"):
+            qs = qs.filter(status__in=[Conversation.Status.ACTIVE, Conversation.Status.PAUSED])
         view = self.request.query_params.get("view", "")
         if view == "mine":
             qs = qs.filter(assigned_to=self.request.user)
@@ -187,7 +193,8 @@ class PendingOwnerSendViewSet(
     queryset = PendingOwnerSend.objects.select_related("conversation__contact", "reply_to")
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        tenant = get_request_tenant(self.request)
+        return hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
 
     def _handle(self, request, new_status, audit_action):
         item = self.get_object()

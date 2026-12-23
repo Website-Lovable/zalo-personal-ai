@@ -70,6 +70,7 @@ function inboxRow(c) {
       h("strong", { class: "ellipsis grow", text: c.contact_name || "#" + c.contact }),
       h("span", { class: "small muted nowrap", text: fmtTime(c.last_message_at) })),
     h("div", { class: "preview ellipsis", text: previewText(c) }),
+    c.channel_identity && nickText(c.channel_identity) ? h("div", { class: "nick-line small muted ellipsis", title: "Tài khoản Zalo nhận cuộc trò chuyện này", text: "Qua nick: " + nickText(c.channel_identity) }) : null,
     h("div", { class: "row tags" },
       c.channel_identity && c.channel_identity.role ? roleChip(c.channel_identity) : null,
       unanswered ? chip("Chưa trả lời", "warn") : null,
@@ -108,7 +109,7 @@ async function renderInboxList() {
   const q = conversationQuery.trim();
   let data;
   try {
-    data = await api("/api/conversations/?status=active&page_size=30" + (inboxView ? "&view=" + inboxView : "") + (q ? "&search=" + encodeURIComponent(q) : ""));
+    data = await api("/api/conversations/?open=1&page_size=30" + (inboxView ? "&view=" + inboxView : "") + (q ? "&search=" + encodeURIComponent(q) : ""));
   } catch (e) { if (mine === inboxListSeq) results.replaceChildren(errorBox(e)); return; }
   if (mine !== inboxListSeq) return; // a newer search already answered
   const box = h("div", { class: "inbox-rows" }, data.results.map(inboxRow));
@@ -182,6 +183,8 @@ function chatView(id, conv, msgs, contact) {
         h("a", { class: "btn small ghost back-link", href: "#/conversations", "aria-label": "Quay lại danh sách hội thoại", text: "← Danh sách" }),
         h("a", { href: "#/contacts/" + contact.id, class: "grow ellipsis" }, h("strong", { text: contact.display_name })),
         conv.is_hot_lead ? chip("🔥 Lead nóng", "danger") : null, originChip(conv.data_origin)),
+      conv.channel_identity && nickText(conv.channel_identity)
+        ? h("div", { class: "row small muted nick-line" }, h("span", { text: "Qua nick: " + nickText(conv.channel_identity) }), roleChip(conv.channel_identity)) : null,
       h("div", { class: "row" }, chip(label("relationship", contact.relationship_type)), chip(label("reply_permission", contact.reply_permission)), chip(label("consent", contact.consent_status), contact.has_consent ? "ok" : "")),
       conv.assigned_to ? h("div", { class: "row small muted" }, h("span", { text: "Phụ trách: " }), h("strong", { text: conv.assigned_to_name || conv.assigned_to })) : null,
       conv.human_takeover ? h("div", { class: "banner warn small", text: "Đang có người tiếp quản" + (conv.takeover_until ? " đến " + fmtTime(conv.takeover_until) : "") + ". AI không trả lời." }) : null,
