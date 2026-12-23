@@ -40,6 +40,8 @@ class AIControlSerializer(serializers.ModelSerializer):
             "handoff_style",
             "speak_as",
             "assistant_name",
+            "group_owner_display",
+            "group_owner_title",
             "updated_at",
         ]
         read_only_fields = [

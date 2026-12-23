@@ -47,10 +47,17 @@ def group_owner_name(tenant, group=None) -> str:
     """How the assistant refers to its owner in this group, title included when set.
 
     ``ZaloGroup.owner_display`` replaces the saved owner name ("Nguyễn Thế Sơn" -> "Anh Sơn")
-    for groups only; the 1-1 channel keeps the name saved in Cài đặt › Hồ sơ chủ.
+    for groups only; the 1-1 channel keeps the name saved in Cài đặt › Hồ sơ chủ. A group that
+    sets neither half falls back to the tenant's group defaults, so turning a new group on
+    cannot greet customers with the wrong name (23/12/2026, group VXS).
     """
-    owner = (getattr(group, "owner_display", "") or "").strip() or _owner_name(tenant)
-    title = (getattr(group, "owner_title", "") or "").strip()
+    control = AIControl.for_tenant(tenant)
+    owner = (
+        (getattr(group, "owner_display", "") or "").strip()
+        or control.group_owner_display.strip()
+        or _owner_name(tenant)
+    )
+    title = (getattr(group, "owner_title", "") or "").strip() or control.group_owner_title.strip()
     return f"{owner} {title}" if title else owner
 
 

@@ -21,7 +21,7 @@ Rules state the owner's intent; examples are illustrations, not templates (Phầ
 
 from __future__ import annotations
 
-BRAIN_VERSION = "V5.20"
+BRAIN_VERSION = "V5.21"
 
 
 def version_at_least(version: str) -> bool:

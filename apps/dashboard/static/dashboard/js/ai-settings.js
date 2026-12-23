@@ -54,6 +54,8 @@ async function aiTabProfile() {
   const c = {
     speak_as: select("speak_as", L.speak_as, control.speak_as || "owner"),
     assistant_name: h("input", { id: "assistant_name", value: control.assistant_name || "", placeholder: "Ví dụ: Trợ lý AI của Cô Ưng Quyên" }),
+    group_owner_display: h("input", { id: "group_owner_display", value: control.group_owner_display || "", maxlength: 100, placeholder: "Ví dụ: Anh Sơn" }),
+    group_owner_title: h("input", { id: "group_owner_title", value: control.group_owner_title || "", maxlength: 100, placeholder: "Ví dụ: GĐKD Học Viện AI" }),
     handoff: select("handoff_style", L.handoff_style, control.handoff_style || "natural"),
     disclose: h("input", { type: "checkbox", id: "disclose", checked: control.disclose_ai_when_asked ? true : null }),
   };
@@ -70,9 +72,12 @@ async function aiTabProfile() {
     h("div", { class: "card stack" }, h("h2", { text: "Vai trò của AI" }),
       field("AI trả lời với vai trò", c.speak_as),
       field("Tên trợ lý (khi trả lời với vai trò trợ lý)", c.assistant_name),
+      field("Trong nhóm Zalo, trợ lý gọi bạn là", c.group_owner_display),
+      field("Chức danh của bạn trong nhóm Zalo", c.group_owner_title),
+      h("p", { class: "muted small", text: "Hai ô trên chỉ dùng trong nhóm Zalo, không đổi cách xưng hô khi nhắn riêng. Nhóm nào đã đặt riêng thì giữ cài đặt của nhóm đó." }),
       field("Khi nào AI chuyển cho bạn duyệt", c.handoff),
       h("label", { class: "check", for: "disclose" }, c.disclose, "Khi khách hỏi thật lòng, trợ lý nói mình là trợ lý AI của bạn"),
-      can("owner") ? saveButton("Lưu vai trò", () => api("/api/ai/control/", { method: "PATCH", body: { speak_as: c.speak_as.value, assistant_name: c.assistant_name.value.trim(), handoff_style: c.handoff.value, disclose_ai_when_asked: c.disclose.checked } }))
+      can("owner") ? saveButton("Lưu vai trò", () => api("/api/ai/control/", { method: "PATCH", body: { speak_as: c.speak_as.value, assistant_name: c.assistant_name.value.trim(), group_owner_display: c.group_owner_display.value.trim(), group_owner_title: c.group_owner_title.value.trim(), handoff_style: c.handoff.value, disclose_ai_when_asked: c.disclose.checked } }))
         : h("p", { class: "muted small", text: "Chỉ chủ tài khoản đổi được vai trò của AI." })));
 }
 
