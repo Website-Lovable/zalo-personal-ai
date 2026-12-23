@@ -21,5 +21,9 @@ celerybeat-schedule
 .vscode/
 !.env.production.example
 backups/
+.deploy.lock
+.deploy-migration-pending
+.deployed-tag
+.deployed-tag.*
 deploy/monitoring/secrets/*
 !deploy/monitoring/secrets/README.md

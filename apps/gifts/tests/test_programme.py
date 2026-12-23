@@ -136,11 +136,14 @@ def test_post_text_only_uses_the_gift_row_and_never_writes_at_all_itself():
     assert "triệu" not in text and "%" not in text
 
 
-def test_a_gift_sent_only_to_a_test_group_can_be_used_again():
+def test_a_gift_sent_only_to_a_test_group_can_be_used_again(monkeypatch):
     from apps.gifts import tasks
 
     """Anh Sơn 17/12: nhóm TEST thì được dùng lại quà; chỉ nhóm khách thật mới khóa món đó."""
     FakePersonalAdapter.reset()
+    # Lượt quà chỉ đăng quanh 9h; không chốt giờ thì test chỉ đạt khi chạy trước 9h sáng.
+    nine = timezone.localtime().replace(hour=9, minute=0)
+    monkeypatch.setattr(tasks.timezone, "localtime", lambda *a, **k: nine)
     group = _group()
     group.is_test = True
     group.save(update_fields=["is_test"])

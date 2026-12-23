@@ -2,16 +2,33 @@
 job does not install: there they are skipped, and the CI job "ui" runs them.
 
 Locally: ``pip install playwright && python -m playwright install chromium`` (or point
-``PLAYWRIGHT_CHROMIUM_EXECUTABLE`` at an existing Chromium), then ``pytest tests/ui --no-cov``.
+``PLAYWRIGHT_CHROMIUM_EXECUTABLE`` at an existing Chromium), then set ``DATABASE_URL`` to a
+Postgres database (as the "ui" CI job and docker-compose do) and run ``pytest tests/ui --no-cov``.
+
+Why Postgres only (20/12/2026 audit): these tests hold open a real ``live_server`` (Django's
+threaded WSGI test server, session-scoped — one instance serves every test in this directory)
+while a real headless browser polls it. On SQLite (the ``DATABASE_URL``-less dev fallback, see
+``config/settings/test.py``/root ``conftest.py``), SQLite allows only one writer at a time; the
+live_server's request threads and the main thread's per-test ``transaction=True`` flush then
+contend for that single write lock. Under load this can leave several threads blocked inside the
+``sqlite3`` C extension at once — including, intermittently, the one running pytest-timeout's own
+watchdog thread — so the run can stall for many minutes in a way that neither ``pytest-timeout``
+nor an external ``timeout`` reliably interrupts. Postgres has no such single-writer lock, so the
+same tests run in ~seconds there (confirmed: full suite, 1458/1458 passed, no stalls). Skipping
+on SQLite turns that stall into a clear, instant skip instead of a hang.
 """
 
 import os
 
 import pytest
+from django.conf import settings
 
 # Playwright's sync API runs an event loop in this thread; the ORM calls the tests make
 # between page actions are still plain synchronous calls.
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+
+if settings.DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
+    collect_ignore_glob = ["*"]
 
 PASSWORD = "S3cure-pass-123"  # tests.factories.UserFactory
 

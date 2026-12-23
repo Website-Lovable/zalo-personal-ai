@@ -12,7 +12,9 @@ async function viewDashboard() {
       can("admin") ? api("/api/ops/quota/").catch(() => null) : Promise.resolve(null),
     ]);
     setStats(stats);
-    const kpi = (value, text, href, alert) => h(href ? "a" : "div", { class: "card kpi list-item" + (alert ? " alert" : ""), href }, h("div", { class: "value", text: typeof value === "string" ? value : fmtNum(value) }), h("div", { class: "label", text }));
+    // `help` says in one line what the number counts and where it is counted from.
+    const kpi = (value, text, href, alert, help) => h(href ? "a" : "div", { class: "card kpi list-item" + (alert ? " alert" : ""), href, title: help || null },
+      h("div", { class: "value", text: typeof value === "string" ? value : fmtNum(value) }), h("div", { class: "label", text }), help ? h("div", { class: "help", text: help }) : null);
     const control = can("admin") && !stats.emergency_stop
       ? h("div", { class: "card row spread" }, h("div", { class: "grow" }, h("h2", { text: "Dừng khẩn cấp" }), h("p", { class: "muted small", text: "Tắt ngay mọi tin AI tự gửi trên tất cả kênh." })), h("button", { class: "btn danger", onclick: emergencyStop, text: "Dừng AI" }))
       : null;
@@ -23,7 +25,7 @@ async function viewDashboard() {
     // V6.0 GĐ4: the 5-step setup replaces the old 4-item checklist.
     const onboardingWidget = startCard(onboarding);
     const work = stats.work_total || 0;
-    const workCard = h("a", { class: "card work-cta" + (work ? " alert" : " calm"), href: "#/work" },
+    const workCard = h("a", { class: "card work-cta" + (work ? " alert" : " calm compact"), href: "#/work" },
       h("div", { class: "value", text: work ? fmtNum(work) : "✓" }),
       h("div", { class: "grow" },
         h("strong", { text: work ? "việc đang chờ bạn" : "Không có việc nào chờ bạn" }),
@@ -34,31 +36,46 @@ async function viewDashboard() {
              stats.pending_group_drafts ? stats.pending_group_drafts + " tin nhóm" : null].filter(Boolean).join(" · ")
           : "AI đang tự trả lời. Việc mới sẽ hiện ở đây." })),
       h("span", { class: "muted", text: "›" }));
+    // "Cần làm ngay" comes first: waiting work, then anything that stops the AI answering.
+    const urgent = [workCard, healthBanner || restricted, healthBanner ? null : idle, quota ? quotaCard(quota, { compact: true }) : null].filter(Boolean);
     return h("div", { class: "stack" },
+      h("section", { class: "stack today-now", id: "today-now", "aria-label": "Cần làm ngay" },
+        h("h2", { class: "today-now-title", text: work || urgent.length > 1 ? "Cần làm ngay" : "Cần làm ngay: không có việc nào" }), ...urgent),
       onboardingWidget,
-      healthBanner,
-      quota ? quotaCard(quota, { compact: true }) : null,
-      healthBanner ? null : restricted,
-      healthBanner ? null : idle,
-      workCard,
+      demoNotice(stats),
       valueCard(),
       h("div", { class: "kpis" },
-        kpi(stats.hot_leads_open || 0, "🔥 Lead nóng đang mở", "#/conversations?view=hot", (stats.hot_leads_open || 0) > 0),
-        kpi(stats.messages_in_today, "Tin đến hôm nay", "#/conversations"),
-        kpi(stats.ai_auto_sent_today, "AI tự trả lời hôm nay", can("team_lead") ? "#/analytics" : null),
-        kpi(stats.conversations_taken_over, "Đang tiếp quản", "#/conversations?view=takeover")),
+        kpi(stats.hot_leads_open || 0, "🔥 Lead nóng đang mở", "#/conversations?view=hot", (stats.hot_leads_open || 0) > 0, "Hội thoại chưa lưu trữ mà AI thấy khách muốn mua."),
+        kpi(stats.messages_in_today, "Tin đến hôm nay", "#/conversations", false, "Tin khách nhắn từ 0 giờ hôm nay."),
+        kpi(stats.ai_auto_sent_today, "AI tự trả lời hôm nay", can("team_lead") ? "#/analytics" : null, false, "Tin AI tự gửi từ 0 giờ hôm nay, không tính tin chờ duyệt."),
+        kpi(stats.conversations_taken_over, "Đang tiếp quản", "#/conversations?view=takeover", false, "Hội thoại chưa lưu trữ mà người đang trả lời, AI im lặng.")),
       h("details", { class: "card more-stats" },
         h("summary", { text: "Số liệu khác" }),
         h("div", { class: "kpis" },
-          kpi(stats.conversations_assigned || 0, "Hội thoại có nhân viên", "#/conversations"),
-          kpi(stats.contacts_with_consent + "/" + stats.contacts, "Liên hệ đồng ý liên hệ", "#/contacts"),
-          kpi(stats.channels_active + "/" + stats.channels, "Kênh hoạt động", can("admin") ? "#/channels" : null),
-          kpi(stats.my_pending_approvals || 0, "Tin chờ duyệt giao cho tôi", "#/approvals"))),
+          kpi(stats.conversations_assigned || 0, "Hội thoại có nhân viên", "#/conversations", false, "Hội thoại chưa lưu trữ đã giao cho một nhân viên."),
+          kpi(stats.contacts_with_consent + "/" + stats.contacts, "Liên hệ đồng ý liên hệ", "#/contacts", false, "Số liên hệ đã đồng ý / tổng số liên hệ."),
+          kpi(stats.channels_active + "/" + stats.channels, "Kênh hoạt động", can("admin") ? "#/channels" : null, false, "Kênh Zalo đang chạy / tổng số kênh."),
+          kpi(stats.my_pending_approvals || 0, "Tin chờ duyệt giao cho tôi", "#/approvals", false, "Một phần của \"việc đang chờ bạn\" ở trên, chỉ phần giao cho tài khoản này."))),
       control,
+      demoSwitch(stats),
       h("div", { class: "grid-2" },
         h("div", { class: "card" }, h("h2", { text: "Tin nhắn 7 ngày" }), messageChart(data)),
         h("div", { class: "card" }, h("h2", { text: "Hoạt động gần đây" }), activityList(activity.results))));
   });
+}
+
+// Demo data is hidden by default; the switch (admin) is saved per tenant and changes every number.
+function demoNotice(stats) {
+  return stats.show_demo ? h("div", { class: "banner info small", id: "demo-notice", text: "Đang hiện cả dữ liệu demo (mẫu chạy thử). Số liệu bên dưới gồm cả dữ liệu demo." }) : null;
+}
+function demoSwitch(stats) {
+  const box = h("input", { type: "checkbox", id: "show-demo", checked: stats.show_demo ? "" : null, disabled: can("admin") ? null : true });
+  box.checked = !!stats.show_demo;
+  box.addEventListener("change", async () => {
+    try { await api("/api/dashboard/preferences/", { method: "PATCH", body: { show_demo: box.checked } }); await loadStats(); viewDashboard(); }
+    catch (e) { box.checked = !box.checked; toast(e.message, "error"); }
+  });
+  return h("label", { class: "card demo-toggle small muted", for: "show-demo", title: "Dữ liệu demo là dữ liệu mẫu chạy thử, luôn tách khỏi khách thật." }, box, h("span", { text: "Hiện dữ liệu demo (mặc định ẩn)" }));
 }
 
 function messageChart(data) {

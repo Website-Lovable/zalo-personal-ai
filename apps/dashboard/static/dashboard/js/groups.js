@@ -20,10 +20,10 @@ const limitText = (g) =>
 
 // Trang chia 3 mục để mỗi lần chỉ thấy một việc: "Tin chờ duyệt" (việc hằng ngày), "Nhóm" (danh sách
 // + công tắc, có thể hàng trăm nhóm nên mỗi nhóm chỉ một dòng, bấm mới mở chi tiết) và "Quà tặng"
-// (chương trình quà, ít khi động tới).
+// (chương trình quà, ít khi động tới; mục này chỉ hiện khi tenant có chương trình quà).
 let groupMainTab = "drafts";
 let groupStatusFilter = "";
-const GROUP_MAIN_TABS = [["drafts", "Tin trả lời"], ["groups", "Danh sách nhóm"], ["gifts", "Quà tặng"]];
+const GROUP_MAIN_TABS = [["drafts", "Tin chờ duyệt"], ["groups", "Nhóm"], ["gifts", "Quà tặng"]];
 
 async function viewGroups() {
   current = { live: (ev) => { if (ev.type === "group.updated" || ev.type === "group_draft.created" || ev.type === "group_draft.updated") viewGroups(); } };
@@ -45,26 +45,21 @@ async function viewGroups() {
       : groupMainTab === "gifts" ? giftSection(programme)
       : groupDraftSection(counts, drafts, allGroups, byId);
     return h("div", { class: "stack" },
-      groupPageHeader(allGroups, pending, groupsPage.count ?? allGroups.length, programme),
+      groupOverview(allGroups),
+      groupMainTabs(pending, groupsPage.count ?? allGroups.length, programme),
       body);
   });
 }
 
-function groupPageHeader(allGroups, pending, groupCount, programme) {
+function groupMainTabs(pending, groupCount, programme) {
   const labels = {
-    drafts: `Tin trả lời${pending ? ` (${fmtNum(pending)} chờ)` : ""}`,
-    groups: `Danh sách nhóm (${fmtNum(groupCount)})`,
+    drafts: `Tin chờ duyệt${pending ? ` (${fmtNum(pending)})` : ""}`,
+    groups: `Nhóm (${fmtNum(groupCount)})`,
     gifts: "Quà tặng" + (programme && programme.program && !programme.program.posts_enabled ? " · đang dừng" : ""),
   };
-  const tabs = h("div", { class: "tabs", role: "group", "aria-label": "Mục của trang Nhóm Zalo" },
+  return h("div", { class: "tabs", role: "group", "aria-label": "Mục của trang Nhóm Zalo" },
     GROUP_MAIN_TABS.filter(([k]) => k !== "gifts" || programme).map(([k]) =>
       h("button", { class: "btn small", "aria-pressed": String(groupMainTab === k), onclick: () => { groupMainTab = k; viewGroups(); }, text: labels[k] })));
-  const search = h("input", { type: "search", placeholder: "Tìm nhóm theo tên…", value: groupQuery, "aria-label": "Tìm nhóm theo tên" });
-  search.addEventListener("input", debounce(() => { groupQuery = search.value; if (groupMainTab !== "groups") { groupMainTab = "groups"; } viewGroups(); }, 300));
-  search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); groupQuery = search.value; if (groupMainTab !== "groups") { groupMainTab = "groups"; } viewGroups(); } });
-  return h("div", { class: "stack group-page-header" },
-    groupOverview(allGroups),
-    h("div", { class: "row group-header-row" }, h("div", { class: "grow" }, tabs), h("div", { class: "group-search-box" }, search)));
 }
 
 // Chương trình "Quà AI 9h thứ Ba - thứ Năm - thứ Bảy": lịch 3 bài của tuần, lượt xin quà, công tắc chung.
@@ -159,10 +154,14 @@ function groupOverview(groups) {
   const active = groups.filter((g) => g.status === "active");
   const auto = active.filter((g) => g.auto_send);
   const pending = groups.reduce((n, g) => n + (g.pending_drafts || 0), 0);
-  return h("div", { class: "group-strip card" },
-    stripStat(active.length, "đang chạy"),
-    stripStat(auto.length, "tự động gửi"),
-    stripStat(pending, "chờ duyệt", pending > 0));
+  // Nhóm bật Tự động gửi mà vẫn có tin chờ duyệt nghĩa là tin bị giữ lại, dễ bị bỏ quên (Đợt 4 UX).
+  const heldInAuto = auto.filter((g) => g.pending_drafts).length;
+  return h("div", { class: "stack-tight" },
+    h("div", { class: "group-strip card" },
+      stripStat(active.length, "đang chạy"),
+      stripStat(auto.length, "tự động gửi"),
+      stripStat(pending, "chờ duyệt", pending > 0)),
+    heldInAuto ? h("div", { class: "banner warn small", text: `${heldInAuto} nhóm đang bật Tự động gửi nhưng vẫn có tin bị giữ lại chờ duyệt. Xem lý do trên từng tin ở mục Tin chờ duyệt.` }) : null);
 }
 const stripStat = (n, text, alert) => h("div", { class: "strip-stat" + (alert ? " alert" : "") }, h("strong", { text: fmtNum(n) }), h("span", { text }));
 
@@ -183,9 +182,7 @@ function groupDraftSection(counts, drafts, groups, byId) {
   }[groupDraftTab];
   const list = drafts.results.length ? h("div", { class: "list" }, drafts.results.map(groupDraftCard)) : empty(emptyText);
   return h("section", { class: "stack", id: "group-drafts" },
-    h("div", { class: "draft-filters" },
-      tabs,
-      h("div", { class: "draft-group-filter" }, groupSelect)),
+    h("div", { class: "row group-filters" }, h("div", { class: "grow" }, tabs), groupSelect),
     filtered ? h("div", { class: "row small" }, chip("Đang xem nhóm: " + groupLabel(filtered), "info"),
       h("button", { class: "btn small ghost", onclick: () => { groupDraftGroup = ""; viewGroups(); }, text: "Bỏ lọc" })) : null,
     list,
@@ -196,21 +193,17 @@ const GROUP_STATUS_FILTERS = [["", "Tất cả"], ["active", "Đang chạy"], ["
 async function groupListSection(allGroups) {
   const syncBtn = can("admin") ? h("button", { class: "btn small", onclick: syncGroups, text: "Đồng bộ nhóm" }) : null;
   const countOf = (st) => (st ? allGroups.filter((g) => g.status === st).length : allGroups.length);
-  const filters = h("div", { class: "draft-status-tabs", role: "group", "aria-label": "Lọc nhóm theo trạng thái" },
+  const filters = h("div", { class: "tabs", role: "group", "aria-label": "Lọc nhóm theo trạng thái" },
     GROUP_STATUS_FILTERS.filter(([k]) => k === "" || k === groupStatusFilter || countOf(k) > 0).map(([k, t]) =>
       h("button", { class: "btn small", "aria-pressed": String(groupStatusFilter === k), onclick: () => { groupStatusFilter = k; viewGroups(); }, text: `${t} (${fmtNum(countOf(k))})` })));
-  const url = "/api/groups/?" + [groupQuery ? "search=" + encodeURIComponent(groupQuery) : "", groupStatusFilter ? "status=" + groupStatusFilter : ""].filter(Boolean).join("&");
-  let data;
-  try { data = await api(url); } catch (e) { return h("section", { class: "stack" }, h("div", { class: "row" }, h("div", { class: "grow" }, filters), syncBtn), errorBox(e)); }
-  const box = h("div", { class: "list" }, data.results.map(groupCard));
-  const emptyMsg = (groupQuery || groupStatusFilter) ? "Không có nhóm nào khớp." : "Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới.";
-  const results = data.results.length ? box : empty(emptyMsg);
+  const groupList = await searchableList({
+    placeholder: "Tìm nhóm theo tên…", query: () => groupQuery, setQuery: (q) => { groupQuery = q; },
+    url: (q) => "/api/groups/?" + [q ? "search=" + encodeURIComponent(q) : "", groupStatusFilter ? "status=" + groupStatusFilter : ""].filter(Boolean).join("&"),
+    row: groupCard, emptyText: (q) => (q || groupStatusFilter ? "Không có nhóm nào khớp." : "Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới."),
+  });
   return h("section", { class: "stack" },
-    h("div", { class: "draft-filters" }, filters, syncBtn),
-    groupQuery ? h("div", { class: "row small" }, chip("Tìm: " + groupQuery, "info"),
-      h("button", { class: "btn small ghost", onclick: () => { groupQuery = ""; viewGroups(); }, text: "Bỏ lọc" })) : null,
-    results,
-    data.results.length ? moreButton(box, data.next, groupCard) : null);
+    h("div", { class: "row" }, h("div", { class: "grow" }, filters), syncBtn),
+    groupList);
 }
 
 // Jump to the reply list, filtered to one group.

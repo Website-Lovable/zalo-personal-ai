@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from common.tenancy import TenantScopedSerializer
 
+from .identity import channel_identity, normalize_phone
 from .models import RISK_STATEMENT_TEXT, RISK_STATEMENT_VERSION, Channel, ChannelMode
 
 
@@ -12,6 +13,7 @@ class ChannelSerializer(TenantScopedSerializer):
     webhook_secret = serializers.CharField(write_only=True, required=False, allow_blank=True)
     has_access_token = serializers.SerializerMethodField()
     risk_acknowledged = serializers.SerializerMethodField()
+    identity = serializers.SerializerMethodField()
 
     class Meta:
         model = Channel
@@ -31,6 +33,7 @@ class ChannelSerializer(TenantScopedSerializer):
             "has_access_token",
             "token_expires_at",
             "risk_acknowledged",
+            "identity",
             "last_error",
             "connected_at",
             "data_origin",
@@ -47,8 +50,20 @@ class ChannelSerializer(TenantScopedSerializer):
             "updated_at",
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # The full phone number stays server-side; the UI only gets identity.phone_masked.
+        data["config"] = {
+            k: v for k, v in (data.get("config") or {}).items() if k != "account_phone"
+        }
+        return data
+
     def get_has_access_token(self, obj) -> bool:
         return bool(obj.access_token)
+
+    @extend_schema_field(serializers.DictField())
+    def get_identity(self, obj) -> dict:
+        return channel_identity(obj)
 
     @extend_schema_field(serializers.BooleanField())
     def get_risk_acknowledged(self, obj) -> bool:
@@ -131,3 +146,10 @@ class ChannelPersonaSerializer(serializers.Serializer):
         required=False,
     )
     assistant_name = serializers.CharField(max_length=100, allow_blank=True, required=False)
+    account_phone = serializers.CharField(max_length=20, allow_blank=True, required=False)
+
+    def validate_account_phone(self, value):
+        value = value.strip()
+        if value and not normalize_phone(value):
+            raise serializers.ValidationError("Số điện thoại không hợp lệ (9 đến 11 chữ số).")
+        return normalize_phone(value)

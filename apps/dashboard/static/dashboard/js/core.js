@@ -91,6 +91,9 @@ const ICONS = {
   image: "M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z",
   search: "M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z",
   gear: "M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4L10.7 6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z",
+  brain: "M12 2a5 5 0 0 0-4.8 3.6A4 4 0 0 0 4 9.5a4 4 0 0 0 1.3 3A5 5 0 0 0 7 17v3a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-3a5 5 0 0 0 1.7-4.5 4 4 0 0 0 1.3-3 4 4 0 0 0-3.2-3.9A5 5 0 0 0 12 2z",
+  wallet: "M21 7H3a1 1 0 0 0-1 1v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a1 1 0 0 0-1-1zm-4 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM5 5h14a1 1 0 0 1 1 1H4a1 1 0 0 1 1-1z",
+  help: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 16a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 12 18zm1-5.2V14h-2v-2.5a2 2 0 0 1 2-2 1.5 1.5 0 1 0-1.5-1.5H9.5a3.5 3.5 0 1 1 3.5 3.3z",
 };
 const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
 
@@ -151,9 +154,13 @@ async function refreshAccess() {
 async function api(path, opts = {}, retried = false) {
   if (!state.access && state.refresh && !retried) await refreshAccess();
   const headers = { Accept: "application/json" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  // A FormData body (file upload) goes as it is: the browser sets its own multipart
+  // Content-Type with the boundary, which we must not overwrite.
+  const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (state.access) headers.Authorization = "Bearer " + state.access;
-  const res = await fetch(path, { method: opts.method || "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+  const body = opts.body === undefined ? undefined : isForm ? opts.body : JSON.stringify(opts.body);
+  const res = await fetch(path, { method: opts.method || "GET", headers, body });
   if (res.status === 401 && !retried && (await refreshAccess())) return api(path, opts, true);
   if (res.status === 401) { logout(); throw new ApiError(401, { detail: "Phiên đăng nhập đã hết hạn." }); }
   const text = await res.text();
@@ -250,15 +257,16 @@ const NAV = [
   { href: "#/groups", name: "Nhóm Zalo", icon: "groups", badge: "pending_group_drafts", match: /^#\/groups/, desktop: true, min: "team_lead" },
   { href: "#/analytics", name: "Thống kê", icon: "chart", match: /^#\/analytics/, desktop: true, min: "team_lead" },
   { href: "#/health", name: "Sức khỏe hệ thống", icon: "pulse", match: /^#\/health/, desktop: true, min: "admin" },
-  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|start|help)/, desktop: true },
+  { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|start|help|plan)/, desktop: true },
   { href: "#/operator", name: "Quản trị nền tảng", icon: "shield", match: /^#\/operator/, desktop: true, staff: true },
-  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|health|settings|start|help|operator)/, mobile: true },
+  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|health|settings|start|help|plan|operator)/, mobile: true },
 ];
 // `staff` items (the platform operator area) are only for platform staff, never for a tenant.
 const navItems = () => NAV.filter((item) => (!item.min || can(item.min)) && (!item.staff || (state.me && state.me.is_staff)));
 let current = null; // { live(ev) } of the visible page
 
 function shell(title, body) {
+  loadQuota();
   const hash = location.hash || "#/";
   const nav = h("nav", { class: "nav", "aria-label": "Điều hướng chính" },
     h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icon.svg", alt: "" }), h("span", { text: "Trợ lý Zalo AI" })),
@@ -273,6 +281,7 @@ function shell(title, body) {
   const top = h("header", { class: "topbar" },
     h("div", { class: "title" }, h("h1", { class: "ellipsis", text: title }), h("div", { class: "tenant ellipsis", text: (state.tenant ? state.tenant.name : "") + (state.me ? " · " + state.me.username + " (" + label("role", state.me.role) + ")" : "") })),
     h("a", { class: "btn ghost small search-btn", href: "#/search", title: "Tìm kiếm (phím /)", "aria-label": "Tìm kiếm" }, icon("search")),
+    planBar(),
     h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
     h("button", { class: "btn ghost small", onclick: logout, text: "Đăng xuất" }));
   const stop = state.stats && state.stats.emergency_stop
@@ -287,7 +296,37 @@ function setStats(stats) {
   state.stats = stats;
   return stats;
 }
+// --- Plan bar (header): current plan + the busiest quota; feature locks come from the same call.
+let quotaLoadedAt = 0;
+function planBar() {
+  const q = state.quota;
+  if (!q) return h("a", { id: "plan-bar", class: "plan-bar hidden", href: "#/plan" });
+  const used = q.items.filter((i) => i.limit).sort((a, b) => (b.pct || 0) - (a.pct || 0));
+  const top = used.find((i) => i.key === "channels" || i.key === "groups") || used[0];
+  const level = used.some((i) => i.level === "bad") ? "bad" : used.some((i) => i.level === "warn") ? "warn" : "ok";
+  const tip = "Gói " + q.tier_name + ": " + used.map((i) => i.name + " " + fmtNum(i.used) + "/" + fmtNum(i.limit) + " (" + (i.pct || 0) + "%)").join(", ") + (q.nudge ? ". " + q.nudge_text : "");
+  return h("a", { id: "plan-bar", class: "plan-bar " + level, href: "#/plan", title: tip, "aria-label": tip },
+    h("strong", { text: q.tier_name }),
+    top ? h("span", { class: "plan-use", text: top.name + " " + fmtNum(top.used) + "/" + fmtNum(top.limit) }) : null,
+    level === "ok" ? null : h("span", { class: "plan-up", text: "Nâng cấp" }));
+}
+async function loadQuota(force) {
+  if (!force && Date.now() - quotaLoadedAt < 60000) return;
+  quotaLoadedAt = Date.now();
+  try {
+    state.quota = await api("/api/ops/quota/");
+    const old = document.getElementById("plan-bar");
+    if (old) old.replaceWith(planBar());
+  } catch (e) { /* the bar simply stays hidden */ }
+}
+// A feature above the plan: { allowed, hint } (hint = "Nâng cấp gói Pro để dùng").
+const featureLock = (key) => {
+  const f = state.quota && state.quota.features && state.quota.features[key];
+  return f && !f.allowed ? f : null;
+};
+
 async function loadStats() {
+  loadQuota();
   try {
     setStats(await api("/api/dashboard/stats/"));
     for (const el of document.querySelectorAll("[data-badge]")) {
@@ -360,6 +399,9 @@ const loading = () => h("div", { class: "stack" }, h("div", { class: "skeleton" 
 const empty = (text) => h("div", { class: "empty card flat", text });
 const errorBox = (e) => h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message });
 const chip = (text, kind) => h("span", { class: "chip " + (kind || ""), text });
+// Who is behind a channel: role chip ("Nick quản trị" / "Nick trợ lý (khách)") from the API's identity block.
+const roleChip = (id) => (id && id.role_label ? chip(id.role_label, id.role === "assistant" ? "warn" : "info") : null);
+const nickText = (id) => (id ? [id.nick_name, id.phone_masked].filter(Boolean).join(" · ") : "");
 const originChip = (o) => (o === "demo" ? chip("demo", "info") : null);
 
 async function page(title, build) {

@@ -14,9 +14,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from common.audit import log_action
+from common.limits import feature_state, has_feature
 from common.tenancy import get_request_tenant
 
-from . import analytics
+from . import analytics, prefs
 from .notifications import TICKET_MAX_AGE_SECONDS, make_ticket
 
 STAT_FIELDS = [
@@ -55,6 +57,30 @@ class StatsView(APIView):
     )
     def get(self, request):
         return Response(analytics.overview(get_request_tenant(request), request.user))
+
+
+class PreferencesView(APIView):
+    """Display preferences of the tenant. Anyone reads; owner/admin change (audited)."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "viewer"
+    write_role = "admin"
+
+    @extend_schema(tags=["dashboard"], responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        return Response({"show_demo": prefs.show_demo(get_request_tenant(request))})
+
+    @extend_schema(tags=["dashboard"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    def patch(self, request):
+        tenant = get_request_tenant(request)
+        value = request.data.get("show_demo")
+        if not isinstance(value, bool):
+            return Response({"show_demo": "Giá trị phải là true hoặc false."}, status=400)
+        prefs.set_show_demo(tenant, value)
+        log_action(
+            "dashboard.show_demo", tenant=tenant, request=request, changes={"show_demo": value}
+        )
+        return Response({"show_demo": value})
 
 
 class AnalyticsView(APIView):
@@ -102,6 +128,9 @@ class AnalyticsExportView(APIView):
         except ValueError:
             days = 30
         tenant = get_request_tenant(request)
+        if not has_feature(tenant, "analytics_export"):
+            info = feature_state(tenant)["analytics_export"]
+            return Response({"detail": info["hint"], "code": "plan_required"}, status=403)
         data = analytics.analytics(tenant, days)
         n = len(data["days"])
         buf = io.StringIO()
@@ -183,12 +212,14 @@ UI_PAGES = (
     "settings",
     "ai-settings",
     "account",
+    "plan",
     "operator",
     "kpi",
     "staff",
     "health",
     "start",
     "glossary",
+    "knowledge",
     "public",
 )
 UI_SCRIPTS = tuple(f"dashboard/js/{name}.js" for name in UI_PAGES) + ("dashboard/app.js",)

@@ -67,7 +67,7 @@ Quy trình phát hành:
 1. PR → CI (lint, test + e2e + perf trên PostgreSQL, sidecar, `security`, `deploy-config`).
 2. Merge vào `main` (cần GĐ duyệt) → `Release images` build và đẩy `ghcr.io/website-lovable/zalo-personal-ai:sha-<7 ký tự>` (+ sidecar). Việc này **không** đổi gì trên production.
 3. GĐ (hoặc người được giao) bấm **Actions → Deploy → Run workflow**, nhập tag. Môi trường GitHub `production` yêu cầu người duyệt. Workflow chép `docker-compose.prod.yml` + `deploy/` lên máy chủ rồi chạy `deploy/scripts/deploy.sh <tag>`:
-   sao lưu DB → migrate → `check --deploy` → khởi động bản mới → chờ `/readyz/` khỏe → smoke test. Không khỏe trong ~2 phút → **tự quay về tag trước**.
+   kiểm tra cấu hình → dừng dịch vụ ghi → sao lưu DB → migrate nếu cần → khởi động → kiểm tra readiness và smoke. Tag chỉ được xác nhận sau khi cả hai kiểm tra đạt. Nếu chưa chạy migration, lỗi readiness hoặc smoke sẽ kích hoạt quay lại tag đã xác nhận và kiểm tra lại. Khi đã thử migration, dùng quy trình phục hồi bên dưới.
 
 ## 5. Diễn tập trong sandbox (không phải máy chủ thật)
 
@@ -122,13 +122,6 @@ printf '%s' '<telegram bot token>' > deploy/monitoring/secrets/telegram_bot_toke
 # Sao lưu hằng ngày:  crontab -e  →  15 2 * * * cd /opt/zalo-ai && deploy/scripts/backup.sh
 ```
 
-Khôi phục từ bản sao lưu (chỉ khi cần, ví dụ migration hỏng dữ liệu):
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production stop web worker beat
-gunzip -c backups/zalo_ai-<thời điểm>.sql.gz | docker compose -f docker-compose.prod.yml \
-  --env-file .env.production exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-```
-(Khôi phục vào DB trống: tạo lại DB trước khi nạp.)
+Khi cần khôi phục từ bản sao lưu, dùng [runbook khôi phục và rollback](V7_RECOVERY.md). Runbook nạp và kiểm tra bản sao trong database riêng trước khi người vận hành quyết định chuyển ứng dụng sang database đó.
 
 Đổi secret: sửa `.env.production` rồi chạy lại Deploy với cùng tag. Lưu ý đổi `ENCRYPTION_KEY` làm token Zalo đã lưu không đọc được nữa (phải kết nối lại kênh).

@@ -14,13 +14,12 @@ const deleteUserButton = (u, after) => canDeleteUser(u) ? h("button", { class: "
 async function viewSettingsAccount() {
   current = null;
   await page("Tài khoản & người dùng", async () => {
-    const [tenant, users, plan, catalog, billing, orders] = await Promise.all([
+    const [tenant, users, plan, catalog, billing] = await Promise.all([
       api("/api/tenant/"),
       can("admin") ? api("/api/users/") : Promise.resolve({ results: [] }),
       api("/api/plan/"),
       loadPlans().catch(() => ({ plans: [] })),
       api("/api/billing/status/").catch(() => ({ online_payment: false })),
-      can("admin") ? api("/api/billing/orders/").catch(() => ({ results: [] })) : Promise.resolve({ results: [] }),
     ]);
     const name = h("input", { id: "tenant_name", value: tenant.name, disabled: can("owner") ? null : true });
     const ref = h("input", { id: "external_ref", value: tenant.external_ref || "", disabled: can("owner") ? null : true });
@@ -28,20 +27,8 @@ async function viewSettingsAccount() {
     save.addEventListener("click", async () => {
       try { state.tenant = await api("/api/tenant/", { method: "PATCH", body: { name: name.value, external_ref: ref.value } }); toast("Đã lưu."); } catch (e) { toast(e.message, "error"); }
     });
-    const tierLabel = { basic: "Base", pro: "Pro", enterprise: "Enterprise" };
-    const order = ["basic", "pro", "enterprise"];
+    const tierLabel = TIER_NAME;
     const online = !!billing.online_payment;
-    const upgradeCards = catalog.plans.filter((p) => order.indexOf(p.code) > order.indexOf(plan.tier)).map((p) => {
-      const requested = plan.requested_tier === p.code;
-      if (online) return planCard(p, { action: can("owner") ? h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: "Nâng cấp ngay" }) : null });
-      const btn = can("owner") ? h("button", { class: "btn block" + (requested ? "" : " primary"), text: requested ? "Đã gửi yêu cầu, gửi lại" : "Yêu cầu nâng cấp lên " + p.name }) : null;
-      if (btn) btn.addEventListener("click", async () => {
-        btn.disabled = true;
-        try { const r = await api("/api/plan/upgrade-request/", { method: "POST", body: { tier: p.code } }); toast(r.detail); viewSettingsAccount(); }
-        catch (e) { toast(e.message, "error"); btn.disabled = false; }
-      });
-      return planCard(p, { badge: requested ? "Đang chờ liên hệ" : null, badgeKind: "warn", action: btn });
-    });
     const usageBar = (used, max, label) => {
       const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
       const warn = pct >= 80;
@@ -58,11 +45,7 @@ async function viewSettingsAccount() {
         billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") }),
           online && can("owner") && plan.tier !== "basic" ? h("a", { class: "btn small", style: "margin-left:8px", href: "#/checkout/" + plan.tier, text: "Gia hạn" }) : null) : null,
         h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
-      upgradeCards.length ? h("div", { class: "card stack" }, h("h2", { text: "Nâng cấp gói" }),
-        h("div", { class: "plan-grid" }, upgradeCards), paymentNote(online),
-        !online && billing.reason && billing.reason.indexOf("chạy thử") >= 0 ? h("p", { class: "muted small", text: billing.reason }) : null,
-        h("a", { class: "small", href: "#/pricing", text: "Xem bảng giá đầy đủ" })) : null,
-      orders.results.length ? h("div", { class: "card" }, h("h2", { text: "Lịch sử thanh toán" }), paymentTable(orders.results)) : null,
+      h("a", { class: "btn block primary", id: "plan-link", href: "#/plan", text: "Xem gói, nâng cấp và lịch sử thanh toán" }),
       users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small" },
         h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"), deleteUserButton(u, viewSettingsAccount))))) : null);
   });
@@ -88,7 +71,7 @@ async function viewCheckout(tier) {
     const plan = cfg.plans.find((p) => p.code === tier);
     if (!plan || !plan.price_vnd) return h("div", { class: "card" }, h("p", { text: "Gói không hợp lệ." }), h("a", { href: "#/pricing", text: "← Bảng giá" }));
     if (!can("owner")) return h("div", { class: "banner warn", text: "Chỉ chủ tài khoản được thanh toán nâng cấp gói." });
-    if (!billing.online_payment) return h("div", { class: "card stack" }, h("p", { text: billing.reason || "Chưa hỗ trợ thanh toán trực tuyến." }), h("a", { class: "btn", href: "#/settings/account", text: "Gửi yêu cầu nâng cấp" }));
+    if (!billing.online_payment) return h("div", { class: "card stack" }, h("p", { text: billing.reason || "Chưa hỗ trợ thanh toán trực tuyến." }), h("a", { class: "btn", href: "#/plan", text: "Gửi yêu cầu nâng cấp" }));
     const months = select("co_months", Object.fromEntries(billing.month_options.map((m) => [String(m), m + " tháng"])), "1");
     const total = h("strong", { class: "plan-price", text: fmtVnd(plan.price_vnd) });
     months.addEventListener("change", () => { total.textContent = fmtVnd(plan.price_vnd * Number(months.value)); });
@@ -120,7 +103,7 @@ async function viewCheckout(tier) {
 async function viewBillingResult(code) {
   current = null;
   await page("Kết quả thanh toán", async () => {
-    if (code === "invalid") return h("div", { class: "card stack" }, h("div", { class: "banner danger", text: "Không xác thực được kết quả thanh toán. Nếu tài khoản đã bị trừ tiền, vui lòng liên hệ chúng tôi kèm thời điểm thanh toán." }), h("a", { class: "btn", href: "#/settings/account", text: "Về trang Tài khoản" }));
+    if (code === "invalid") return h("div", { class: "card stack" }, h("div", { class: "banner danger", text: "Không xác thực được kết quả thanh toán. Nếu tài khoản đã bị trừ tiền, vui lòng liên hệ chúng tôi kèm thời điểm thanh toán." }), h("a", { class: "btn", href: "#/plan", text: "Về Gói và thanh toán" }));
     let o = await api("/api/billing/orders/" + encodeURIComponent(code) + "/");
     for (let i = 0; i < 5 && o.status === "pending"; i++) { await new Promise((r) => setTimeout(r, 3000)); o = await api("/api/billing/orders/" + encodeURIComponent(code) + "/"); }
     if (o.status === "paid") { try { state.tenant = await api("/api/tenant/"); } catch (e) { /* keep old */ } }
@@ -138,6 +121,6 @@ async function viewBillingResult(code) {
         o.period_end ? h("dt", { text: "Hiệu lực đến" }) : null, o.period_end ? h("dd", { text: new Date(o.period_end).toLocaleDateString("vi-VN") }) : null),
       h("div", { class: "row" },
         o.status === "paid" ? null : h("a", { class: "btn primary", href: "#/checkout/" + o.tier, text: "Thử thanh toán lại" }),
-        h("a", { class: "btn", href: "#/settings/account", text: "Về trang Tài khoản" })));
+        h("a", { class: "btn", href: "#/plan", text: "Về Gói và thanh toán" })));
   });
 }

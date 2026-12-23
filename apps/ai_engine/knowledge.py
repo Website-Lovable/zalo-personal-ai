@@ -101,8 +101,13 @@ def _check_public(url: str) -> None:
             raise FetchError("địa chỉ không công khai")
 
 
-def fetch_text(url: str) -> str:
-    """The page's visible text, capped at AI_KNOWLEDGE_SITE_MAX_CHARS. Raises FetchError."""
+def fetch_bytes(url: str, max_bytes: int = MAX_BYTES) -> tuple[bytes, str]:
+    """The body of a public page and its encoding. Raises FetchError.
+
+    Redirects are followed by hand so every hop is checked against ``_check_public`` again:
+    a public address may redirect to a private one, and httpx's own redirect following would
+    hide that hop from the check.
+    """
     with httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
             _check_public(url)
@@ -118,16 +123,21 @@ def fetch_text(url: str) -> str:
                     body = b""
                     for chunk in response.iter_bytes():
                         body += chunk
-                        if len(body) > MAX_BYTES:
+                        if len(body) > max_bytes:
                             break
-                    encoding = response.encoding or "utf-8"
+                    return body[:max_bytes], response.encoding or "utf-8"
             except httpx.HTTPError as exc:
                 raise FetchError("không tải được trang") from exc
-            text = html_to_text(body[:MAX_BYTES].decode(encoding, errors="replace"))
-            if not text:
-                raise FetchError("trang không có chữ")
-            return text[: settings.AI_KNOWLEDGE_SITE_MAX_CHARS]
     raise FetchError("chuyển hướng quá nhiều lần")
+
+
+def fetch_text(url: str) -> str:
+    """The page's visible text, capped at AI_KNOWLEDGE_SITE_MAX_CHARS. Raises FetchError."""
+    body, encoding = fetch_bytes(url)
+    text = html_to_text(body.decode(encoding, errors="replace"))
+    if not text:
+        raise FetchError("trang không có chữ")
+    return text[: settings.AI_KNOWLEDGE_SITE_MAX_CHARS]
 
 
 def refresh(profile, force: bool = False) -> bool:

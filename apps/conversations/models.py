@@ -1,7 +1,15 @@
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from common.models import TenantScopedModel
+
+
+def takeover_active_q(now=None):
+    """Conversations a person is handling right now: flag set and not yet expired (an expired
+    takeover keeps ``human_takeover=True`` until released, so the flag alone over-counts)."""
+    now = now or timezone.now()
+    return Q(human_takeover=True) & (Q(takeover_until__isnull=True) | Q(takeover_until__gt=now))
 
 
 class Conversation(TenantScopedModel):
@@ -51,8 +59,6 @@ class Conversation(TenantScopedModel):
             return False
         if self.takeover_until is None:
             return True
-        from django.utils import timezone
-
         return self.takeover_until > (now or timezone.now())
 
 

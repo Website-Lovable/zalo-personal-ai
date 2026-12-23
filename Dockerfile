@@ -33,6 +33,9 @@ RUN --mount=type=secret,id=pip_ca,required=false \
     else pip install -r requirements.txt; fi
 
 COPY --chown=app:app . .
+# Make /app/media before the volume is mounted on it: Docker creates a missing mount point as
+# root, and the app runs as `app`, so every customer upload would fail to write.
+RUN mkdir -p /app/media && chown app:app /app/media
 USER app
 
 ARG GIT_SHA=dev

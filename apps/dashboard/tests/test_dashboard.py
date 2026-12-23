@@ -219,3 +219,100 @@ def test_model_events_are_broadcast(tenant_a):
     assert events[0]["conversation_id"] == conversation.pk
     assert "content" not in events[0]  # never the message text
     assert events[1]["type"] == "approval.created" and events[1]["status"] == "pending"
+
+
+# --- Đợt 2: demo toggle, one definition of "open", plan locks ---------------------------
+
+
+@pytest.fixture
+def demo_data(tenant_a):
+    channel = ChannelFactory(tenant=tenant_a, status="active")
+    contact = ContactFactory(channel=channel)
+    real = ConversationFactory(contact=contact, is_hot_lead=True)
+    demo = ConversationFactory(contact=contact, is_hot_lead=True, data_origin="demo")
+    paused = ConversationFactory(contact=contact, status="paused", human_takeover=True)
+    archived = ConversationFactory(contact=contact, status="archived", human_takeover=True)
+    MessageFactory(conversation=real)
+    MessageFactory(conversation=demo, data_origin="demo")
+    return real, demo, paused, archived
+
+
+@pytest.mark.django_db
+def test_demo_hidden_by_default_and_switchable(client_a, client_b, demo_data):
+    real, demo, *_ = demo_data
+    stats = client_a.get("/api/dashboard/stats/").json()
+    assert stats["show_demo"] is False and stats["hot_leads_open"] == 1
+    assert stats["messages_in_today"] == 1
+    assert client_a.get("/api/dashboard/analytics/?days=7").json()["messages"]["inbound"][-1] == 1
+    ids = [c["id"] for c in client_a.get("/api/conversations/?open=1").json()["results"]]
+    assert demo.id not in ids and real.id in ids
+
+    assert client_a.patch(
+        "/api/dashboard/preferences/", {"show_demo": True}, format="json"
+    ).json() == {"show_demo": True}
+    stats = client_a.get("/api/dashboard/stats/").json()
+    assert stats["show_demo"] is True and stats["hot_leads_open"] == 2
+    assert stats["messages_in_today"] == 2
+    ids = [c["id"] for c in client_a.get("/api/conversations/?open=1").json()["results"]]
+    assert demo.id in ids
+    # The setting belongs to one tenant only.
+    assert client_b.get("/api/dashboard/preferences/").json() == {"show_demo": False}
+
+
+@pytest.mark.django_db
+def test_preferences_validation_and_role(client_a, demo_data, tenant_a):
+    assert (
+        client_a.patch(
+            "/api/dashboard/preferences/", {"show_demo": "yes"}, format="json"
+        ).status_code
+        == 400
+    )
+    viewer = UserFactory(tenant=tenant_a, role="viewer")
+    from rest_framework.test import APIClient
+
+    c = APIClient()
+    c.force_authenticate(viewer)
+    assert c.get("/api/dashboard/preferences/").status_code == 200
+    assert (
+        c.patch("/api/dashboard/preferences/", {"show_demo": True}, format="json").status_code
+        == 403
+    )
+
+
+@pytest.mark.django_db
+def test_open_conversations_match_the_list(client_a, demo_data):
+    """Takeover / hot counts on "Hôm nay" and the inbox list (?open=1) use the same definition."""
+    stats = client_a.get("/api/dashboard/stats/").json()
+    listed = client_a.get("/api/conversations/?open=1&view=takeover").json()["results"]
+    assert stats["conversations_taken_over"] == len(listed) == 1  # paused counts, archived does not
+    hot = client_a.get("/api/conversations/?open=1&view=hot").json()["results"]
+    assert stats["hot_leads_open"] == len(hot)
+
+
+@pytest.mark.django_db
+def test_plan_lock_on_export(client_a, tenant_a):
+    quota = client_a.get("/api/ops/quota/").json()
+    lock = quota["features"]["analytics_export"]
+    assert lock["allowed"] is False and "Pro" in lock["hint"]
+    assert client_a.get("/api/dashboard/analytics/export/").status_code == 403
+    tenant_a.subscription_tier = "pro"
+    tenant_a.save()
+    assert client_a.get("/api/ops/quota/").json()["features"]["analytics_export"]["allowed"] is True
+    assert client_a.get("/api/dashboard/analytics/export/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_expired_takeover_is_not_counted(client_a, tenant_a):
+    ch = ChannelFactory(tenant=tenant_a)
+    contact = ContactFactory(channel=ch)
+    now = timezone.now()
+    ConversationFactory(
+        contact=contact, human_takeover=True, takeover_until=now - timedelta(hours=1)
+    )
+    live = ConversationFactory(
+        contact=contact, human_takeover=True, takeover_until=now + timedelta(minutes=10)
+    )
+    forever = ConversationFactory(contact=contact, human_takeover=True, takeover_until=None)
+    assert client_a.get("/api/dashboard/stats/").json()["conversations_taken_over"] == 2
+    rows = client_a.get("/api/conversations/?open=1&view=takeover").json()["results"]
+    assert {r["id"] for r in rows} == {live.id, forever.id}

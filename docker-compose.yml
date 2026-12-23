@@ -17,6 +17,7 @@ x-app: &app
     ZALO_CHANNEL_BACKEND: mock
     ZALO_PERSONAL_UNOFFICIAL_ENABLED: "false"
     AIVA_INTEGRATION_MODE: "off"
+    MEDIA_ROOT: /app/media
   env_file:
     - path: .env
       required: false
@@ -126,3 +127,4 @@ services:
 volumes:
   media:
   pgdata:
+  media:

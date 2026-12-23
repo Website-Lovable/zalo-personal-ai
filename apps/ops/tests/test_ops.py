@@ -454,3 +454,48 @@ def test_ops_beat_command_records_failures():
     assert beat.ok is False and beat.detail == {"error": "disk full"}
     with pytest.raises(CommandError):
         call_command("ops_beat", "backup", "--detail", "novalue")
+
+
+# --- Tenant monitor (Đợt 4) -------------------------------------------------------
+
+
+def test_tenant_monitor_requires_staff():
+    tenant = TenantFactory()
+    assert (
+        auth_client(UserFactory(tenant=tenant, role="owner")).get("/api/ops/tenants/").status_code
+        == 403
+    )
+    staff = UserFactory(tenant=tenant, role="owner", is_staff=True)
+    data = auth_client(staff).get("/api/ops/tenants/").json()
+    assert "summary" in data
+    assert "results" in data
+    assert data["summary"]["total"] >= 1
+
+
+def test_tenant_monitor_shows_level_and_usage():
+    t1 = TenantFactory(name="Normal Corp")
+    UserFactory(tenant=t1, role="owner")
+    ChannelFactory(tenant=t1, status="active")
+    t2 = TenantFactory(name="Down Corp")
+    UserFactory(tenant=t2, role="owner")
+    ChannelFactory(tenant=t2, status="disconnected")
+
+    staff = UserFactory(role="owner", is_staff=True)
+    data = auth_client(staff).get("/api/ops/tenants/").json()
+
+    by_name = {r["name"]: r for r in data["results"]}
+    assert by_name["Down Corp"]["level"] in ("bad", "warn", "idle")
+    assert by_name["Normal Corp"]["usage"]["channels"] >= 1
+    assert "channels" in by_name["Normal Corp"]["limits"]
+
+
+def test_tenant_monitor_sorts_bad_first():
+    TenantFactory(name="AAA Good", is_active=True)
+    bad = TenantFactory(name="ZZZ Bad", is_active=True)
+    ChannelFactory(tenant=bad, status="disconnected", name="broken")
+
+    staff = UserFactory(role="owner", is_staff=True)
+    data = auth_client(staff).get("/api/ops/tenants/").json()
+    names = [r["name"] for r in data["results"]]
+    # "ZZZ Bad" with a disconnected channel should come before "AAA Good"
+    assert names.index("ZZZ Bad") < names.index("AAA Good")

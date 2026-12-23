@@ -17,7 +17,11 @@ async function viewAnalytics() {
     const hotTotal = data.hot_leads_total || 0;
     const convCreated = (data.conversations || {}).created || [];
     const hotLeadsSeries = (data.hot_leads || {}).hot_leads || [];
-    const exportBtn = h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
+    await loadQuota();
+    const lock = featureLock("analytics_export");
+    const exportBtn = lock
+      ? h("button", { class: "btn small ghost", id: "export-locked", disabled: true, title: lock.hint, "aria-label": "Xuất CSV. " + lock.hint, text: "🔒 Xuất CSV" })
+      : h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
     const staffRows = (data.staff_stats || []).length
       ? h("table", { class: "data-table" },
           h("thead", {}, h("tr", {}, h("th", { text: "Nhân viên" }), h("th", { text: "Phụ trách" }), h("th", { text: "Đang xử lý" }), h("th", { text: "Đã lưu trữ" }), h("th", { text: "Lead nóng" }))),

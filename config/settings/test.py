@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 from .base import *  # noqa: F403
 
 SECRET_KEY = "test-only-secret-key-not-used-anywhere-else"  # noqa: S105
@@ -30,3 +33,6 @@ STT_BACKEND = "off"
 GROQ_API_KEY = ""
 # Quà gửi kèm file: tests nạp sẵn bản sao trong ứng dụng, không bao giờ gọi ra Drive.
 GIFT_FILE_FETCH_FROM_DRIVE = False
+
+# Uploads go to a throwaway folder: a test run must not leave files in the working tree.
+MEDIA_ROOT = Path(tempfile.gettempdir()) / "zalo-ai-test-media"

@@ -18,6 +18,7 @@ from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
 from apps.channels.models import Channel, ChannelType
+from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
 from common.tenancy import get_request_tenant
 
@@ -69,8 +70,12 @@ class ZaloGroupViewSet(
 
     def get_queryset(self):
         tenant = get_request_tenant(self.request)
+        # Cùng một nhóm Zalo thật có thể nằm trên nhiều kênh cá nhân của tenant (23/12/2026):
+        # chỉ giữ bản đầu tiên theo TÊN, và chỉ cho những nhóm đã có tên — nhóm chưa kịp lấy tên
+        # về thì tên rỗng, gộp theo tên sẽ nuốt mất hết trừ một nhóm.
         keep_ids = (
             ZaloGroup.objects.filter(tenant=tenant, channel__is_active=True)
+            .exclude(name="")
             .values("name")
             .annotate(keep_id=Min("id"))
             .values("keep_id")
@@ -78,7 +83,8 @@ class ZaloGroupViewSet(
         return (
             super()
             .get_queryset()
-            .filter(tenant=tenant, channel__is_active=True, id__in=Subquery(keep_ids))
+            .filter(tenant=tenant, channel__is_active=True)
+            .filter(Q(name="") | Q(id__in=Subquery(keep_ids)))
             .annotate(
                 pending_drafts=Count(
                     "drafts", filter=Q(drafts__status=GroupReplyDraft.Status.PENDING)
@@ -213,7 +219,8 @@ class GroupReplyDraftViewSet(
     action_roles = {"reject": "viewer", "send": "viewer", "counts": "viewer"}
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        tenant = get_request_tenant(self.request)
+        return hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
 
     @action(detail=False, methods=["get"])
     def counts(self, request):

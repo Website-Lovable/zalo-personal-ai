@@ -282,13 +282,8 @@ details.card[open] > summary { margin-bottom: 12px; }
 .fold > summary .btn { flex: none; }
 .group-row > summary { gap: 8px; }
 .gift-request { padding: 6px 0; border-bottom: 1px solid var(--border); }
-.group-page-header { gap: 8px; }
-.group-header-row { align-items: center; gap: 10px; flex-wrap: wrap; }
-.group-search-box { flex: none; }
-.group-search-box input[type="search"] { width: 220px; }
-.draft-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .draft-status-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.draft-group-filter { flex: none; margin-left: auto; }
+.group-filters { align-items: flex-start; }
 .group-filter { width: auto; max-width: 100%; min-width: 180px; }
 .group-target { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .group-target strong { font-size: 16px; }
@@ -300,10 +295,6 @@ details.card[open] > summary { margin-bottom: 12px; }
 @media (max-width: 640px) {
   .group-filter { width: 100%; }
   .group-strip { gap: 14px; }
-  .group-search-box { width: 100%; }
-  .group-search-box input[type="search"] { width: 100%; }
-  .draft-filters { flex-direction: column; align-items: stretch; }
-  .draft-group-filter { margin-left: 0; }
   .fold > summary { flex-wrap: wrap; }
 }
 
@@ -415,3 +406,65 @@ label.check input { width: 20px; height: 20px; flex: none; }
 .skill-total { font-size: 18px; }
 .try-preview { max-height: none; }
 .why-reasons { margin: 0; padding-left: 18px; }
+.channel-identity { gap: 8px; align-items: center; }
+.danger-zone { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--danger); }
+.danger-zone > summary { color: var(--danger); cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+
+/* Plan bar in the header */
+.plan-bar { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; text-decoration: none; background: var(--primary-soft); color: var(--primary); white-space: nowrap; }
+.plan-bar.warn { background: var(--warn-soft); color: var(--warn); }
+.plan-bar.bad { background: var(--danger-soft); color: var(--danger); }
+.plan-bar .plan-up { font-weight: 700; text-decoration: underline; }
+@media (max-width: 639px) { .plan-bar .plan-use { display: none; } }
+/* Hôm nay */
+.today-now { border-left: 4px solid var(--warn); }
+.kpi .help { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.start-done { padding: 8px 12px; }
+.demo-toggle { display: flex; gap: 8px; align-items: center; }
+
+/* Gói và thanh toán: comparison table, current plan column highlighted */
+table.plan-compare th.current, table.plan-compare td.current { background: var(--ok-soft); }
+table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child) { text-align: center; }
+.nick-line { gap: 6px; }
+
+.today-now-title { margin: 0; font-size: 16px; }
+.work-cta.compact { padding: 8px 14px; }
+.work-cta.compact .value { font-size: 20px; }
+#start-card > summary { cursor: pointer; list-style: none; }
+
+/* Đợt 4: Cài đặt groups */
+.settings-group { margin-bottom: 8px; }
+.settings-group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px 2px; }
+.settings-row { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.settings-icon { flex: none; width: 24px; height: 24px; color: var(--primary); display: flex; align-items: center; justify-content: center; }
+.settings-icon svg { width: 20px; height: 20px; }
+
+/* Đợt 4: Operator monitor */
+.monitor-list { display: flex; flex-direction: column; gap: 8px; }
+.monitor-card { padding: 12px 14px; }
+.monitor-card[data-level="bad"] { border-left: 4px solid var(--danger); }
+.monitor-card[data-level="warn"] { border-left: 4px solid var(--warn); }
+.monitor-card[data-level="idle"] { border-left: 4px solid var(--border); }
+.monitor-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.monitor-reason { margin-top: 4px; }
+.monitor-stats { margin-top: 6px; flex-wrap: wrap; gap: 10px; }
+.mini-bars { gap: 10px; flex-wrap: wrap; }
+.mini-usage { display: flex; align-items: center; gap: 4px; min-width: 70px; }
+.mini-label { font-size: 11px; color: var(--muted); flex: none; width: 24px; }
+.mini-bar { width: 60px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.mini-fill { height: 100%; border-radius: 3px; background: var(--primary); transition: width .3s; }
+.mini-fill.warn { background: var(--warn); }
+.warn-text { color: var(--warn); }
+.danger-text { color: var(--danger); }
+
+/* Đợt 4: Operator table mobile */
+@media (max-width: 640px) {
+  .data-table { font-size: 12px; }
+  .data-table th, .data-table td { padding: 4px 4px 4px 0; }
+  .data-table .hide-mobile { display: none; }
+  .monitor-card .row { flex-wrap: wrap; }
+}
+/* Đợt 4: Settings mobile */
+@media (max-width: 640px) {
+  .settings-row { gap: 8px; min-height: 48px; }
+}
