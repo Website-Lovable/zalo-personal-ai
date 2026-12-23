@@ -219,6 +219,7 @@ UI_PAGES = (
     "health",
     "start",
     "glossary",
+    "knowledge",
     "public",
 )
 UI_SCRIPTS = tuple(f"dashboard/js/{name}.js" for name in UI_PAGES) + ("dashboard/app.js",)

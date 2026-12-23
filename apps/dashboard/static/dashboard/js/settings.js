@@ -26,6 +26,7 @@ function viewSettings() {
   current = null;
   const aiGroup = [
     ["#/settings/ai", "Trợ lý AI", "Hồ sơ, giọng nói, kiến thức riêng, kỹ năng AI", "brain"],
+    ["#/knowledge", "Kho tri thức của bạn", "Nối Google Drive, Notion, blog của bạn hoặc tải file lên", "image"],
     ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt", "check"],
   ];
   const bizGroup = [

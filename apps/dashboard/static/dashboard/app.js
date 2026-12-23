@@ -17,6 +17,7 @@ const ROUTES = [
   [/^#\/contact-groups\/(\d+)$/, viewContactGroup],
   [/^#\/leads(?:\?tab=(\w+))?$/, viewLeads],
   [/^#\/library(?:\?tab=(\w+))?$/, viewLibrary],
+  [/^#\/knowledge(?:\?tab=(\w+))?$/, viewKnowledge],
   [/^#\/search$/, viewSearch],
   [/^#\/contacts\/(\d+)$/, viewContact],
   [/^#\/channels(?:\?.*)?$/, viewChannels],

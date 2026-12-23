@@ -17,9 +17,14 @@ x-app: &app
     ZALO_CHANNEL_BACKEND: mock
     ZALO_PERSONAL_UNOFFICIAL_ENABLED: "false"
     AIVA_INTEGRATION_MODE: "off"
+    MEDIA_ROOT: /app/media
   env_file:
     - path: .env
       required: false
+  # One media folder for web, worker and beat: a file a customer uploads through the web
+  # container must be readable by the worker that hands it over in Zalo.
+  volumes:
+    - media:/app/media
   depends_on:
     db:
       condition: service_healthy
@@ -121,3 +126,4 @@ services:
 
 volumes:
   pgdata:
+  media:
