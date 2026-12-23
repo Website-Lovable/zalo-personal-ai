@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import random
+from datetime import date, timedelta
 
 from celery import shared_task
 from django.conf import settings
@@ -25,6 +26,18 @@ logger = logging.getLogger(__name__)
 
 #: Sau mốc này (phút kể từ 9h00) thì không đăng nữa, chỉ báo chủ.
 LATE_MINUTES = 15
+
+#: Thứ trong tuần của mỗi ô, theo ``date.weekday()`` (thứ Hai = 0).
+SLOT_WEEKDAY = {
+    GiftPost.Slot.TUE: 1,
+    GiftPost.Slot.THU: 3,
+    GiftPost.Slot.SAT: 5,
+}
+
+
+def slot_date(post: GiftPost) -> date:
+    """Ngày lẽ ra phải đăng bài này."""
+    return post.week_start + timedelta(days=SLOT_WEEKDAY[post.slot])
 
 
 def _tenants_with_groups() -> list[Tenant]:
@@ -84,6 +97,18 @@ def prepare_weekly_approval() -> None:
 def post_gift_slot(slot: str) -> None:
     """9h thứ Hai hoặc thứ Năm: đăng bài đã duyệt vào mọi nhóm đang chạy + tự động gửi."""
     now = timezone.localtime()
+    if now.date().weekday() != SLOT_WEEKDAY[slot]:
+        # Beat chạy bù một lịch đã lỡ: hôm nay không phải ngày của ô này, mà "tuần này" đã sang
+        # tuần mới, nên đăng tiếp sẽ bốc nhầm bài của tuần sau (sự việc 21/12/2026). Bỏ lượt chạy,
+        # KHÔNG đụng vào bài - bài vẫn phải đi đúng ngày của nó.
+        logger.warning("Stray %s gift run on %s; ignored", slot, now.date())
+        for tenant in _tenants_with_groups():
+            services.notify_owner(
+                tenant,
+                f"Máy vừa gọi nhầm lượt quà {GiftPost.Slot(slot).label} vào hôm nay "
+                f"({now.strftime('%d/%m %H:%M')}) nên em bỏ qua. Bài vẫn giữ để đăng đúng ngày ạ.",
+            )
+        return
     late = now.hour > 9 or (now.hour == 9 and now.minute > LATE_MINUTES)
     week = week_start(now.date())
     for tenant in _tenants_with_groups():
@@ -168,6 +193,37 @@ def post_gift_thursday() -> None:
 @shared_task(ignore_result=True)
 def post_gift_saturday() -> None:
     post_gift_slot(GiftPost.Slot.SAT)
+
+
+@shared_task(ignore_result=True)
+def sweep_missed_slots() -> None:
+    """Rà lượt đã qua ngày mà chưa đăng: đánh dấu bỏ lượt và BÁO CHỦ, không im lặng.
+
+    19/12/2026 máy tắt cả ngày nên lượt quà ra mắt không chạy; vì ``post_gift_slot`` chưa từng
+    chạy hôm đó nên cũng chưa từng báo ai, bài cứ nằm im ở trạng thái đã duyệt. Vòng rà này là
+    con mắt thứ hai, không phụ thuộc vào beat của chính lượt đó.
+    """
+    today = timezone.localtime().date()
+    posts = GiftPost.objects.filter(
+        status__in=(GiftPost.Status.DRAFT, GiftPost.Status.APPROVED)
+    ).select_related("tenant")
+    for post in posts:
+        due = slot_date(post)
+        if due >= today:
+            continue
+        if post.status == GiftPost.Status.DRAFT:
+            reason = f"Lượt {due:%d/%m} trôi qua mà bài chưa được anh bấm duyệt."
+        else:
+            reason = f"Máy không chạy được lúc 9h ngày {due:%d/%m}, lượt này đã trôi qua."
+        post.status = GiftPost.Status.SKIPPED
+        post.skip_reason = reason[:200]
+        post.save(update_fields=["status", "skip_reason", "updated_at"])
+        logger.warning("Gift post %s was missed (due %s); marked skipped", post.pk, due)
+        services.notify_owner(
+            post.tenant,
+            f"Em báo muộn một việc: lượt quà {post.get_slot_display()} ngày {due:%d/%m} "
+            f"KHÔNG đăng được. Lý do: {reason}",
+        )
 
 
 @shared_task(ignore_result=True)

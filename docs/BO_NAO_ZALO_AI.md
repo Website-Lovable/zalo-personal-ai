@@ -3041,6 +3041,20 @@ hai tin, tin nào cũng chỉ có link.
 | V5.19-5 | Tin reply trong nhóm sau khi trao quà gọi "anh chị", không lặp tên đầy đủ của khách hai lần | code `apps/gifts/compose.py::delivered_in_group_text` |
 | V5.19-6 | Không bao giờ xoá trắng lý do một món quà gửi hỏng: tin reply trong nhóm chỉ ghi mốc thời gian, giữ nguyên ô ghi chú để còn lần ra lỗi | code `apps/gifts/services.py::confirm_in_group` |
 
+## Bổ sung V5.20 (23/12/2026): một lượt quà bị lỡ không được trôi qua trong im lặng
+
+Thứ Bảy 19/12/2026 là buổi gửi quà chính thức đầu tiên. Máy tắt từ chiều 18/12 đến sáng thứ Hai
+21/12 nên lượt đó KHÔNG hề chạy, và vì lệnh đăng chưa từng chạy nên cũng chưa từng báo ai: bài
+#B-015 cứ nằm im ở trạng thái đã duyệt, ô lý do bỏ lượt rỗng trơn. Rồi 36 giây sau khi máy bật
+lại, lịch thứ Bảy đã lỡ được chạy bù lúc 08:06 sáng thứ Hai; lúc này "tuần này" đã sang tuần mới
+nên nó bốc nhầm bài thứ Bảy của tuần sau (#M-007, đáng lẽ 26/12) và đăng luôn. Chốt chặn cũ chỉ
+chặn chạy MUỘN sau 9h15, không chặn chạy SỚM hay chạy NHẦM NGÀY.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.20-1 | Một lượt quà chỉ được đăng đúng ngày của ô đó. Gọi nhầm ngày (beat chạy bù sau khi máy bật lại) thì bỏ lượt chạy và báo chủ, tuyệt đối không bốc bài của tuần khác; bài vẫn giữ nguyên để đăng đúng ngày của nó | code `apps/gifts/tasks.py::post_gift_slot` + `SLOT_WEEKDAY` |
+| V5.20-2 | Mỗi sáng rà lại các lượt đã qua ngày mà chưa đăng: đánh dấu bỏ lượt, ghi rõ lý do và BÁO CHỦ - một lượt lỡ không bao giờ được trôi qua trong im lặng, kể cả khi máy tắt đúng hôm đó | code `apps/gifts/tasks.py::sweep_missed_slots` + beat `gifts-sweep-missed` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3193,6 +3207,7 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
 | V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |
+| V5.20-1..2 Lượt quà bị lỡ không trôi qua trong im lặng (23/12/2026): chỉ đăng đúng ngày của ô đó, gọi nhầm ngày thì bỏ lượt chạy và giữ nguyên bài; mỗi sáng rà lượt đã qua ngày mà chưa đăng rồi báo chủ | code `apps/gifts/tasks.py` (`post_gift_slot`, `sweep_missed_slots`), beat `gifts-sweep-missed` | (code, test_brain_v520.py) |
 | V5.19-1..6 Quà gửi đi là CHÍNH FILE (17/12/2026): file đi trước lời nhắn, file hỏng thì chỉ một tin có link, tên file bỏ dấu và sidecar nhận đủ đuôi quà, chưa có bài quà hay xin lại món cũ thì trả lời gọn một câu, lý do gửi hỏng không bị xoá trắng | code `apps/gifts` (`services.deliver_gift`, `files.file_name_for`), sidecar `ALLOWED_FILE_NAME` | (code, test_brain_v518.py) |
 
 ## Phụ lục B. V5.0 đòi nhưng code CHƯA làm (không coi là đang chạy)
