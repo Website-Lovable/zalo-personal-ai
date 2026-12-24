@@ -21,6 +21,7 @@ args = argparse.ArgumentParser()
 args.add_argument("--code", required=True)
 args.add_argument("--set", choices=("checks", "situations"), required=True)
 args.add_argument("--out", required=True)
+args.add_argument("--ids", default="", help="comma-separated case ids; empty runs the set")
 args = args.parse_args()
 
 here = Path(__file__).resolve().parent
@@ -197,6 +198,9 @@ def run(case, number):
 
 
 cases = CHECKS if args.set == "checks" else SITUATIONS
+if args.ids:
+    wanted = set(args.ids.split(","))
+    cases = [c for c in cases if c["id"] in wanted]
 out = Path(args.out)
 saved = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
 results = saved.get("cases", {})
