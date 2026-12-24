@@ -2,8 +2,10 @@
 
 import re
 from datetime import timedelta
+from unittest import mock
 
 import pytest
+from django.core.cache import cache
 from django.core.management import CommandError, call_command
 from django.test import override_settings
 from django.utils import timezone
@@ -55,7 +57,9 @@ def _owner_with_alert_target(**kwargs):
 
 def test_health_lists_each_channel_problem_with_a_fix():
     owner = UserFactory(role="owner")
-    ok = ChannelFactory(tenant=owner.tenant, status="active", name="Kênh chạy tốt")
+    ok = ChannelFactory(
+        tenant=owner.tenant, status="active", name="Kênh chạy tốt", connected_at=timezone.now()
+    )
     MessageFactory(conversation=ConversationFactory(contact=ContactFactory(channel=ok)))
     down = ChannelFactory(tenant=owner.tenant, status="disconnected", name="Kênh rớt")
     stopped = ChannelFactory(
@@ -64,7 +68,9 @@ def test_health_lists_each_channel_problem_with_a_fix():
         name="Kênh bị chặn",
         config={"auto_stopped": {"kind": "kicked", "at": "2026-12-07T08:00:00+00:00"}},
     )
-    quiet = ChannelFactory(tenant=owner.tenant, status="active", name="Kênh im")
+    quiet = ChannelFactory(
+        tenant=owner.tenant, status="active", name="Kênh im", connected_at=timezone.now()
+    )
 
     data = auth_client(owner).get("/api/ops/health/").json()
 
@@ -88,7 +94,12 @@ def test_health_finds_a_personal_account_that_lost_its_zalo_session(monkeypatch)
     except ImportError:  # pragma: no cover - personal package removed
         pytest.skip("personal Zalo package not installed")
     owner = UserFactory(role="owner")
-    channel = ChannelFactory(tenant=owner.tenant, channel_type="zalo_personal", name="Zalo phụ")
+    channel = ChannelFactory(
+        tenant=owner.tenant,
+        channel_type="zalo_personal",
+        name="Zalo phụ",
+        connected_at=timezone.now(),
+    )
     type(channel).objects.filter(pk=channel.pk).update(status="active")
     FakePersonalAdapter.live.discard(channel.pk)
     monkeypatch.setattr(
@@ -101,6 +112,7 @@ def test_health_finds_a_personal_account_that_lost_its_zalo_session(monkeypatch)
     assert row["level"] == "bad" and row["down_reason"] == "session_lost"
     assert "quét lại mã QR" in row["fix"]
     FakePersonalAdapter.live.add(channel.pk)
+    cache.clear()  # the probe result is cached for a few seconds (health.py)
     row = auth_client(owner).get("/api/ops/health/").json()["channels"]["items"][0]
     assert row["session_live"] is True and row["down_reason"] is None
 
@@ -260,10 +272,15 @@ def test_switched_off_kind_and_daily_cap(sent, django_capture_on_commit_callback
     assert not UrgentAlert.objects.exists()  # hot-lead alerts are off
 
     client = auth_client(owner)
-    with django_capture_on_commit_callbacks(execute=True):
-        assert client.post("/api/ops/alerts/test/").status_code == 200
-    with django_capture_on_commit_callbacks(execute=True):
-        client.post("/api/ops/alerts/test/")  # within the same second: same key, skipped
+    # The test alert's de-duplication key counts whole seconds, so two posts that happen to
+    # straddle a second boundary used to make this test fail at random: freeze the clock
+    # instead of racing it.
+    frozen = timezone.now()
+    with mock.patch("django.utils.timezone.now", return_value=frozen):
+        with django_capture_on_commit_callbacks(execute=True):
+            assert client.post("/api/ops/alerts/test/").status_code == 200
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post("/api/ops/alerts/test/")  # same second: same key, skipped
     UrgentAlert.objects.update(key="older")
     with django_capture_on_commit_callbacks(execute=True):
         client.post("/api/ops/alerts/test/")

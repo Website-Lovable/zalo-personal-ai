@@ -62,6 +62,29 @@ def test_groups_can_be_searched_by_name_or_zalo_id(client_a, tenant_a):
     assert [g["zalo_group_id"] for g in by_id["results"]] == ["g1"]
 
 
+def test_group_search_ignores_vietnamese_accents(client_a, tenant_a):
+    """Chủ tài khoản gõ không dấu ("hoc vien") vẫn phải ra nhóm có dấu."""
+    _group(tenant_a, zalo_group_id="g1", name="Nhóm chăm sóc học viên K12")
+    _group(tenant_a, zalo_group_id="g2", name="Khách hàng thân thiết")
+    plain = client_a.get("/api/groups/?search=hoc vien").json()
+    assert [g["zalo_group_id"] for g in plain["results"]] == ["g1"]
+    # Gõ có dấu, chữ hoa, và chỉ một phần tên cũng phải khớp như cũ.
+    assert client_a.get("/api/groups/?search=HỌC VIÊN").json()["count"] == 1
+    assert client_a.get("/api/groups/?search=than thiet").json()["count"] == 1
+    assert client_a.get("/api/groups/?search=khong co nhom nay").json()["count"] == 0
+
+
+def test_group_search_stays_inside_the_tenant(client_a, client_b, tenant_a, tenant_b):
+    _group(tenant_a, zalo_group_id="ga", name="Nhóm học viên của A")
+    _group(tenant_b, zalo_group_id="gb", name="Nhóm học viên của B")
+    assert [
+        g["zalo_group_id"] for g in client_a.get("/api/groups/?search=hoc vien").json()["results"]
+    ] == ["ga"]
+    assert [
+        g["zalo_group_id"] for g in client_b.get("/api/groups/?search=hoc vien").json()["results"]
+    ] == ["gb"]
+
+
 def test_enable_turns_a_group_active_and_stamps_who(client_a, tenant_a, owner_a):
     group = _group(tenant_a)
     response = client_a.post(f"/api/groups/{group.pk}/enable/")
@@ -311,6 +334,46 @@ def test_held_auto_send_draft_exposes_why_it_was_held(client_a, tenant_a):
     assert row["hold_reason"] == "Không gửi được: mất kết nối"
 
 
+def test_owner_can_set_how_the_assistant_introduces_itself(client_a, tenant_a):
+    """16/12/2026: tên trợ lý và chức danh của chủ đặt riêng cho từng nhóm."""
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, zalo_group_id="g-intro")
+
+    res = client_a.patch(
+        f"/api/groups/{group.id}/",
+        {"assistant_name": "AI SoNai", "owner_title": "GĐKD Học Viện AI"},
+        format="json",
+    )
+
+    assert res.status_code == 200
+    group.refresh_from_db()
+    assert group.assistant_name == "AI SoNai"
+    assert group.owner_title == "GĐKD Học Viện AI"
+
+
+def test_staff_cannot_change_how_the_assistant_introduces_itself(tenant_a, admin_a):
+    from conftest import auth_client
+
+    group = _group(tenant_a, status=GroupStatus.ACTIVE, zalo_group_id="g-intro-2")
+
+    res = auth_client(admin_a).patch(
+        f"/api/groups/{group.id}/", {"assistant_name": "Ai đó"}, format="json"
+    )
+
+    assert res.status_code == 403
+    group.refresh_from_db()
+    assert group.assistant_name == ""
+
+
+def test_patch_cannot_reach_another_tenants_group(client_a, tenant_b):
+    group = _group(tenant_b, status=GroupStatus.ACTIVE, zalo_group_id="g-other")
+
+    res = client_a.patch(f"/api/groups/{group.id}/", {"assistant_name": "X"}, format="json")
+
+    assert res.status_code == 404
+    group.refresh_from_db()
+    assert group.assistant_name == ""
+
+
 def test_sync_without_channel_covers_every_personal_channel(client_a, tenant_a):
     from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
 
@@ -323,6 +386,20 @@ def test_sync_without_channel_covers_every_personal_channel(client_a, tenant_a):
     assert response.status_code == 200, response.json()
     assert {g["name"] for g in response.json()["groups"]} == {"VXS", "HAPAM"}
     assert ZaloGroup.objects.filter(tenant=tenant_a, name="HAPAM", channel=ch2).exists()
+
+
+def test_sync_answers_400_with_a_reason_when_the_zalo_session_expired(client_a, tenant_a):
+    """Phiên Zalo hết hiệu lực phải ra lỗi 400 có lời giải thích, không phải 500."""
+    from apps.channels.providers.personal_unofficial.fake import FakePersonalAdapter
+
+    FakePersonalAdapter.reset()
+    ChannelFactory(tenant=tenant_a, channel_type="zalo_personal", name="Kênh Zalo")
+    FakePersonalAdapter.restrict_next_sync("session_expired")
+
+    response = client_a.post("/api/groups/sync/")
+
+    assert response.status_code == 400, response.content
+    assert "Quét lại mã QR" in response.json()["detail"]
 
 
 def test_sync_reports_the_channel_it_could_not_read(client_a, tenant_a):

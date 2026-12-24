@@ -3,8 +3,8 @@ x-personal-env: &personal-env
   ZALO_PERSONAL_UNOFFICIAL_ENABLED: "true"
   ZALO_CHANNEL_BACKEND: real
   # The sidecar calls Django at http://web:8000; dev settings only allow localhost.
-  ALLOWED_HOSTS: "localhost,127.0.0.1,web,appzalo.aitangtoc.com"
-  CSRF_TRUSTED_ORIGINS: "https://appzalo.aitangtoc.com"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,web,appzalo.aitangtoc.com,dashboardzalo.aitangtoc.com"
+  CSRF_TRUSTED_ORIGINS: "https://appzalo.aitangtoc.com,https://dashboardzalo.aitangtoc.com"
   # Public URL sent in invite links and other external-facing URLs.
   PUBLIC_BASE_URL: "https://appzalo.aitangtoc.com"
   # Real Claude; ANTHROPIC_API_KEY comes from .env (never committed).
@@ -15,6 +15,10 @@ x-personal-env: &personal-env
   AI_MIN_AUTO_CONFIDENCE: "0"
   # "00:00-00:00" = no restriction (user asked for 24/7, confirmed directly in-thread).
   ZALO_PERSONAL_SEND_WINDOW: "00:00-00:00"
+  # Gmail SMTP for password reset / alert e-mails.
+  EMAIL_HOST: "smtp.gmail.com"
+  EMAIL_PORT: "587"
+  EMAIL_USE_TLS: "true"
 
 services:
   web:

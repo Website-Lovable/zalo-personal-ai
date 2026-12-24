@@ -131,6 +131,11 @@ class AIControl(TimestampMixin):
     speak_as = models.CharField(max_length=10, choices=SpeakAs.choices, default=SpeakAs.OWNER)
     # How the assistant names itself, e.g. "Trợ lý AI của Cô Ưng Quyên". Blank = derived.
     assistant_name = models.CharField(max_length=100, blank=True)
+    # Defaults for GROUPS only, so a new group names the owner right without being set by hand
+    # (23/12/2026: group VXS greeted real customers as "Trợ lý Zalo AI Son Nguyen" because no
+    # group default existed). The 1-1 chat keeps OwnerProfile.owner_name untouched.
+    group_owner_display = models.CharField(max_length=100, blank=True)
+    group_owner_title = models.CharField(max_length=100, blank=True)
 
     objects = TenantQuerySet.as_manager()
 
@@ -213,7 +218,7 @@ class AISkill(models.TextChoices):
     WEB_SEARCH = "web_search", "Tra cứu trên mạng"
     DESIGN = "design", "Thiết kế ảnh, thiệp"
     MUSIC = "music", "Sáng tác bài hát (thu âm)"
-    CRS_LEADS = "crs_leads", "Gửi khách tiềm năng sang CRS"
+    CRS_LEADS = "crs_leads", "Gửi khách tiềm năng sang phần mềm quản lý khách"
 
 
 class AISkillSetting(TimestampMixin):

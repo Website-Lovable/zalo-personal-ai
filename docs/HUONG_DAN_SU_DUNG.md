@@ -13,7 +13,7 @@ Chấm tròn xanh cạnh nút "Đăng xuất" nghĩa là đang nhận thông bá
 | **Hội thoại** | Danh sách hội thoại; mở một hội thoại để đọc tin, **Tiếp quản** (AI im lặng, bạn tự trả lời), **Trả cho AI**, bật/tắt AI riêng hội thoại đó, và gửi tin trả lời. |
 | **Liên hệ** | Tìm và sửa quan hệ, quyền trả lời (tự động / cần duyệt / không trả lời), ghi chú, trạng thái đồng ý liên hệ (luôn ghi nguồn). Xem những gì AI ghi nhớ về người đó. |
 | **Chờ chủ gửi** | Với kênh ở chế độ "Soạn sẵn, chủ tự gửi" (ví dụ Zalo cá nhân): bấm **Sao chép**, dán vào Zalo của bạn, rồi bấm **Đã gửi**. |
-| **Kênh Zalo** | Trạng thái từng kênh (hoạt động, bị hạn chế…), chuyển chế độ tự động gửi / chủ tự gửi. |
+| **Kênh Zalo** | Trạng thái từng kênh (hoạt động, bị hạn chế…), chọn chế độ AI cho từng kênh: **Tắt AI** (không trả lời, không soạn nháp), **Soạn nháp** hoặc **Tự trả lời**. Quản trị viên tắt được, chỉ chủ tài khoản bật lại được. |
 | **Thống kê** | 7/30/90 ngày: tin đến, AI tự gửi, gửi sau duyệt, thời gian duyệt, AI xử lý thế nào, theo loại kênh, mức dùng Claude API. |
 | **Cài đặt** | Hồ sơ và phong cách của bạn để AI trả lời giống bạn; quy tắc trả lời; trạng thái tích hợp AIVA (gửi lại sự kiện lỗi); thông tin tài khoản và người dùng. |
 

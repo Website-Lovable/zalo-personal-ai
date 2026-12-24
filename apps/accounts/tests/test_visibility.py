@@ -18,6 +18,7 @@ from apps.channels.models import Channel
 from apps.conversations.models import Conversation, ConversationNote, PendingOwnerSend
 from apps.dashboard.notifications import make_ticket, notify
 from apps.design.models import DesignImage
+from apps.gifts.models import GiftItem, GiftRequest
 from apps.groups.models import GroupMessage, GroupReplyDraft, ZaloGroup
 from apps.integrations.crs.models import CRSLead
 from apps.music.models import Song
@@ -197,6 +198,29 @@ def test_search_counts_and_group_members_hide_the_other_channel(tenant_a, mine, 
     group.contacts.add(mine["contact"], other["contact"])
     members = client.get(f"/api/contact-groups/{group.pk}/members/").json()["results"]
     assert [c["id"] for c in members] == [mine["contact"].pk]
+
+
+def test_gift_requests_name_only_members_of_granted_channels(tenant_a, mine, other, owner_a):
+    gift = GiftItem.objects.create(tenant=tenant_a, code="#T-1", title="Quà thử")
+    for row, member in ((mine, "Người xin Lan"), (other, "Người xin Hoa")):
+        GiftRequest.objects.create(
+            tenant=tenant_a, group=row["groups"], gift=gift, zalo_uid=member, member_name=member
+        )
+    names = lambda user: {  # noqa: E731
+        r["member_name"] for r in auth_client(user).get("/api/gifts/programme/").json()["requests"]
+    }
+    assert names(_member(tenant_a, channel=mine["channel"])) == {"Người xin Lan"}
+    assert names(_member(tenant_a)) == set()
+    assert names(owner_a) == {"Người xin Lan", "Người xin Hoa"}
+
+
+def test_group_on_two_channels_is_listed_from_the_granted_one(tenant_a, mine, other):
+    # The list keeps one copy per group name; the copy kept must be one this member may see.
+    ZaloGroup.objects.filter(tenant=tenant_a).update(name="Nhóm chung")
+    first, second = sorted((mine, other), key=lambda row: row["groups"].pk)
+    for row in (first, second):
+        client = auth_client(_member(tenant_a, channel=row["channel"]))
+        assert _ids(client, "groups") == {row["groups"].pk}
 
 
 def test_alert_history_names_only_visible_customers(tenant_a, mine, other):

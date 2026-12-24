@@ -103,6 +103,10 @@ def test_auto_reply_for_contact_default(conversation, inbound):
             lambda c: type(c.channel).objects.filter(pk=c.channel_id).update(status="paused"),
             "channel_not_active",
         ),
+        (
+            lambda c: type(c.channel).objects.filter(pk=c.channel_id).update(mode="off"),
+            "channel_ai_off",
+        ),
         (lambda c: type(c).objects.filter(pk=c.pk).update(ai_enabled=False), "conversation_ai_off"),
         (
             lambda c: type(c).objects.filter(pk=c.pk).update(status="paused"),

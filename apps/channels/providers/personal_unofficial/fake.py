@@ -39,6 +39,8 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     reactions: list[tuple] = []
     #: (channel_id, thread_id, keyword)
     stickers: list[tuple] = []
+    #: (channel_id, user_id) mỗi lần đồng ý kết bạn
+    friends_accepted: list[tuple] = []
     #: (channel_id, thread_id, jpeg bytes, width, height)
     images: list[tuple] = []
     #: (channel_id, thread_id, file bytes, filename)
@@ -49,6 +51,7 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     group_allowlists: dict[int, list[str]] = {}
     #: (channel_id, group_id, text actually sent, with the @mention prefix if any)
     group_sent: list[tuple] = []
+    group_mentions: list = []
     group_quotes: list[dict] = []
     #: scripted outcomes for the next group sends: "error" or a RestrictionDetected kind
     _group_script: list[str] = []
@@ -57,6 +60,8 @@ class FakePersonalAdapter(PersonalSessionAdapter):
     group_sync_results: dict[int, list[dict]] = {}
     #: scripted error messages for the next ``list_groups`` calls
     _sync_script: list[str] = []
+    #: scripted restrictions for the next ``list_groups`` calls: a RestrictionDetected kind
+    _sync_restriction_script: list[str] = []
     #: channel ids with a live session; ``drop_sessions`` simulates a sidecar restart
     live: set[int] = set()
     #: scripted outcomes for the next restores: a RestrictionDetected kind
@@ -105,6 +110,13 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         return f"fake-image-{uuid.uuid4().hex[:8]}"
 
     def send_file(self, channel, thread_id, data, filename) -> str:
+        if FakePersonalAdapter._script:
+            # Một Zalo chặn tin người lạ thì từ chối cả file lẫn chữ.
+            outcome = FakePersonalAdapter._script[0]
+            if outcome == "error":
+                return ""
+            FakePersonalAdapter._script.pop(0)
+            raise RestrictionDetected(outcome, "fake restriction")
         FakePersonalAdapter.files.append((channel.pk, thread_id, data, filename))
         return f"fake-file-{uuid.uuid4().hex[:8]}"
 
@@ -129,9 +141,11 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         mention_uid="",
         mention_name="",
         quote_msg_id="",
+        quote_cli_msg_id="",
         quote_from_id="",
         quote_text="",
         quote_ts_ms=0,
+        mentions=None,
     ) -> AdapterSendResult:
         if FakePersonalAdapter._group_script:
             outcome = FakePersonalAdapter._group_script.pop(0)
@@ -139,19 +153,28 @@ class FakePersonalAdapter(PersonalSessionAdapter):
                 return AdapterSendResult(ok=False, error="fake group send error")
             raise RestrictionDetected(outcome, "fake restriction")
         sent_text = f"@{mention_name} {text}" if mention_uid and mention_name else text
+        FakePersonalAdapter.group_mentions.append(list(mentions or []))
         FakePersonalAdapter.group_sent.append((channel.pk, group_id, sent_text))
         if quote_msg_id:
             FakePersonalAdapter.group_quotes.append(
                 {
                     "msg_id": quote_msg_id,
+                    "cli_msg_id": quote_cli_msg_id or quote_msg_id,
                     "from_id": quote_from_id,
                     "text": quote_text,
                     "ts_ms": quote_ts_ms,
                 }
             )
-        return AdapterSendResult(ok=True, message_id=f"fake-group-{uuid.uuid4().hex[:12]}")
+        token = uuid.uuid4().hex[:12]
+        return AdapterSendResult(
+            ok=True, message_id=f"fake-group-{token}", cli_message_id=f"fake-cli-{token}"
+        )
 
     def list_groups(self, channel) -> list[dict]:
+        if FakePersonalAdapter._sync_restriction_script:
+            raise RestrictionDetected(
+                FakePersonalAdapter._sync_restriction_script.pop(0), "fake sync restriction"
+            )
         if FakePersonalAdapter._sync_script:
             raise SidecarError(FakePersonalAdapter._sync_script.pop(0))
         return list(FakePersonalAdapter.group_sync_results.get(channel.pk, []))
@@ -194,6 +217,15 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls._sync_script.extend(messages)
 
     @classmethod
+    def restrict_next_sync(cls, *kinds: str):
+        """Zalo từ chối đọc danh sách nhóm (phiên hết hiệu lực, tài khoản bị chặn...)."""
+        cls._sync_restriction_script.extend(kinds)
+
+    def accept_friend(self, channel, user_id: str) -> bool:
+        self.friends_accepted.append((channel.pk, str(user_id)))
+        return True
+
+    @classmethod
     def reset(cls):
         cls.live.clear()
         cls._restore_script.clear()
@@ -202,13 +234,16 @@ class FakePersonalAdapter(PersonalSessionAdapter):
         cls.sent.clear()
         cls.reactions.clear()
         cls.stickers.clear()
+        cls.friends_accepted.clear()
         cls.images.clear()
         cls.files.clear()
         cls._script.clear()
         cls.group_allowlists.clear()
         cls.group_sent.clear()
+        cls.group_mentions.clear()
         cls.group_quotes.clear()
         cls._group_script.clear()
         cls.group_sync_results.clear()
         cls._sync_script.clear()
+        cls._sync_restriction_script.clear()
         cls.account_id = "fake-zalo-account-1"

@@ -7,7 +7,8 @@ assistant (CLAUDE.md rule 2); sending a draft is the human approval step (rule 3
 
 from __future__ import annotations
 
-from django.db.models import Count, Max, Q
+from django.db import transaction
+from django.db.models import Count, Max, Min, Q, Subquery
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
@@ -21,6 +22,7 @@ from apps.channels.models import Channel, ChannelType
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
 from common.tenancy import get_request_tenant
+from common.text import fold
 
 from . import services
 from .models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
@@ -41,7 +43,12 @@ class SyncGroupsResponseSerializer(serializers.Serializer):
     warnings = serializers.ListField(child=serializers.CharField())
 
 
-class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+class ZaloGroupViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
     """Danh sách nhóm Zalo và công tắc bật/tắt (rule 2: tenant phải xác nhận rủi ro).
 
     Groups are created only from the sidecar webhook (``services.get_or_create_group``), never
@@ -52,18 +59,38 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     permission_classes = [IsTenantMember, RolePermission]
     queryset = ZaloGroup.objects.select_related("channel")
     filterset_fields = ["status", "channel", "data_origin"]
-    search_fields = ["name", "zalo_group_id"]
+    # Tìm theo tên có bỏ dấu, xử lý trong ``filter_queryset`` chứ không qua SearchFilter:
+    # chủ tài khoản gõ "hoc vien" phải ra "Nhóm học viên" (xem ``_search_ids``).
+    search_fields: list[str] = []
     action_roles = {
         "enable": "owner",
         "disable": "owner",
         "sync": "admin",
         "auto_send": "owner",
+        # Cách trợ lý tự giới thiệu trong nhóm: chỉ chủ tài khoản được đổi.
+        "update": "owner",
+        "partial_update": "owner",
     }
 
     def get_queryset(self):
-        qs = super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        tenant = get_request_tenant(self.request)
+        # Cùng một nhóm Zalo thật có thể nằm trên nhiều kênh cá nhân của tenant (23/12/2026):
+        # chỉ giữ bản đầu tiên theo TÊN, và chỉ cho những nhóm đã có tên — nhóm chưa kịp lấy tên
+        # về thì tên rỗng, gộp theo tên sẽ nuốt mất hết trừ một nhóm.
+        # Lọc quyền xem TRƯỚC khi gộp: nếu bản giữ lại nằm ở kênh người này không được cấp thì họ
+        # sẽ mất luôn nhóm ở kênh của mình.
+        visible = visible_to(
+            self.request.user,
+            ZaloGroup.objects.filter(tenant=tenant, channel__is_active=True),
+        )
+        keep_ids = (
+            visible.exclude(name="").values("name").annotate(keep_id=Min("id")).values("keep_id")
+        )
         return (
-            visible_to(self.request.user, qs)
+            super()
+            .get_queryset()
+            .filter(tenant=tenant, id__in=visible.values("id"))
+            .filter(Q(name="") | Q(id__in=Subquery(keep_ids)))
             .annotate(
                 pending_drafts=Count(
                     "drafts", filter=Q(drafts__status=GroupReplyDraft.Status.PENDING)
@@ -72,9 +99,27 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
                     "drafts__handled_at", filter=Q(drafts__status=GroupReplyDraft.Status.SENT)
                 ),
             )
-            # Aggregating drops Meta.ordering (GROUP BY); keep newest-first for stable pages.
             .order_by("-id")
         )
+
+    def filter_queryset(self, queryset):
+        """Lọc như thường, rồi lọc thêm theo ô tìm kiếm (bỏ dấu) nếu có ``?search=``."""
+        queryset = super().filter_queryset(queryset)
+        term = fold(self.request.query_params.get("search", ""))
+        if not term:
+            return queryset
+        return queryset.filter(pk__in=self._search_ids(queryset, term))
+
+    @staticmethod
+    def _search_ids(queryset, term: str) -> list[int]:
+        """Mã các nhóm có tên (bỏ dấu) hoặc mã nhóm chứa từ khóa.
+
+        Bỏ dấu không làm được bằng SQL trên cả Postgres lẫn SQLite nếu chưa bật extension
+        ``unaccent``, nên so sánh trong Python: một tenant chỉ có vài trăm đến vài nghìn nhóm
+        nên đây là một truy vấn nhẹ (chỉ lấy id + tên), chạy mỗi lần gõ xong một từ.
+        """
+        rows = queryset.values_list("pk", "name", "zalo_group_id")
+        return [pk for pk, name, gid in rows if term in fold(name) or term in fold(gid)]
 
     def _audit(self, verb: str, obj, *, tenant=None) -> None:
         log_action(f"zalo_group.{verb}", tenant=tenant or obj.tenant, obj=obj, request=self.request)
@@ -125,7 +170,9 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         group = self.get_object()
         tenant = get_request_tenant(self.request)
         limit = services.max_active_groups(tenant)
-        active_count = ZaloGroup.objects.filter(tenant=tenant, status=GroupStatus.ACTIVE).count()
+        active_count = ZaloGroup.objects.filter(
+            tenant=tenant, status=GroupStatus.ACTIVE, channel__is_active=True
+        ).count()
         if limit is not None and group.status != GroupStatus.ACTIVE and active_count >= limit:
             raise ValidationError(
                 {
@@ -169,6 +216,12 @@ class ZaloGroupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         group.auto_send = not group.auto_send
         group.save(update_fields=["auto_send", "updated_at"])
         self._audit("auto_send_enabled" if group.auto_send else "auto_send_disabled", group)
+        if group.auto_send and not group.introduced_at:
+            # Nhóm mới bật: trợ lý tự giới thiệu một lần để cả nhóm biết mình là ai, giúp
+            # được gì và lịch tặng quà ra sao (anh Sơn 16/12/2026).
+            from apps.gifts.tasks import introduce_group_task
+
+            transaction.on_commit(lambda: introduce_group_task.delay(group.pk))
         return Response(self.get_serializer(group).data)
 
     @action(detail=True, methods=["get"])

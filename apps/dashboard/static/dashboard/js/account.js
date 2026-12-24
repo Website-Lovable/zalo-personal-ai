@@ -37,7 +37,7 @@ async function viewSettingsAccount() {
       return h("div", { class: "bar-row" }, h("span", { class: "ellipsis", text: label }), bar, h("span", { class: "num", text: used + "/" + (max || "∞") }));
     };
     return h("div", { class: "stack" },
-      h("div", { class: "card" }, h("h2", { text: "Tài khoản" }), field("Tên", name), field("Mã tenant bên CRS (external_ref)", ref),
+      h("div", { class: "card" }, h("h2", { text: "Tài khoản" }), field("Tên", name), field("Mã tổ chức bên phần mềm quản lý khách", ref),
         can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
       h("div", { class: "card" }, h("h2", { text: "Gói dịch vụ" }),
         h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(((catalog.plans.find((p) => p.code === plan.tier) || {}).price_label) || (plan.tier === "basic" ? "Miễn phí" : ""), plan.tier === "basic" ? "" : "ok"),

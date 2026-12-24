@@ -102,6 +102,12 @@ main { padding: 16px; max-width: 1100px; margin: 0 auto; }
 .card.flat { box-shadow: none; }
 .list { display: flex; flex-direction: column; gap: 10px; }
 .list-item { display: block; color: inherit; text-decoration: none; }
+/* Đợt A: ".list-item" is declared after ".row", so a "list-item row" used to lose its flex
+   layout: the children stacked and an icon with no size filled the whole width (màn "Thêm"
+   vỡ), while labels and values ran into each other (tab Sức khỏe nền tảng). */
+.list-item.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* Every inline icon has a size of its own, whatever container it lands in. */
+.ico { width: 20px; height: 20px; flex: none; }
 .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 @media (min-width: 640px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
 .kpi { padding: 12px; }
@@ -134,6 +140,15 @@ input, textarea, select {
 }
 textarea { min-height: 96px; resize: vertical; }
 .field + .field { margin-top: 12px; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 44px; }
+.pw-wrap .pw-toggle {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer; padding: 8px;
+  color: var(--muted); display: flex; align-items: center; justify-content: center;
+}
+.pw-wrap .pw-toggle:hover { color: var(--text); }
+.pw-wrap .pw-toggle svg { width: 20px; height: 20px; }
 .check { display: flex; gap: 10px; align-items: center; font-size: 15px; color: var(--text); font-weight: 400; }
 .check input { width: 20px; height: 20px; min-height: 0; }
 
@@ -186,6 +201,8 @@ textarea { min-height: 96px; resize: vertical; }
 .skeleton { height: 64px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: sk 1.2s infinite linear; }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+/* Đang chờ kết quả tìm kiếm: làm mờ nhẹ, KHÔNG đổi chiều cao (đổi là trang nhấp nháy). */
+[aria-busy="true"] { opacity: .65; transition: opacity .15s linear; }
 
 .toasts { position: fixed; left: 12px; right: 12px; bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom)); z-index: 50; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 @media (min-width: 900px) { .toasts { left: auto; right: 16px; bottom: 16px; width: 360px; } }
@@ -266,12 +283,7 @@ details.card[open] > summary { margin-bottom: 12px; }
 }
 
 /* Nhóm Zalo */
-.group-strip { display: flex; gap: 20px; padding: 10px 14px; flex-wrap: wrap; }
-.strip-stat { display: flex; align-items: baseline; gap: 6px; }
-.strip-stat strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.strip-stat span { font-size: 13px; color: var(--muted); }
-.strip-stat.alert strong { color: var(--warn); }
-/* Thẻ thu gọn: một dòng tóm tắt, bấm để mở chi tiết. */
+/* Thẻ thu gọn: một dòng tóm tắt, bấm để mở chi tiết (nhóm, bài quà, lượt xin quà). */
 .fold { padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .fold > :not(summary) { margin: 0 14px; }
 .fold > :last-child { margin-bottom: 12px; }
@@ -280,6 +292,9 @@ details.card[open] > summary { margin-bottom: 12px; }
 .fold > summary::before { content: "▸"; color: var(--muted); flex: none; }
 .fold[open] > summary::before { content: "▾"; }
 .fold > summary .btn { flex: none; }
+.group-row > summary { gap: 8px; }
+.gift-request { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.draft-status-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .group-filters { align-items: flex-start; }
 .group-filter { width: auto; max-width: 100%; min-width: 180px; }
 .group-target { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -291,7 +306,6 @@ details.card[open] > summary { margin-bottom: 12px; }
 .pending-pill { background: var(--warn-soft); color: var(--warn); border-color: transparent; font-weight: 600; }
 @media (max-width: 640px) {
   .group-filter { width: 100%; }
-  .group-strip { gap: 14px; }
   .fold > summary { flex-wrap: wrap; }
 }
 
@@ -467,3 +481,118 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
 @media (max-width: 640px) {
   .settings-row { gap: 8px; min-height: 48px; }
 }
+
+/* Đợt A: the plan column must read as a whole word, not a squeezed "E" / "P" / "B". */
+.tier-cell { white-space: nowrap; }
+.tier-cell .tier-select { min-width: 116px; }
+/* Đợt A: "Thao tác nguy hiểm" inside a table cell keeps the delete button out of reach
+   of an everyday click, exactly like the channel cards. */
+.data-table .danger-zone { margin-top: 6px; }
+.data-table .danger-zone > summary { cursor: pointer; color: var(--muted); }
+
+/* Đợt A: a wide table becomes one card per row on a phone, so no column (above all the
+   action buttons) can fall off the right edge. */
+@media (max-width: 640px) {
+  .stack-table, .stack-table tbody, .stack-table tr, .stack-table td { display: block; width: 100%; }
+  .stack-table thead { display: none; }
+  .stack-table tr { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+  .stack-table td { border: none; padding: 3px 0; }
+  .stack-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
+  .stack-table .row-title { font-size: 14px; padding-bottom: 6px; }
+  .table-wrap:has(.stack-table) { overflow-x: visible; }
+}
+
+/* === Dọn trang Nhóm Zalo & Quà tặng (24/12) ===
+   Nhãn trạng thái phải nhìn ra ngay là KHÔNG bấm được: chấm tròn + chữ có màu, không viền,
+   không nền viên thuốc. ".chip" cũ cùng hình viên thuốc bo tròn như ".btn small" nên người
+   dùng bấm mãi không ra gì (báo cáo chấm điểm 23/12). ".chip" dùng chung cả app nên giữ
+   nguyên; trang này dùng lớp riêng ".state-dot". */
+.state-dot {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 2px;
+  font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; cursor: default;
+}
+.state-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.state-dot.ok { color: var(--ok); }
+.state-dot.warn { color: var(--warn); }
+.state-dot.danger { color: var(--danger); }
+.state-dot.info { color: var(--primary); }
+/* Ngược lại, "Xem N tin chờ duyệt →" là nút thật nên phải có viền như mọi cái nút khác. */
+.group-row .pending-pill { border-color: var(--warn); }
+/* Nhãn mục "Tin trả lời" mang badge đỏ đếm tin đang chờ (số này không in ở đâu khác nữa). */
+.tabs button .badge { margin-left: 2px; }
+.tabs button[aria-pressed="true"] .badge { background: var(--primary-ink); color: var(--primary); }
+/* Ô chọn số quà mỗi lượt có nhãn chữ, không còn đứng lẫn giữa hàng nút như một cái nút. */
+.gift-per-slot .group-filter { min-width: 150px; }
+/* Trên điện thoại, tên nhóm được trọn một dòng: trước đây nó bị nén thành "Nhó…" để nhường
+   chỗ cho cái nút bên phải, mà tên nhóm mới là thứ người dùng tìm. */
+@media (max-width: 640px) {
+  .group-row > summary > .grow { flex: 1 0 calc(100% - 26px); }
+}
+
+/* === Chế độ AI của từng kênh (24/12) ===
+   Ba nút liền nhau, nút đang chọn tô màu: nhìn là biết kênh đang tắt, soạn nháp hay tự trả lời. */
+.ai-mode { display: grid; gap: 6px; }
+.ai-mode p { margin: 0; }
+.ai-mode-options { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 420px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ai-mode-btn {
+  appearance: none; border: 0; border-left: 1px solid var(--border); background: var(--surface); color: var(--text);
+  min-height: 44px; padding: 8px 6px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.ai-mode-btn:first-child { border-left: 0; }
+.ai-mode-btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); }
+.ai-mode-btn.off[aria-pressed="true"] { background: var(--muted); color: var(--surface); }
+.ai-mode-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ai-mode-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+/* === Hết: Chế độ AI của từng kênh === */
+
+/* === Đợt C (24/12/2026): Nhân viên, Nhật ký hệ thống, Cảnh báo khẩn ===================
+ * Chỉ thêm luật mới ở cuối tệp; không sửa luật dùng chung phía trên. */
+
+/* Khu "Thao tác nguy hiểm": một khối có viền và nền riêng, không còn là dòng chữ đỏ trần. */
+.staff-card .danger-zone {
+  border: 1px dashed var(--danger);
+  border-top: 1px dashed var(--danger);
+  border-radius: 10px;
+  padding: 0 10px;
+  margin-top: 4px;
+  background: none;
+}
+.staff-card .danger-zone[open] { padding-bottom: 10px; border-style: solid; background: var(--danger-soft); }
+.staff-card .danger-zone > summary { gap: 8px; font-weight: 600; }
+.staff-card .danger-zone[open] > summary { margin-bottom: 6px; }
+.staff-card .danger-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; flex: none; border-radius: 50%;
+  background: var(--danger); color: #fff; font-weight: 700; font-size: 13px; line-height: 1;
+}
+
+/* Trang Nhân viên: vai nằm cạnh tên, mô tả quyền xuống dòng dưới. */
+.staff-card .role-field { margin: 0; flex: none; min-width: 140px; }
+.staff-card .role-field label { font-size: 12px; color: var(--muted); }
+.staff-card .role-can { margin: 0; }
+.invite-row { flex-wrap: wrap; gap: 6px; }
+
+/* Nhật ký và Cảnh báo: thẻ gọn, chi tiết gấp lại được. */
+.audit-card code { word-break: break-all; }
+.audit-card .kv, .alert-card .kv { margin: 4px 0 0; }
+.check-row .block-note { display: block; font-weight: 400; }
+/* Lỗi cũ trên trang Cảnh báo khẩn: ô tích thừa hưởng `input { width: 100% }` nên nở hết
+ * chiều ngang và nhảy lên một dòng riêng, to như một tấm biển. */
+.check-row input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; flex: none; }
+@media (max-width: 640px) {
+  .staff-card .role-field { min-width: 0; width: 100%; }
+  .staff-card > .row.spread { flex-wrap: wrap; }
+}
+
+/* === Đợt B (quy tắc trả lời + cách hiện tiền) — chỉ thêm, không sửa luật dùng chung === */
+/* The order a rule is checked in, shown as a number so the list reads as a sequence. */
+.rule-order { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 26px; }
+.rule-card .rule-shadow { align-items: center; gap: 8px; }
+.rule-card .rule-actions { flex-wrap: wrap; gap: 6px; }
+/* A locked feature stays clickable (it explains itself in a dialog), so it must still look
+   unavailable without using [disabled], which swallows the click. */
+.btn.locked { opacity: 0.75; border-style: dashed; }
+.btn.locked:hover { opacity: 1; }
+#plan-is-the-bill { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+#value-empty { align-items: flex-start; }
+#value-empty .btn { margin-top: 4px; align-self: flex-start; }

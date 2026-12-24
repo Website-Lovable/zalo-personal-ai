@@ -27,6 +27,9 @@ class ChannelType(models.TextChoices):
 class ChannelMode(models.TextChoices):
     AUTO = "auto", "Tự động gửi"
     ASSIST = "assist", "Soạn sẵn, chủ tự gửi"
+    # The AI does nothing on this channel: no reply, no draft, no group message. Messages are
+    # still received and stored, and people can still send by hand from the app.
+    OFF = "off", "Tắt AI"
 
 
 class ChannelQuerySet(TenantQuerySet):
@@ -84,6 +87,10 @@ class Channel(TenantScopedModel):
     @property
     def is_personal(self) -> bool:
         return self.channel_type == ChannelType.ZALO_PERSONAL
+
+    @property
+    def ai_off(self) -> bool:
+        return self.mode == ChannelMode.OFF
 
     @property
     def risk_acknowledged(self) -> bool:

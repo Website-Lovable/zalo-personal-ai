@@ -54,6 +54,9 @@ class AdapterSendResult:
     ok: bool
     message_id: str = ""
     error: str = ""
+    #: Zalo đánh hai mã cho cùng một tin: ``message_id`` (mã máy chủ) và mã của máy gửi.
+    #: Tin trích dẫn do Zalo gửi về mang mã thứ hai, nên phải lưu lại mới tra ngược được.
+    cli_message_id: str = ""
 
 
 class RestrictionDetected(Exception):
@@ -99,6 +102,10 @@ class PersonalSessionAdapter(ABC):
     def send_sticker(self, channel, thread_id: str, keyword: str) -> str:
         """Send the first Zalo sticker found for ``keyword``. Returns its message id or ""."""
         return ""
+
+    def accept_friend(self, channel, user_id: str) -> bool:
+        """Đồng ý một lời mời kết bạn (khách trong nhóm chủ động kết bạn để nhận quà)."""
+        return False
 
     def send_file(self, channel, thread_id: str, data: bytes, filename: str) -> str:
         """Send a file (a recorded song, ``apps.music``) 1-1. Returns its message id or ""."""
@@ -147,9 +154,11 @@ class PersonalSessionAdapter(ABC):
         mention_uid: str = "",
         mention_name: str = "",
         quote_msg_id: str = "",
+        quote_cli_msg_id: str = "",
         quote_from_id: str = "",
         quote_text: str = "",
         quote_ts_ms: int = 0,
+        mentions: list[dict] | None = None,
     ) -> AdapterSendResult:
         """Reply in a group, @-mentioning the person who asked. Raise ``RestrictionDetected``
         on restriction signs, same as ``send_text``."""
@@ -279,7 +288,11 @@ class SidecarAdapter(PersonalSessionAdapter):
         if data.get("restriction"):
             raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
         if status == 200 and data.get("ok"):
-            return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
+            return AdapterSendResult(
+                ok=True,
+                message_id=str(data.get("message_id", "")),
+                cli_message_id=str(data.get("cli_message_id", "")),
+            )
         return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
 
     def ensure_session(self, channel) -> str:
@@ -317,6 +330,17 @@ class SidecarAdapter(PersonalSessionAdapter):
         payload = {"thread_id": thread_id, "msg_id": msg_id, "cli_msg_id": cli_msg_id, "icon": icon}
         try:
             _, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/react", payload)
+        except SidecarError:
+            return False
+        return bool((data or {}).get("ok"))
+
+    def accept_friend(self, channel, user_id: str) -> bool:
+        try:
+            _, data = self._request(
+                "POST",
+                f"/v1/sessions/{self._key(channel)}/friendAccept",
+                {"user_id": str(user_id)},
+            )
         except SidecarError:
             return False
         return bool((data or {}).get("ok"))
@@ -363,18 +387,30 @@ class SidecarAdapter(PersonalSessionAdapter):
         mention_uid="",
         mention_name="",
         quote_msg_id="",
+        quote_cli_msg_id="",
         quote_from_id="",
         quote_text="",
         quote_ts_ms=0,
+        mentions=None,
     ) -> AdapterSendResult:
         path = f"/v1/sessions/{self._key(channel)}/groups/send"
         payload = {"thread_id": group_id, "text": text}
         if mention_uid and mention_name:
             payload["mention_uid"] = mention_uid
             payload["mention_name"] = mention_name
+        # @ thêm người khác ngay trong thân tin: sidecar tìm đúng chữ "@<tên>" đã viết sẵn
+        # trong ``text`` và gắn mã người đó vào (tin chào nhắc người đưa trợ lý vào nhóm).
+        extra = [
+            {"uid": str(m.get("uid") or ""), "name": str(m.get("name") or "")}
+            for m in (mentions or [])
+            if m.get("uid") and m.get("name")
+        ]
+        if extra:
+            payload["mentions"] = extra
         if quote_msg_id:
             payload["quote"] = {
                 "msg_id": quote_msg_id,
+                "cli_msg_id": quote_cli_msg_id or quote_msg_id,
                 "from_id": quote_from_id,
                 "text": quote_text[:500],
                 "ts": quote_ts_ms,
@@ -386,7 +422,11 @@ class SidecarAdapter(PersonalSessionAdapter):
         if data.get("restriction"):
             raise RestrictionDetected(str(data["restriction"]), str(data.get("error", "")))
         if status == 200 and data.get("ok"):
-            return AdapterSendResult(ok=True, message_id=str(data.get("message_id", "")))
+            return AdapterSendResult(
+                ok=True,
+                message_id=str(data.get("message_id", "")),
+                cli_message_id=str(data.get("cli_message_id", "")),
+            )
         return AdapterSendResult(ok=False, error=str(data.get("error") or f"HTTP {status}"))
 
     def list_groups(self, channel) -> list[dict]:

@@ -16,6 +16,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 1000 app && chown app:app /app
+# Chỗ chứa file quà (ổ `media`). Phải có sẵn và thuộc quyền app, nếu không Docker
+# tạo điểm gắn bằng quyền root và app (uid 1000) không ghi được file quà tải về.
+RUN mkdir -p /app/media && chown app:app /app/media
 
 # Fonts with Vietnamese glyphs for the cards the assistant designs (apps/design).
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
@@ -30,6 +33,9 @@ RUN --mount=type=secret,id=pip_ca,required=false \
     else pip install -r requirements.txt; fi
 
 COPY --chown=app:app . .
+# Make /app/media before the volume is mounted on it: Docker creates a missing mount point as
+# root, and the app runs as `app`, so every customer upload would fail to write.
+RUN mkdir -p /app/media && chown app:app /app/media
 USER app
 
 ARG GIT_SHA=dev

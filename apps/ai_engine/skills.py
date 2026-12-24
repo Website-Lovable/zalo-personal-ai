@@ -50,7 +50,10 @@ CATALOGUE: tuple[SkillInfo, ...] = (
     SkillInfo(DESIGN, "AI vẽ thiệp, poster thơ, ảnh minh họa gửi kèm tin.", "ảnh", 30),
     SkillInfo(MUSIC, "AI sáng tác và thu âm bài hát (bản mp3) gửi khách.", "bài", 5000),
     SkillInfo(
-        CRS_LEADS, "Khách để lại số điện thoại thì gửi sang CRS và báo bạn qua Zalo.", "khách", 0
+        CRS_LEADS,
+        "Khách để lại số điện thoại thì gửi sang phần mềm quản lý khách và báo bạn qua Zalo.",
+        "khách",
+        0,
     ),
 )
 BY_KEY = {s.key: s for s in CATALOGUE}
@@ -67,27 +70,45 @@ def month_start(now=None):
 def system_status(skill: str) -> tuple[bool, str]:
     """(available on this machine, why not). The .env ceiling, identical for every tenant."""
     if skill == VISION:
-        return bool(settings.AI_VISION_ENABLED), "Máy chủ đang tắt xem ảnh."
+        return bool(
+            settings.AI_VISION_ENABLED
+        ), "Tính năng xem ảnh chưa mở trên hệ thống. Liên hệ hỗ trợ để bật."
     if skill == VOICE:
         from . import speech
 
         if not settings.STT_ENABLED or settings.STT_BACKEND == "off":
-            return False, "Máy chủ đang tắt nghe tin thoại."
-        return speech.enabled(), "Chưa có khóa dịch vụ chuyển giọng nói (GROQ_API_KEY)."
+            return False, "Tính năng nghe tin thoại chưa mở trên hệ thống. Liên hệ hỗ trợ để bật."
+        return (
+            speech.enabled(),
+            "Tính năng nghe tin thoại chưa mở trên hệ thống. Liên hệ hỗ trợ để bật.",
+        )
     if skill == VIDEO:
-        return bool(settings.AI_VIDEO_ENABLED), "Máy chủ đang tắt xem video."
+        return bool(
+            settings.AI_VIDEO_ENABLED
+        ), "Tính năng xem video chưa mở trên hệ thống. Liên hệ hỗ trợ để bật."
     if skill == WEB_SEARCH:
-        return bool(settings.AI_WEB_SEARCH_ENABLED), "Máy chủ đang tắt tra cứu."
+        return (
+            bool(settings.AI_WEB_SEARCH_ENABLED),
+            "Tính năng tra cứu trên mạng chưa mở trên hệ thống. Liên hệ hỗ trợ để bật.",
+        )
     if skill == DESIGN:
-        return bool(settings.AI_IMAGE_ENABLED), "Máy chủ đang tắt thiết kế ảnh."
+        return bool(
+            settings.AI_IMAGE_ENABLED
+        ), "Tính năng thiết kế ảnh chưa mở trên hệ thống. Liên hệ hỗ trợ để bật."
     if skill == MUSIC:
         if not settings.AI_MUSIC_ENABLED:
-            return False, "Máy chủ đang tắt thu âm bài hát."
+            return False, "Tính năng thu âm bài hát chưa mở trên hệ thống. Liên hệ hỗ trợ để bật."
         from apps.music.generator import get_music_service
 
-        return get_music_service() is not None, "Chưa có khóa dịch vụ thu âm (ElevenLabs)."
+        return (
+            get_music_service() is not None,
+            "Tính năng thu âm bài hát chưa mở trên hệ thống. Liên hệ hỗ trợ để bật.",
+        )
     if skill == CRS_LEADS:
-        return bool(settings.CRS_INTEGRATION_ENABLED), "Máy chủ chưa bật kết nối CRS."
+        return (
+            bool(settings.CRS_INTEGRATION_ENABLED),
+            "Kết nối phần mềm quản lý khách chưa mở trên hệ thống. Liên hệ hỗ trợ để bật.",
+        )
     return False, "Kỹ năng không tồn tại."
 
 

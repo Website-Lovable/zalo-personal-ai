@@ -154,6 +154,7 @@ def test_core_modules_do_not_import_the_personal_package():
         "channels/tests",
         "channels/providers/__init__.py",
         "groups/tests",
+        "gifts/tests",
     }
 
     def guarded_imports(tree):

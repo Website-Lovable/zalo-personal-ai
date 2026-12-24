@@ -108,6 +108,11 @@ class LeadViewSet(TenantReadOnlyViewSet):
         data |= {r["status"]: r["n"] for r in rows}
         data["all"] = sum(data.values())
         data["call_now"] = qs.filter(call_now=True).count()
+        # Đợt A: with no customer-management software connected, the UI hides the tabs that
+        # only talk about pushing leads there.
+        from apps.integrations.crs import services
+
+        data["crs_enabled"] = services.enabled()
         return Response(data)
 
     @extend_schema(request=None, responses=LeadSerializer)

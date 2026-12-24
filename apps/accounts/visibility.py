@@ -101,6 +101,7 @@ RULES = {
     "crs.CRSLead": _conversation_or_contact_q,
     "zalo_groups.ZaloGroup": lambda user: Q(channel__in=_granted_channels(user)),
     "zalo_groups.GroupReplyDraft": lambda user: Q(group__channel__in=_granted_channels(user)),
+    "gifts.GiftRequest": lambda user: Q(group__channel__in=_granted_channels(user)),
     "ops.UrgentAlert": _alert_q,
 }
 

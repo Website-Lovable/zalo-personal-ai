@@ -117,17 +117,17 @@ def test_leads_page_filters_and_shows_details(ui, crm):
     page.goto(page.base + "#/leads")
     page.get_by_text("Nguyễn Thị Lan").wait_for()
     text = page.locator("main").inner_text()
-    assert "Trần Văn Hùng" in text and "📞 Gọi ngay" in text and "Đã vào CRS" in text
+    assert "Trần Văn Hùng" in text and "📞 Gọi ngay" in text and "Đã chuyển" in text
     page.get_by_role("button", name="Giữ lại (1)").click()
     page.wait_for_url("**#/leads?tab=held")
     expect(page.locator("details.lead")).to_have_count(1)
     page.locator("details.lead summary").click()
     detail = page.locator(".lead-detail")
-    expect(detail).to_contain_text("Chưa bật kết nối CRS")
+    expect(detail).to_contain_text("Chưa nối phần mềm quản lý khách")
     expect(detail.get_by_role("link", name="Gọi 0987654321")).to_have_attribute(
         "href", "tel:0987654321"
     )
-    expect(detail.get_by_role("button", name="Gửi lại CRS")).to_be_visible()
+    expect(detail.get_by_role("button", name="Chuyển lại")).to_be_visible()
 
 
 def test_global_search_finds_messages_leads_and_groups_of_own_tenant(ui, crm):

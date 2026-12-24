@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.db import models, transaction
 from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
@@ -16,8 +18,9 @@ from common.limits import check_limit, get_limits
 from common.models import AuditLog
 from common.tenancy import get_request_tenant
 
+from . import impersonation
 from .models import ChannelMember, StaffInvite, Tenant, User
-from .rbac import IsTenantMember, RolePermission
+from .rbac import ROLE_LEVELS, IsTenantMember, RolePermission
 from .serializers import (
     AcceptInviteSerializer,
     ChannelMemberSerializer,
@@ -102,7 +105,18 @@ class MeView(APIView):
 
     @extend_schema(responses=UserSerializer)
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        data = UserSerializer(request.user).data
+        # "Xem với tư cách khách": the UI shows the banner from this block.
+        info = impersonation.claims(request)
+        if info:
+            tenant = getattr(request.user, "tenant", None)
+            data["impersonation"] = {
+                "active": True,
+                "by_username": info["by_username"],
+                "tenant_name": tenant.name if tenant else "",
+                "read_only": True,
+            }
+        return Response(data)
 
 
 class TenantView(APIView):
@@ -139,9 +153,24 @@ class UserViewSet(viewsets.ModelViewSet):
     read_role = "admin"
     write_role = "owner"
     queryset = User.objects.all().order_by("id")
+    # The staff page searches a long list by person, not by internal id.
+    search_fields = ["username", "email", "first_name", "last_name", "staff_ref"]
+    filterset_fields = ["role", "is_active"]
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        qs = super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        # Read top-down: the owner first, then admins, then the rest — the order a person
+        # expects on "Nhân viên", instead of the order the rows happened to be created in.
+        return qs.annotate(
+            role_rank=models.Case(
+                *[
+                    models.When(role=role, then=models.Value(rank))
+                    for role, rank in ROLE_LEVELS.items()
+                ],
+                default=models.Value(0),
+                output_field=models.IntegerField(),
+            )
+        ).order_by("-role_rank", "username", "id")
 
     def perform_create(self, serializer):
         tenant = get_request_tenant(self.request)
@@ -203,6 +232,7 @@ class StaffInviteViewSet(viewsets.ModelViewSet):
     write_role = "admin"
     http_method_names = ["get", "post", "delete", "head", "options"]
     queryset = StaffInvite.objects.all().order_by("-created_at")
+    search_fields = ["email"]
 
     def get_queryset(self):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
@@ -290,6 +320,20 @@ class ChannelMemberViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
+# "Nhật ký hệ thống" is read by a person, not by a machine: the entries are grouped the way
+# the admin UI lists them ("Người dùng", "Kênh Zalo", …) so one tap narrows ~100 action codes
+# down to the handful that answer "who changed what". Keys match AUDIT_GROUP in staff.js.
+AUDIT_GROUPS = {
+    "nguoi_dung": ["user.", "invite.", "auth.", "channel_member."],
+    "kenh": ["channel.", "zalo_group."],
+    "tro_ly": ["ai.", "ai_", "permission_rule.", "memory.", "design.", "music.", "knowledge_"],
+    "tin_nhan": ["message.", "reply.", "approval.", "conversation.", "owner_send."],
+    "khach_hang": ["contact.", "contact_group.", "crs.", "lead."],
+    "goi_thanh_toan": ["billing.", "tenant.", "operator."],
+    "he_thong": ["ops.", "aiva.", "dashboard.", "kpi.", "gift_program.", "cluster."],
+}
+
+
 class AuditLogView(APIView):
     """Paginated audit log for the current tenant (admin+)."""
 
@@ -303,6 +347,27 @@ class AuditLogView(APIView):
         action_filter = request.query_params.get("action")
         if action_filter:
             qs = qs.filter(action__startswith=action_filter)
+        group = request.query_params.get("group")
+        if group in AUDIT_GROUPS:
+            prefixes = models.Q()
+            for prefix in AUDIT_GROUPS[group]:
+                prefixes |= models.Q(action__startswith=prefix)
+            qs = qs.filter(prefixes)
+        search = (request.query_params.get("q") or "").strip()
+        # The Vietnamese names of the actions live in the UI (AUDIT_ACTION in staff.js), so for
+        # a search like "xóa kênh" it sends along the codes whose name matches.
+        codes = [c for c in request.query_params.get("codes", "").split(",") if c][:200]
+        if search:
+            qs = qs.filter(
+                models.Q(action__in=codes)
+                | models.Q(action__icontains=search)
+                | models.Q(model_name__icontains=search)
+                | models.Q(object_id=search)
+                | models.Q(user__username__icontains=search)
+                | models.Q(user__email__icontains=search)
+                | models.Q(user__first_name__icontains=search)
+                | models.Q(user__last_name__icontains=search)
+            )
         limit = min(int(request.query_params.get("page_size", 50)), 200)
         offset = int(request.query_params.get("offset", 0))
         total = qs.count()
@@ -316,12 +381,29 @@ class AuditLogView(APIView):
                 "changes": e.changes,
                 "user_id": e.user_id,
                 "username": e.user.username if e.user_id else None,
+                "name": (e.user.get_full_name() or e.user.username) if e.user_id else None,
                 "timestamp": e.timestamp.isoformat(),
             }
             for e in entries.select_related("user")
         ]
         next_offset = offset + limit if offset + limit < total else None
-        return Response({"count": total, "results": results, "next": next_offset})
+        # ``next`` is a URL so the shared "Tải thêm" button (moreButton) can follow it; the
+        # plain offset stays as ``next_offset`` for callers that counted on the old number.
+        next_url = None
+        if next_offset is not None:
+            params = {"page_size": limit, "offset": next_offset}
+            if action_filter:
+                params["action"] = action_filter
+            if group in AUDIT_GROUPS:
+                params["group"] = group
+            if search:
+                params["q"] = search
+                if codes:
+                    params["codes"] = ",".join(codes)
+            next_url = "/api/audit-log/?" + urlencode(params)
+        return Response(
+            {"count": total, "results": results, "next": next_url, "next_offset": next_offset}
+        )
 
 
 class PlanView(APIView):
@@ -376,8 +458,15 @@ class OperatorTenantsView(APIView):
             .values_list("tenant_id", flat=True)
         )
         protected.add(getattr(request.user, "tenant_id", None))
+        owners = {
+            u.tenant_id: u
+            for u in User.objects.filter(tenant__in=qs[offset : offset + limit], role="owner").only(
+                "tenant_id", "first_name", "last_name", "email", "phone"
+            )
+        }
         rows = []
         for t in qs[offset : offset + limit].prefetch_related():
+            owner = owners.get(t.id)
             rows.append(
                 {
                     "id": t.id,
@@ -394,6 +483,9 @@ class OperatorTenantsView(APIView):
                     "channels": Channel.objects.filter(tenant=t).alive().count(),
                     "created_at": t.created_at.isoformat(),
                     "protected": t.id in protected,
+                    "owner_name": owner.get_full_name() if owner else "",
+                    "owner_email": owner.email if owner else "",
+                    "owner_phone": owner.phone if owner else "",
                 }
             )
         return Response({"count": total, "results": rows})
@@ -567,4 +659,98 @@ class OperatorTenantDetailView(APIView):
             log_action(
                 "operator.tenant_deleted", user=request.user, changes=snapshot, request=request
             )
+        return Response(status=204)
+
+
+@extend_schema_view(post=extend_schema(request=None, responses={200: OpenApiTypes.OBJECT}))
+class OperatorImpersonateView(APIView):
+    """ "Xem với tư cách khách": a read-only session in one customer's UI (staff only).
+
+    Returns a short-lived access token for that tenant's owner account. The token carries the
+    ``imp_by`` claim, and ``ImpersonationMiddleware`` refuses every write made with it, so the
+    operator can look at the customer's screens but cannot send a Zalo message, change a
+    setting, delete anything or pay. No refresh token is issued and the customer's password is
+    never read or changed.
+    """
+
+    permission_classes = [permissions.IsAdminUser]
+    serializer_class = None
+
+    def post(self, request, pk: int):
+        tenant = Tenant.objects.filter(pk=pk).first()
+        if tenant is None:
+            raise NotFound("Không tìm thấy tenant.")
+        # Same guard as disable/delete: never your own tenant, never one holding a platform
+        # admin account (that would be a way to borrow staff rights).
+        _guard_operator_target(request, tenant)
+        if not tenant.is_active:
+            raise ValidationError(
+                {"detail": "Tenant đang bị vô hiệu hóa, hãy kích hoạt lại trước khi xem."}
+            )
+        target = (
+            User.objects.filter(tenant=tenant, role=User.Role.OWNER, is_active=True)
+            .exclude(models.Q(is_staff=True) | models.Q(is_superuser=True))
+            .order_by("id")
+            .first()
+        )
+        if target is None:
+            raise ValidationError({"detail": "Tenant chưa có tài khoản chủ đang hoạt động."})
+        token = impersonation.issue_token(target, request.user)
+        minutes = impersonation.session_minutes()
+        # Written to the OPERATOR's own tenant, not the customer's: anh Sơn asked that the
+        # customer not see a "someone looked at your account" line in their own Nhật ký. Who
+        # looked, which tenant, when and from which IP are all kept here.
+        log_action(
+            "operator.impersonation_started",
+            tenant=request.user.tenant,
+            user=request.user,
+            obj=tenant,
+            changes={
+                "tenant_id": tenant.pk,
+                "tenant_name": tenant.name,
+                "tenant_slug": tenant.slug,
+                "as_user": target.username,
+                "minutes": minutes,
+            },
+            request=request,
+        )
+        return Response(
+            {
+                "access": str(token),
+                "expires_in": minutes * 60,
+                "tenant_id": tenant.pk,
+                "tenant_name": tenant.name,
+                "username": target.username,
+                "read_only": True,
+            }
+        )
+
+
+@extend_schema_view(post=extend_schema(request=None, responses={204: None}))
+class OperatorImpersonateExitView(APIView):
+    """Leave "xem với tư cách khách" (called with the impersonation token, writes the audit
+    entry). The browser then goes back to the staff account's own token."""
+
+    permission_classes = [permissions.IsAuthenticated]
+    serializer_class = None
+
+    def post(self, request):
+        info = impersonation.claims(request)
+        if info is None:
+            raise ValidationError({"detail": "Bạn không ở chế độ xem với tư cách khách."})
+        actor = User.objects.filter(pk=info["by"]).first()
+        tenant = getattr(request.user, "tenant", None)
+        # Same as above: the entry belongs to the operator's own tenant, never the customer's.
+        log_action(
+            "operator.impersonation_ended",
+            tenant=getattr(actor, "tenant", None),
+            user=actor,
+            obj=tenant,
+            changes={
+                "tenant_id": tenant.pk if tenant else None,
+                "tenant_name": tenant.name if tenant else "",
+                "as_user": request.user.username,
+            },
+            request=request,
+        )
         return Response(status=204)

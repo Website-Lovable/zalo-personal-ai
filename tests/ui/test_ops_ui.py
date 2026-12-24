@@ -102,9 +102,11 @@ def test_alert_settings_and_test_alert(ui, owner):
     page = ui(owner)
     page.goto(page.base + "#/settings/alerts")
     page.locator("#on_hot_lead").uncheck()
-    page.get_by_role("button", name="Lưu", exact=True).click()
+    page.get_by_role("button", name="Lưu cài đặt", exact=True).click()
     page.get_by_text("Đã lưu cài đặt cảnh báo.").wait_for()
     page.get_by_role("button", name="Gửi thử một cảnh báo").click()
+    # Đợt C: gửi thử là một tin Zalo thật, nên phải xác nhận trước khi gửi.
+    page.locator("dialog.dialog").get_by_role("button", name="Gửi thử", exact=True).click()
     page.get_by_text("Đã gửi cảnh báo thử.").wait_for()
     assert UrgentAlert.objects.filter(tenant=owner.tenant, title="Thử cảnh báo khẩn").exists()
     page.goto(page.base + "#/health")
@@ -135,6 +137,8 @@ def test_operator_area_is_separate_and_only_for_platform_staff(ui, owner):
     staff = UserFactory(tenant=owner.tenant, role="owner", is_staff=True)
     page = ui(staff)
     page.get_by_role("link", name="Quản trị nền tảng").click()
+    # Thẻ trong Quản trị nền tảng tên đúng là "Sức khỏe" (operatorTabs), không phải
+    # "Sức khỏe nền tảng".
     page.get_by_role("link", name="Sức khỏe", exact=True).click()
     page.wait_for_url("**#/operator/health")
     expect(page.locator("main")).to_contain_text("Zalo phụ rớt")

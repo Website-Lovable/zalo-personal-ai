@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duyệt quà tuần {{ week_start|date:"d/m/Y" }}</title>
+  <style>
+    body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0;
+           background: #f5f6f8; color: #1f2328; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 20px; margin: 16px 0 8px; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .slot { font-weight: 600; color: #0b63ce; }
+    pre { white-space: pre-wrap; font-family: inherit; font-size: 15px; margin: 8px 0 0; }
+    button { width: 100%; padding: 14px; font-size: 17px; font-weight: 600; color: #fff;
+             background: #0b63ce; border: 0; border-radius: 10px; }
+    .ok { background: #e7f6ec; color: #1a7f37; border-radius: 10px; padding: 14px;
+          font-weight: 600; text-align: center; }
+    a { color: #0b63ce; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Quà AI tuần {{ week_start|date:"d/m/Y" }}</h1>
+  {% for post in posts %}
+    {% for item in post.items.all %}
+      <div class="card">
+        <div class="slot">{{ post.get_slot_display }} · {{ item.department }}</div>
+        <div>{{ item.gift.code }} — {{ item.gift.title }}
+          {% if item.gift.file_url %}(<a href="{{ item.gift.file_url }}" target="_blank"
+            rel="noopener">xem file quà</a>){% endif %}</div>
+        <pre>{{ item.post_text }}</pre>
+      </div>
+    {% empty %}
+      <div class="card">{{ post.get_slot_display }}: {{ post.skip_reason|default:"chưa có quà" }}</div>
+    {% endfor %}
+  {% empty %}
+    <div class="card">Tuần này chưa có lịch quà.</div>
+  {% endfor %}
+  {% if approved %}
+    <div class="ok">Đã duyệt cả ba bài. Em sẽ đăng đúng 9h thứ Ba, thứ Năm và thứ Bảy.</div>
+  {% else %}
+    <form method="post"><button type="submit">Duyệt cả ba bài</button></form>
+  {% endif %}
+</div>
+</body>
+</html>

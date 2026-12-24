@@ -47,6 +47,7 @@ from apps.dashboard.views import (
     app_shell,
     landing,
 )
+from apps.gifts.views import GiftProgrammeView, weekly_approval
 from apps.groups.views import GroupReplyDraftViewSet, ZaloGroupViewSet
 from apps.integrations.aiva.views import (
     ExchangeLogViewSet,
@@ -54,6 +55,11 @@ from apps.integrations.aiva.views import (
     LiveActionView,
     LiveStatusView,
     OutboxViewSet,
+)
+from apps.knowledge.views import (
+    KnowledgeDocViewSet,
+    KnowledgeSourceViewSet,
+    KnowledgeSummaryView,
 )
 from apps.memory.views import LongTermMemoryViewSet
 from apps.permissions.views import ApprovalViewSet, PermissionRuleViewSet
@@ -79,6 +85,10 @@ router.register("group-drafts", GroupReplyDraftViewSet, basename="group-draft")
 router.register("leads", LeadViewSet, basename="lead")
 router.register("library/images", DesignImageViewSet, basename="library-image")
 router.register("library/songs", SongViewSet, basename="library-song")
+# Kho tri thức riêng của từng khách (nguồn Drive/Notion/blog hoặc file họ tải lên).
+router.register("knowledge/sources", KnowledgeSourceViewSet, basename="knowledge-source")
+router.register("knowledge/docs", KnowledgeDocViewSet, basename="knowledge-doc")
+router.register("knowledge/summary", KnowledgeSummaryView, basename="knowledge-summary")
 
 
 def healthz(request):
@@ -153,6 +163,9 @@ urlpatterns = [
     # Mobile-first admin UI (Phase 4): one static page, client-side routes under /app/.
     path("", RedirectView.as_view(url="/app/", permanent=False)),
     path("app/", app_shell, name="app"),
+    # Chương trình quà nhóm: API cho trang Nhóm Zalo + link duyệt chủ bấm từ Zalo.
+    path("api/gifts/programme/", GiftProgrammeView.as_view(), name="gift-programme"),
+    path("qua-tuan/<str:token>/", weekly_approval, name="gift-weekly-approval"),
     # AIVA -> Zalo AI (service token + HMAC; 503 while AIVA_INTEGRATION_MODE=off)
     path("api/integration/v1/", include("apps.integrations.aiva.urls")),
     path(

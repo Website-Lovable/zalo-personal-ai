@@ -361,8 +361,16 @@ class PlatformHealthView(APIView):
                     {
                         "id": tenant.pk,
                         "name": tenant.name,
+                        "slug": tenant.slug,
+                        # Đợt A: "since" lets the operator screen say when it started.
                         "channels_down": [
-                            {"id": r["id"], "name": r["name"], "problem": r["problem"]} for r in bad
+                            {
+                                "id": r["id"],
+                                "name": r["name"],
+                                "problem": r["problem"],
+                                "since": r["since"],
+                            }
+                            for r in bad
                         ],
                         "failed_24h": fails,
                     }

@@ -4,6 +4,18 @@
 "use strict";
 
 // Analytics -------------------------------------------------------------------------
+// A button for a feature the plan does not include. It stays clickable on purpose: a disabled
+// button swallows the click and a phone has no hover, so the customer was told nothing at all.
+function lockedFeatureButton(name, lock) {
+  const label = "🔒 " + name;
+  const btn = h("button", { class: "btn small ghost locked", id: "export-locked", "aria-label": label + ". " + lock.hint, text: label });
+  btn.addEventListener("click", async () => {
+    const up = await askConfirm(lock.hint + "\n\nXem các gói và nâng cấp?", { okText: "Xem các gói", cancelText: "Để sau", danger: false });
+    if (up) location.hash = "#/plan";
+  });
+  return btn;
+}
+
 let analyticsDays = 7;
 async function viewAnalytics() {
   current = null;
@@ -20,7 +32,7 @@ async function viewAnalytics() {
     await loadQuota();
     const lock = featureLock("analytics_export");
     const exportBtn = lock
-      ? h("button", { class: "btn small ghost", id: "export-locked", disabled: true, title: lock.hint, "aria-label": "Xuất CSV. " + lock.hint, text: "🔒 Xuất CSV" })
+      ? lockedFeatureButton("Xuất CSV", lock)
       : h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
     const staffRows = (data.staff_stats || []).length
       ? h("table", { class: "data-table" },
@@ -33,7 +45,7 @@ async function viewAnalytics() {
       ? h("table", { class: "data-table" },
           h("thead", {}, h("tr", {}, h("th", { text: "Kênh" }), h("th", { text: "Tin nhắn" }), h("th", { text: "Đến" }), h("th", { text: "AI gửi" }))),
           h("tbody", {}, ...(data.channel_stats || []).map((r) => h("tr", {},
-            h("td", {}, h("span", { text: r.channel_name || "—" }), h("span", { class: "muted small", text: " (" + (r.channel_type || "") + ")" })),
+            h("td", {}, h("span", { text: r.channel_name || "—" }), h("span", { class: "muted small", text: " (" + label("channel_type", r.channel_type) + ")" })),
             h("td", { text: fmtNum(r.messages) }), h("td", { text: fmtNum(r.inbound) }), h("td", { text: fmtNum(r.ai_sent) })))))
       : empty("Chưa có dữ liệu kênh.");
     return h("div", { class: "stack" }, h("div", { class: "row spread" }, tabs, exportBtn),
@@ -58,10 +70,15 @@ async function viewAnalytics() {
       h("div", { class: "card" }, h("h2", { text: "Chi tiết theo kênh" }), channelRows),
       h("div", { class: "grid-2" },
         h("div", { class: "card" }, h("h2", { text: "Theo loại kênh" }), Object.keys(data.messages_by_channel_type).length ? bars(Object.entries(data.messages_by_channel_type), (k) => label("channel_type", k)) : empty("Chưa có dữ liệu.")),
-        h("div", { class: "card" }, h("h2", { text: "Sử dụng Claude API" }), h("dl", { class: "kv" },
-          h("dt", { text: "Số lần gọi" }), h("dd", { text: fmtNum(data.llm.calls) }),
-          h("dt", { text: "Token vào" }), h("dd", { text: fmtNum(data.llm.input) }),
-          h("dt", { text: "Token ra" }), h("dd", { text: fmtNum(data.llm.output) }),
-          h("dt", { text: "Token đọc từ cache" }), h("dd", { text: fmtNum(data.llm.cache_read) })))));
+        // Đợt A: supplier name and token counts are for the people running the platform.
+        // A renting customer sees how much the assistant worked, in plain words.
+        isPlatformStaff()
+          ? h("div", { class: "card", id: "llm-usage" }, h("h2", { text: "Sử dụng Claude API (chỉ quản trị nền tảng)" }), h("dl", { class: "kv" },
+              h("dt", { text: "Số lần gọi" }), h("dd", { text: fmtNum(data.llm.calls) }),
+              h("dt", { text: "Token vào" }), h("dd", { text: fmtNum(data.llm.input) }),
+              h("dt", { text: "Token ra" }), h("dd", { text: fmtNum(data.llm.output) }),
+              h("dt", { text: "Token đọc từ cache" }), h("dd", { text: fmtNum(data.llm.cache_read) })))
+          : h("div", { class: "card", id: "ai-work" }, h("h2", { text: "Trợ lý AI đã làm việc" }), h("dl", { class: "kv" },
+              h("dt", { text: "Số lượt trợ lý soạn tin" }), h("dd", { text: fmtNum(data.llm.calls) })))));
   });
 }

@@ -75,6 +75,25 @@ class PersonalSidecarWebhookView(View):
                 channel, account_id=account_id, session=str(payload.get("session") or "")
             )
             return JsonResponse({"status": "ok"})
+        if kind == "friend_event" and payload.get("event") == "friend_request":
+            # Khách tự kết bạn để nhận quà: chương trình quà quyết có đồng ý hay không.
+            from apps.gifts.tasks import handle_friend_request
+
+            handle_friend_request.delay(channel.pk, str(payload.get("thread_id") or ""))
+            return JsonResponse({"status": "ok"})
+        if kind == "group_event" and payload.get("event") == "added_to_group":
+            # Trợ lý vừa được ai đó thêm vào một nhóm: nhớ nhóm và nhớ ĐÚNG người đã thêm, để
+            # tin chào nhắc tên họ. Nhóm vẫn mặc định TẮT cho tới khi chủ bật.
+            from apps.groups.tasks import remember_group_added
+
+            remember_group_added.delay(
+                channel.pk,
+                str(payload.get("thread_id") or ""),
+                str(payload.get("group_name") or ""),
+                str(payload.get("actor_id") or ""),
+                str(payload.get("actor_name") or ""),
+            )
+            return JsonResponse({"status": "ok"})
         if kind in ("message", "group_event"):
             from apps.channels.services import record_webhook_event
 
