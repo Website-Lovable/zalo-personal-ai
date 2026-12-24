@@ -1,7 +1,8 @@
 """V6.0 phase 3 API: leads, AI-made image/song library, global search, monthly value.
 
 Every query is scoped to the caller's tenant (CLAUDE.md rule 1): viewsets filter by
-``request.user.tenant`` and the search view only reads through ``for_tenant``.
+``request.user.tenant`` and the search view only reads through ``for_tenant``. Customer data
+is then narrowed to what the member may see (``apps.accounts.visibility``).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
+from apps.accounts.visibility import visible_to
 from apps.channels.identity import channel_identity
 from apps.contacts.models import Contact, ContactGroup
 from apps.conversations.models import Message
@@ -38,7 +40,8 @@ class TenantReadOnlyViewSet(
     permission_classes = [IsTenantMember, RolePermission]
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        qs = super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        return visible_to(self.request.user, qs)
 
 
 # --- Leads (CRSLead) ---------------------------------------------------------------------
@@ -172,7 +175,7 @@ class DesignImageViewSet(TenantReadOnlyViewSet):
     @action(detail=True, methods=["get"])
     def file(self, request, pk=None):
         item = (
-            DesignImage.objects.for_tenant(get_request_tenant(request))
+            visible_to(request.user, DesignImage.objects.for_tenant(get_request_tenant(request)))
             .filter(pk=pk)
             .values_list("image", flat=True)
             .first()
@@ -227,7 +230,7 @@ class SongViewSet(TenantReadOnlyViewSet):
     @action(detail=True, methods=["get"])
     def file(self, request, pk=None):
         item = (
-            Song.objects.for_tenant(get_request_tenant(request))
+            visible_to(request.user, Song.objects.for_tenant(get_request_tenant(request)))
             .filter(pk=pk)
             .values_list("audio", flat=True)
             .first()
@@ -280,7 +283,7 @@ class SearchView(APIView):
                 digits = digits[2:]
             phone = digits.lstrip("0")
 
-        contacts = Contact.objects.for_tenant(tenant).filter(
+        contacts = visible_to(request.user, Contact.objects.for_tenant(tenant)).filter(
             Q(display_name__icontains=q) | Q(zalo_user_id=q) | Q(crs_customer_id=q)
         )[:SEARCH_LIMIT]
         out = {
@@ -297,7 +300,9 @@ class SearchView(APIView):
             cond = Q(full_name__icontains=q) | Q(company__icontains=q)
             if phone:
                 cond |= Q(phone__contains=phone)
-            leads = CRSLead.objects.for_tenant(tenant).filter(cond)[:SEARCH_LIMIT]
+            leads = visible_to(request.user, CRSLead.objects.for_tenant(tenant)).filter(cond)[
+                :SEARCH_LIMIT
+            ]
             out["leads"] = [
                 {
                     "id": lead.id,
@@ -310,7 +315,7 @@ class SearchView(APIView):
                 for lead in leads
             ]
         msgs = (
-            Message.objects.for_tenant(tenant)
+            visible_to(request.user, Message.objects.for_tenant(tenant))
             .filter(content__icontains=q)
             .select_related("conversation__contact")
             .order_by("-created_at")[:SEARCH_LIMIT]
@@ -338,7 +343,9 @@ class SearchView(APIView):
         if role_at_least(role, "team_lead"):
             groups += [
                 {"id": g.id, "name": g.name, "kind": "zalo_group", "href": "#/groups"}
-                for g in ZaloGroup.objects.for_tenant(tenant).filter(name__icontains=q)[:5]
+                for g in visible_to(request.user, ZaloGroup.objects.for_tenant(tenant)).filter(
+                    name__icontains=q
+                )[:5]
             ]
         out["groups"] = groups
         return Response(out)

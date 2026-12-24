@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.visibility import visible_to
 from common.audit import log_action
 from common.tenancy import get_request_tenant
 
@@ -43,7 +44,10 @@ class GiftProgrammeView(APIView):
         posts = GiftPost.objects.filter(
             tenant=tenant, week_start__in=[this_week, next_week]
         ).prefetch_related("items__gift")
-        requests = GiftRequest.objects.filter(tenant=tenant).select_related("group", "gift")[:20]
+        # Tên người xin quà và tên nhóm là dữ liệu khách: chỉ hiện của kênh được cấp.
+        requests = visible_to(
+            request.user, GiftRequest.objects.filter(tenant=tenant)
+        ).select_related("group", "gift")[:20]
         return Response(
             {
                 "program": GiftProgramSerializer(GiftProgram.for_tenant(tenant)).data,

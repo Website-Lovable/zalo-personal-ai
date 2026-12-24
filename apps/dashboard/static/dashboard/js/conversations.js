@@ -113,7 +113,7 @@ async function renderInboxList() {
   } catch (e) { if (mine === inboxListSeq) results.replaceChildren(errorBox(e)); return; }
   if (mine !== inboxListSeq) return; // a newer search already answered
   const box = h("div", { class: "inbox-rows" }, data.results.map(inboxRow));
-  const emptyText = q ? "Không tìm thấy hội thoại." : inboxView ? "Không có hội thoại nào ở bộ lọc này." : "Chưa có hội thoại nào.";
+  const emptyText = q ? "Không tìm thấy hội thoại." : inboxView ? "Không có hội thoại nào ở bộ lọc này." : can("admin") ? "Chưa có hội thoại nào." : "Chưa có hội thoại nào thuộc kênh bạn được xem. Nếu thiếu, nhờ quản trị cấp kênh ở Cài đặt › Nhân viên.";
   results.replaceChildren(data.results.length ? box : empty(emptyText), moreButton(box, data.next, inboxRow) || "");
 }
 

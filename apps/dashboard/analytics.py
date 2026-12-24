@@ -11,6 +11,7 @@ from django.db.models import Avg, Count, F, Q, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
+from apps.accounts.visibility import visible_to
 from apps.ai_engine.models import AIControl, AIReplyLog, LLMUsage
 from apps.channels.models import Channel
 from apps.contacts.models import Contact
@@ -44,10 +45,12 @@ def overview(tenant, user=None) -> dict:
     now = timezone.now()
 
     def scoped(model):
-        return hide_demo(model.objects.for_tenant(tenant), tenant)
+        qs = model.objects.for_tenant(tenant)
+        # Counters match the lists this member can open.
+        return hide_demo(visible_to(user, qs) if user is not None else qs, tenant)
 
     data = (
-        scoped(Channel)
+        hide_demo(Channel.objects.for_tenant(tenant), tenant)
         .alive()
         .aggregate(
             channels=Count("id"),

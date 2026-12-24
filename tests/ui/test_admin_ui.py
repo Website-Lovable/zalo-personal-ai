@@ -176,3 +176,27 @@ def test_staff_get_a_short_menu(ui, shop):
     nav = page.locator("nav.nav").inner_text()
     assert "Việc cần làm" in nav and "Hội thoại" in nav
     assert "Kênh Zalo" not in nav and "Thống kê" not in nav
+
+
+def test_admin_grants_a_channel_and_staff_then_sees_its_conversations(ui, shop):
+    from apps.accounts.models import ChannelMember
+
+    owner, channel, _ = shop
+    staff = UserFactory(tenant=owner.tenant, role="staff")
+    inbox = ui(staff)
+    inbox.goto(inbox.base + "#/conversations")
+    inbox.get_by_text("Chưa có hội thoại nào thuộc kênh bạn được xem").wait_for()
+
+    page = ui(owner)
+    page.goto(page.base + "#/settings/staff")
+    access = page.locator("fieldset.channel-access")
+    access.wait_for()
+    assert access.count() == 1  # the owner sees everything, so gets no list
+    assert "Chưa được cấp kênh nào" in access.inner_text()
+    access.get_by_label(channel.name, exact=True).check()
+    page.get_by_text("Đã cập nhật kênh được xem.").wait_for()
+    assert ChannelMember.objects.filter(user=staff, channel=channel).exists()
+
+    inbox.reload()
+    inbox.locator("#inbox-results .inbox-rows").wait_for()
+    assert page.js_errors == [] and inbox.js_errors == []

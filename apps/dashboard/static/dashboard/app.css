@@ -373,6 +373,8 @@ details.card[open] > summary { margin-bottom: 12px; }
 .template-card h3 { margin: 0; }
 .check-row { gap: 8px; align-items: flex-start; }
 .check-row input { margin-top: 3px; }
+.channel-access { border: 0; border-top: 1px solid var(--border); margin: 0; padding: 8px 0 0; }
+.channel-access legend { float: left; width: 100%; padding: 0; color: var(--muted); }
 .tabs { gap: 6px; flex-wrap: wrap; }
 .glossary-item p { margin: 4px 0 0; }
 @media (max-width: 640px) {

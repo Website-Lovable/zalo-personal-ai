@@ -13,6 +13,7 @@ from tests.factories import (
     ConversationFactory,
     MessageFactory,
     UserFactory,
+    grant_channel,
 )
 
 pytestmark = pytest.mark.django_db
@@ -245,10 +246,10 @@ def test_notes_are_tenant_isolated(client_a, client_b, tenant_a):
 def test_notes_roles(tenant_a, viewer_a, owner_a):
     conversation = _conv(tenant_a)
     url = f"/api/conversations/{conversation.pk}/notes/"
-    viewer = auth_client(viewer_a)
+    viewer = auth_client(grant_channel(viewer_a, conversation.channel))
     assert viewer.get(url).status_code == 200
     assert viewer.post(url, {"body": "x"}, format="json").status_code == 403
-    staff = UserFactory(tenant=tenant_a, role="staff")
+    staff = grant_channel(UserFactory(tenant=tenant_a, role="staff"), conversation.channel)
     note = ConversationNote.objects.create(
         tenant=tenant_a, conversation=conversation, author=owner_a, body="Của chủ"
     )
