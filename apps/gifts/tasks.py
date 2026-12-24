@@ -172,6 +172,8 @@ def introduce_group_task(group_id: int) -> None:
     group = ZaloGroup.objects.select_related("channel", "tenant").filter(pk=group_id).first()
     if group is None or group.introduced_at or not group.auto_send or not group.is_active:
         return
+    if group.channel.ai_off:
+        return
     if not services.program_enabled(group.tenant):
         return
     try:
@@ -232,7 +234,7 @@ def post_gift_to_group(item_id: int, group_id: int) -> None:
     group = ZaloGroup.objects.select_related("channel", "tenant").filter(pk=group_id).first()
     if item is None or group is None:
         return
-    if not group.is_active or not group.auto_send:
+    if not group.is_active or not group.auto_send or group.channel.ai_off:
         return
     if not services.program_enabled(group.tenant):
         return
@@ -256,6 +258,8 @@ def deliver_pending_gift(request_id: int, thread_id: str) -> None:
     )
     if request is None or request.status == GiftRequest.Status.DELIVERED:
         return
+    if request.group.channel.ai_off:
+        return
     services.deliver_gift(request, thread_id)
 
 
@@ -268,7 +272,7 @@ def handle_friend_request(channel_id: int, zalo_uid: str) -> None:
     from apps.channels.models import Channel
 
     channel = Channel.objects.filter(pk=channel_id).select_related("tenant").first()
-    if channel is None or not zalo_uid:
+    if channel is None or not zalo_uid or channel.ai_off:
         return
     program = GiftProgram.for_tenant(channel.tenant)
     if not program.auto_accept_friends:
@@ -316,6 +320,8 @@ def serve_gift_request(request_id: int, group_message_id: int) -> None:
     group = request.group
     if not group.is_active or not services.program_enabled(group.tenant):
         return
+    if group.channel.ai_off:
+        return
     sent = services.deliver_gift(request, request.zalo_uid)
     if sent:
         services.confirm_in_group(request, message)
@@ -341,6 +347,8 @@ def close_gift_conversation(request_id: int, message_id: int) -> None:
     )
     if request is None or message is None or request.closed_at:
         return
+    if message.conversation.channel.ai_off:
+        return
     services.close_after_thanks(request, message.conversation, message)
 
 
@@ -354,7 +362,7 @@ def heart_only(message_id: int) -> None:
         .filter(pk=message_id)
         .first()
     )
-    if message is None:
+    if message is None or message.conversation.channel.ai_off:
         return
     try:
         from apps.channels.providers.personal_unofficial.adapter import (

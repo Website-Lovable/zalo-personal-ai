@@ -6,7 +6,7 @@
 const L = {
   channel_type: { zalo_oa: "Zalo OA", zalo_bot: "Zalo Bot", zalo_personal: "Zalo cá nhân" },
   channel_status: { active: "Hoạt động", paused: "Tạm dừng", restricted: "Bị hạn chế", disconnected: "Chưa kết nối" },
-  mode: { auto: "Tự động gửi", assist: "Soạn sẵn, chủ tự gửi" },
+  mode: { auto: "Tự động gửi", assist: "Soạn sẵn, chủ tự gửi", off: "Tắt AI" },
   reply_permission: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
   consent: { unknown: "Chưa rõ", granted: "Đồng ý liên hệ", withdrawn: "Đã rút đồng ý" },
   consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ phần mềm quản lý khách", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },

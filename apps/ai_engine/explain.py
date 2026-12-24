@@ -15,6 +15,8 @@ REASONS = {
     "ai_engine_disabled": "Máy chủ đang tắt AI.",
     "tenant_inactive": "Tài khoản đang bị vô hiệu hóa.",
     "channel_not_active": "Kênh Zalo chưa kết nối hoặc đang tạm dừng.",
+    "channel_ai_off": "AI đang tắt trên kênh Zalo này.",
+    "late:channel_ai_off": "AI vừa được tắt trên kênh Zalo này nên tin chưa gửi đã bỏ.",
     "conversation_not_active": "Hội thoại đã lưu trữ hoặc tạm dừng.",
     "conversation_ai_off": "AI đang tắt cho hội thoại này.",
     "human_takeover": "Có người đang tiếp quản hội thoại, AI im lặng.",

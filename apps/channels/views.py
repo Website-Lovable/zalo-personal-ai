@@ -79,6 +79,12 @@ class ChannelViewSet(TenantScopedViewSet):
             serializer.validated_data
         )
         super().perform_update(serializer)
+        channel = serializer.instance
+        if "mode" in serializer.validated_data and "mode_before_stop" in (channel.config or {}):
+            # The mode was chosen by hand while the channel is stopped: resuming must keep that
+            # choice, not bring back the mode from before the stop.
+            channel.config = {k: v for k, v in channel.config.items() if k != "mode_before_stop"}
+            channel.save(update_fields=["config", "updated_at"])
         if secrets_changed:
             log_action(
                 "channel.credentials_changed",

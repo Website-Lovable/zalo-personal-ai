@@ -91,6 +91,8 @@ def skip_reason(conversation, *, now=None) -> str | None:
     channel = conversation.channel
     if not channel.is_active or channel.status != Channel.Status.ACTIVE:
         return "channel_not_active"
+    if channel.ai_off:
+        return "channel_ai_off"
     if not conversation.ai_enabled:
         return "conversation_ai_off"
     if conversation.status != conversation.Status.ACTIVE:
