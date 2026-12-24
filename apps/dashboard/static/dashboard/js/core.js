@@ -192,7 +192,7 @@ async function api(path, opts = {}, retried = false) {
   return data;
 }
 const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
-const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
+const can = (min, role = state.me && state.me.role) => (ROLES[role] || 0) >= (ROLES[min] || 0);
 // Platform staff (people running the service), not a renting customer. Đợt A: supplier names,
 // API keys and internal integrations are shown to them only — never on the customer's screens.
 // While viewing as a customer ("Xem với tư cách khách") the customer's screens are shown.

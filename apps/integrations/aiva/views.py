@@ -323,6 +323,7 @@ class LiveActionView(APIView):
 class OutboxViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     serializer_class = OutboxSerializer
     permission_classes = [IsTenantMember, RolePermission]
+    read_role = "admin"  # payloads carry customer data of the whole tenant
     action_roles = {"retry": "admin"}
     filterset_fields = ["status", "event_type", "data_origin"]
     queryset = IntegrationOutbox.objects.all()

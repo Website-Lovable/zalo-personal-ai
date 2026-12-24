@@ -5,7 +5,7 @@ from django.utils import timezone
 from apps.permissions.models import ApprovalQueue, PermissionRule
 from common.models import AuditLog
 from conftest import auth_client
-from tests.factories import ApprovalFactory, ContactGroupFactory, MessageFactory
+from tests.factories import ApprovalFactory, ContactGroupFactory, MessageFactory, grant_channel
 
 pytestmark = pytest.mark.django_db
 
@@ -101,6 +101,8 @@ def test_expired_approval_cannot_be_approved(client_a, tenant_a):
 
 
 def test_admin_can_approve_viewer_can_list(admin_a, viewer_a, tenant_a):
-    item = ApprovalFactory(message=MessageFactory(conversation__contact__channel__tenant=tenant_a))
+    message = MessageFactory(conversation__contact__channel__tenant=tenant_a)
+    item = ApprovalFactory(message=message, conversation=message.conversation)
+    grant_channel(viewer_a, item.conversation.channel)
     assert auth_client(viewer_a).get("/api/approvals/").json()["count"] == 1
     assert auth_client(admin_a).post(f"/api/approvals/{item.pk}/approve/").status_code == 200

@@ -56,6 +56,7 @@ def raise_alert(tenant, kind: str, key: str, title: str, body: str = "", href: s
     notify(
         tenant.pk,
         "alert.urgent",
+        scope=alert,
         id=alert.pk,
         kind=kind,
         title=alert.title,

@@ -22,8 +22,19 @@ def _member(user_id: int, tenant_id: int):
     )
 
 
+@database_sync_to_async
+def _may_see(user_id: int, scope: list) -> bool:
+    """Checked per event, so a grant or a removal applies to connections already open."""
+    from apps.accounts.models import User
+    from apps.accounts.visibility import can_see
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    return user is not None and can_see(user, *scope)
+
+
 class NotificationConsumer(AsyncJsonWebsocketConsumer):
     group = None
+    user_id = None
 
     async def connect(self):
         query = parse_qs(self.scope.get("query_string", b"").decode())
@@ -31,6 +42,7 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
         if not claims or not await _member(claims["u"], claims["t"]):
             await self.close(code=4401)
             return
+        self.user_id = claims["u"]
         self.group = tenant_group(claims["t"])
         await self.channel_layer.group_add(self.group, self.channel_name)
         await self.accept()
@@ -45,4 +57,7 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
             await self.send_json({"type": "pong"})
 
     async def notify(self, message):
+        scope = message.get("scope")
+        if scope and not await _may_see(self.user_id, scope):
+            return
         await self.send_json(message["event"])

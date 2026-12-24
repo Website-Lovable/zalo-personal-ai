@@ -5,6 +5,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.visibility import visible_to
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.tenancy import TenantScopedViewSet, get_request_tenant
 
@@ -36,7 +37,8 @@ class ApprovalViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
 
     def get_queryset(self):
         tenant = get_request_tenant(self.request)
-        qs = hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
+        qs = visible_to(self.request.user, super().get_queryset().filter(tenant=tenant))
+        qs = hide_demo_in_lists(self, qs, tenant)
         if self.request.query_params.get("mine") in ("1", "true"):
             staff_ref = self.request.user.staff_ref
             qs = qs.filter(owner_staff_ref=staff_ref) if staff_ref else qs.none()

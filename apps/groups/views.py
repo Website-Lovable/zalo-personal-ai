@@ -17,6 +17,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.visibility import visible_to
 from apps.channels.models import Channel, ChannelType
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
@@ -76,17 +77,19 @@ class ZaloGroupViewSet(
         # Cùng một nhóm Zalo thật có thể nằm trên nhiều kênh cá nhân của tenant (23/12/2026):
         # chỉ giữ bản đầu tiên theo TÊN, và chỉ cho những nhóm đã có tên — nhóm chưa kịp lấy tên
         # về thì tên rỗng, gộp theo tên sẽ nuốt mất hết trừ một nhóm.
+        # Lọc quyền xem TRƯỚC khi gộp: nếu bản giữ lại nằm ở kênh người này không được cấp thì họ
+        # sẽ mất luôn nhóm ở kênh của mình.
+        visible = visible_to(
+            self.request.user,
+            ZaloGroup.objects.filter(tenant=tenant, channel__is_active=True),
+        )
         keep_ids = (
-            ZaloGroup.objects.filter(tenant=tenant, channel__is_active=True)
-            .exclude(name="")
-            .values("name")
-            .annotate(keep_id=Min("id"))
-            .values("keep_id")
+            visible.exclude(name="").values("name").annotate(keep_id=Min("id")).values("keep_id")
         )
         return (
             super()
             .get_queryset()
-            .filter(tenant=tenant, channel__is_active=True)
+            .filter(tenant=tenant, id__in=visible.values("id"))
             .filter(Q(name="") | Q(id__in=Subquery(keep_ids)))
             .annotate(
                 pending_drafts=Count(
@@ -242,7 +245,8 @@ class GroupReplyDraftViewSet(
 
     def get_queryset(self):
         tenant = get_request_tenant(self.request)
-        return hide_demo_in_lists(self, super().get_queryset().filter(tenant=tenant), tenant)
+        qs = visible_to(self.request.user, super().get_queryset().filter(tenant=tenant))
+        return hide_demo_in_lists(self, qs, tenant)
 
     @action(detail=False, methods=["get"])
     def counts(self, request):

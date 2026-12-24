@@ -21,6 +21,7 @@ from tests.factories import (
     ConversationFactory,
     LongTermMemoryFactory,
     UserFactory,
+    grant_channel,
 )
 
 pytestmark = pytest.mark.django_db
@@ -171,7 +172,8 @@ def test_assigned_staff_can_decide_and_filter_mine(tenant_a):
     item = _approval(tenant_a, owner_staff_ref="sale-07")
     _approval(tenant_a, owner_staff_ref="sale-99")
     staff = auth_client(UserFactory(tenant=tenant_a, role="viewer", staff_ref="sale-07"))
-    stranger = auth_client(UserFactory(tenant=tenant_a, role="viewer"))
+    stranger = UserFactory(tenant=tenant_a, role="viewer")
+    stranger = auth_client(grant_channel(stranger, item.conversation.channel))
     mine = staff.get("/api/approvals/?mine=1").json()["results"]
     assert [r["id"] for r in mine] == [item.pk]
     assert stranger.get("/api/approvals/?mine=1").json()["results"] == []

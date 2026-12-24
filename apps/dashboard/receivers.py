@@ -13,6 +13,7 @@ def on_message(sender, instance, created, **kwargs):
         notify(
             instance.tenant_id,
             "message.inbound",
+            scope=conversation,
             conversation_id=conversation.pk,
             contact_name=conversation.contact.display_name,
         )
@@ -22,6 +23,7 @@ def on_approval(sender, instance, created, **kwargs):
     notify(
         instance.tenant_id,
         "approval.created" if created else "approval.updated",
+        scope=instance,
         id=instance.pk,
         kind=instance.kind,
         source=instance.source,
@@ -35,6 +37,7 @@ def on_owner_send(sender, instance, created, **kwargs):
     notify(
         instance.tenant_id,
         "owner_send.created" if created else "owner_send.updated",
+        scope=instance,
         id=instance.pk,
         status=instance.status,
     )

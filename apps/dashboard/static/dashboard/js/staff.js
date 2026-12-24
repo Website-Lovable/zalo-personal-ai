@@ -3,6 +3,54 @@
  * which load in order from app.html; app.js loads last and starts the app. */
 "use strict";
 
+// Every page of a list: a missing grant here would show a channel as "not allowed".
+async function allRows(path) {
+  const rows = [];
+  let url = path + (path.includes("?") ? "&" : "?") + "page_size=200";
+  while (url) {
+    const data = await api(url);
+    rows.push(...data.results);
+    const next = data.next ? new URL(data.next, location.origin) : null;
+    url = next ? next.pathname + next.search : null;
+  }
+  return rows;
+}
+
+// Team leads, staff and viewers only see conversations of the channels ticked here (plus the
+// ones assigned to them). Owner and admin always see everything, so they get no list.
+function channelAccess(user, channels, members) {
+  if (can("admin", user.role)) return null;
+  const granted = new Map(members.filter((m) => m.user === user.id).map((m) => [m.channel, m.id]));
+  const status = h("p", { class: "muted small" });
+  const describe = () => {
+    status.textContent = granted.size ? "" : "Chưa được cấp kênh nào: người này chỉ thấy hội thoại và khách được giao riêng.";
+    status.hidden = granted.size > 0;
+  };
+  describe();
+  const boxes = channels.map((ch) => {
+    const box = h("input", { type: "checkbox", checked: granted.has(ch.id) || null });
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      try {
+        if (box.checked) {
+          const row = await api("/api/channel-members/", { method: "POST", body: { user: user.id, channel: ch.id } });
+          granted.set(ch.id, row.id);
+        } else {
+          await api(`/api/channel-members/${granted.get(ch.id)}/`, { method: "DELETE" });
+          granted.delete(ch.id);
+        }
+        toast("Đã cập nhật kênh được xem.");
+      } catch (e) { toast(e.message, "error"); box.checked = granted.has(ch.id); }
+      box.disabled = false;
+      describe();
+    });
+    return h("label", { class: "row check-row" }, box, h("span", { text: ch.name }));
+  });
+  return h("fieldset", { class: "channel-access stack-tight" },
+    h("legend", { class: "small", text: "Kênh được xem của " + personName(user) }),
+    boxes.length ? boxes : h("p", { class: "muted small", text: "Chưa có kênh Zalo nào." }), status);
+}
+
 // --- Nhân viên ------------------------------------------------------------------------
 // Roles a person can be given here. "Chủ tài khoản" is left out on purpose: ownership is not
 // something to hand over from a dropdown.
@@ -15,8 +63,8 @@ const ROLE_CAN = {
   owner: "Toàn quyền: đổi gói, thanh toán, thêm và xóa người dùng, mọi cài đặt.",
   admin: "Trả lời khách, duyệt mọi tin, sửa liên hệ và quy tắc trả lời, mời nhân viên. Không thanh toán, không đổi vai, không xóa người dùng.",
   team_lead: "Như Nhân viên, thêm: xem thống kê, nhóm Zalo và nạp tài liệu vào kho tri thức.",
-  staff: "Xem hội thoại và khách để lại số, viết ghi chú nội bộ, duyệt tin của khách mình phụ trách. Không tự nhắn cho khách, không sửa cài đặt.",
-  viewer: "Xem hội thoại và liên hệ. Không viết ghi chú, không sửa cài đặt.",
+  staff: "Xem hội thoại và khách để lại số ở kênh được cấp hoặc được giao, viết ghi chú nội bộ, duyệt tin của khách mình phụ trách. Không tự nhắn cho khách, không sửa cài đặt.",
+  viewer: "Xem hội thoại và liên hệ ở kênh được cấp. Không viết ghi chú, không sửa cài đặt.",
 };
 // Người dùng được gọi bằng tên thật nếu có; tên đăng nhập thường chính là email, nên chỉ in
 // thêm email khi nó khác tên đăng nhập (lỗi cũ: in email hai lần trên cùng một dòng).
@@ -33,7 +81,7 @@ function personSub(u) {
 
 let staffQuery = "";
 
-function staffRow(u, after) {
+function staffRow(u, after, access) {
   const isMe = !!(state.me && state.me.id === u.id);
   const editable = can("owner") && u.role !== "owner" && !isMe;
   const sub = personSub(u);
@@ -80,6 +128,7 @@ function staffRow(u, after) {
       u.is_active ? null : chip("Đã khóa", "danger"),
       roleControl),
     h("p", { class: "muted small role-can", text: ROLE_CAN[u.role] || "" }),
+    access,
     lock ? h("div", { class: "row" }, lock) : null,
     danger);
 }
@@ -87,9 +136,11 @@ function staffRow(u, after) {
 async function viewSettingsStaff() {
   current = null;
   await page("Nhân viên", async () => {
-    const [plan, invites] = await Promise.all([
+    const [plan, invites, channels, members] = await Promise.all([
       api("/api/plan/").catch(() => null),
       can("admin") ? api("/api/invites/") : Promise.resolve({ results: [] }),
+      allRows("/api/channels/"),
+      allRows("/api/channel-members/"),
     ]);
     const list = await searchableList({
       key: "staff",
@@ -97,7 +148,7 @@ async function viewSettingsStaff() {
       query: () => staffQuery,
       setQuery: (q) => { staffQuery = q; },
       url: (q) => "/api/users/" + (q ? "?search=" + encodeURIComponent(q) : ""),
-      row: (u) => staffRow(u, viewSettingsStaff),
+      row: (u) => staffRow(u, viewSettingsStaff, channelAccess(u, channels, members)),
       emptyText: (q) => (q ? "Không tìm thấy ai khớp “" + q + "”." : "Chưa có người dùng nào ngoài bạn."),
     });
 
@@ -169,6 +220,7 @@ const AUDIT_ACTION = {
   "user.invite_accepted": "Nhận lời mời và tạo tài khoản",
   "invite.deleted": "Thu hồi lời mời",
   "channel_member.added": "Giao kênh cho nhân viên",
+  "channel_member.removed": "Thu hồi kênh của nhân viên",
   "auth.login": "Đăng nhập",
   "auth.login_failed": "Đăng nhập sai mật khẩu",
   "auth.logout": "Đăng xuất",

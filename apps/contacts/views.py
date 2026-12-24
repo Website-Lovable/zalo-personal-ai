@@ -3,6 +3,7 @@ from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 
+from apps.accounts.visibility import visible_to
 from apps.integrations.aiva import events as aiva_events
 from apps.integrations.aiva.outbox import enqueue_event
 from apps.memory.models import LongTermMemory
@@ -28,6 +29,9 @@ class ContactViewSet(TenantScopedViewSet):
         "data_origin",
     ]
     audit_prefix = "contact"
+
+    def get_queryset(self):
+        return visible_to(self.request.user, super().get_queryset())
 
     def perform_update(self, serializer):
         before = serializer.instance.consent_status
@@ -107,7 +111,8 @@ class ContactGroupViewSet(TenantScopedViewSet):
             if remove:
                 group.contacts.remove(*remove)
             self._audit("members_changed", group, {"add": sorted(add), "remove": sorted(remove)})
-        qs = group.contacts.filter(tenant=tenant).select_related("channel").order_by("display_name")
+        qs = visible_to(request.user, group.contacts.filter(tenant=tenant))
+        qs = qs.select_related("channel").order_by("display_name")
         search = (request.query_params.get("q") or "").strip()  # ?search= filters the groups
         if search:
             qs = qs.filter(display_name__icontains=search)

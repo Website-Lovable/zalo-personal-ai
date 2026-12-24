@@ -264,13 +264,24 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", False)
 CELERY_TIMEZONE = TIME_ZONE
 # Real-time notifications. Redis is needed as soon as web and workers are separate processes.
-if env("CHANNEL_LAYER", "redis") == "redis":
-    CHANNEL_LAYERS = {
+# An idle websocket blocks in BZPOPMIN for 5s (channels_redis brpop_timeout). redis-py 8 made
+# the socket read timeout 5s by default too, so every idle connection failed with "Timeout
+# reading from redis" and dropped. The read timeout must stay well above the blocking pop.
+CHANNEL_REDIS_SOCKET_TIMEOUT = 20
+
+
+def redis_channel_layers(url):
+    host = {"address": url, "socket_timeout": CHANNEL_REDIS_SOCKET_TIMEOUT}
+    return {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {"hosts": [REDIS_URL]},
+            "CONFIG": {"hosts": [host]},
         }
     }
+
+
+if env("CHANNEL_LAYER", "redis") == "redis":
+    CHANNEL_LAYERS = redis_channel_layers(REDIS_URL)
 else:
     CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 

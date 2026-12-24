@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.visibility import visible_to
 from common.audit import log_action
 from common.tenancy import get_request_tenant
 
@@ -223,7 +224,8 @@ class AIReplyLogViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = AIReplyLog.objects.select_related("matched_rule")
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        qs = super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        return visible_to(self.request.user, qs)
 
     @extend_schema(
         parameters=[OpenApiParameter("message", int, description="id tin AI đã gửi")],
