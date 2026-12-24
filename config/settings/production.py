@@ -59,12 +59,7 @@ CACHES = {
         "KEY_PREFIX": "zalo-ai",
     }
 }
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {"hosts": [REDIS_URL]},
-    }
-}
+CHANNEL_LAYERS = redis_channel_layers(REDIS_URL)
 
 # --- API docs: only for signed-in users in production (finding S4) ---------------------
 SPECTACULAR_SETTINGS["SERVE_PERMISSIONS"] = ["rest_framework.permissions.IsAuthenticated"]
