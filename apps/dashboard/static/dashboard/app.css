@@ -140,6 +140,15 @@ input, textarea, select {
 }
 textarea { min-height: 96px; resize: vertical; }
 .field + .field { margin-top: 12px; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 44px; }
+.pw-wrap .pw-toggle {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer; padding: 8px;
+  color: var(--muted); display: flex; align-items: center; justify-content: center;
+}
+.pw-wrap .pw-toggle:hover { color: var(--text); }
+.pw-wrap .pw-toggle svg { width: 20px; height: 20px; }
 .check { display: flex; gap: 10px; align-items: center; font-size: 15px; color: var(--text); font-weight: 400; }
 .check input { width: 20px; height: 20px; min-height: 0; }
 
