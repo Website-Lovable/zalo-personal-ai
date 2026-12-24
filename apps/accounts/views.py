@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.db import models, transaction
 from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
@@ -18,7 +20,7 @@ from common.tenancy import get_request_tenant
 
 from . import impersonation
 from .models import ChannelMember, StaffInvite, Tenant, User
-from .rbac import IsTenantMember, RolePermission
+from .rbac import ROLE_LEVELS, IsTenantMember, RolePermission
 from .serializers import (
     AcceptInviteSerializer,
     ChannelMemberSerializer,
@@ -151,9 +153,24 @@ class UserViewSet(viewsets.ModelViewSet):
     read_role = "admin"
     write_role = "owner"
     queryset = User.objects.all().order_by("id")
+    # The staff page searches a long list by person, not by internal id.
+    search_fields = ["username", "email", "first_name", "last_name", "staff_ref"]
+    filterset_fields = ["role", "is_active"]
 
     def get_queryset(self):
-        return super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        qs = super().get_queryset().filter(tenant=get_request_tenant(self.request))
+        # Read top-down: the owner first, then admins, then the rest — the order a person
+        # expects on "Nhân viên", instead of the order the rows happened to be created in.
+        return qs.annotate(
+            role_rank=models.Case(
+                *[
+                    models.When(role=role, then=models.Value(rank))
+                    for role, rank in ROLE_LEVELS.items()
+                ],
+                default=models.Value(0),
+                output_field=models.IntegerField(),
+            )
+        ).order_by("-role_rank", "username", "id")
 
     def perform_create(self, serializer):
         tenant = get_request_tenant(self.request)
@@ -215,6 +232,7 @@ class StaffInviteViewSet(viewsets.ModelViewSet):
     write_role = "admin"
     http_method_names = ["get", "post", "delete", "head", "options"]
     queryset = StaffInvite.objects.all().order_by("-created_at")
+    search_fields = ["email"]
 
     def get_queryset(self):
         return super().get_queryset().filter(tenant=get_request_tenant(self.request))
@@ -290,6 +308,20 @@ class ChannelMemberViewSet(viewsets.ModelViewSet):
         )
 
 
+# "Nhật ký hệ thống" is read by a person, not by a machine: the entries are grouped the way
+# the admin UI lists them ("Người dùng", "Kênh Zalo", …) so one tap narrows ~100 action codes
+# down to the handful that answer "who changed what". Keys match AUDIT_GROUP in staff.js.
+AUDIT_GROUPS = {
+    "nguoi_dung": ["user.", "invite.", "auth.", "channel_member."],
+    "kenh": ["channel."],
+    "tro_ly": ["ai.", "ai_control.", "ai_skill.", "design.", "music.", "knowledge_"],
+    "tin_nhan": ["message.", "reply.", "approval.", "conversation."],
+    "khach_hang": ["contact.", "crs.", "lead."],
+    "goi_thanh_toan": ["billing.", "tenant.", "operator."],
+    "he_thong": ["ops.", "aiva.", "dashboard.", "kpi.", "gift_program."],
+}
+
+
 class AuditLogView(APIView):
     """Paginated audit log for the current tenant (admin+)."""
 
@@ -303,6 +335,23 @@ class AuditLogView(APIView):
         action_filter = request.query_params.get("action")
         if action_filter:
             qs = qs.filter(action__startswith=action_filter)
+        group = request.query_params.get("group")
+        if group in AUDIT_GROUPS:
+            prefixes = models.Q()
+            for prefix in AUDIT_GROUPS[group]:
+                prefixes |= models.Q(action__startswith=prefix)
+            qs = qs.filter(prefixes)
+        search = (request.query_params.get("q") or "").strip()
+        if search:
+            qs = qs.filter(
+                models.Q(action__icontains=search)
+                | models.Q(model_name__icontains=search)
+                | models.Q(object_id=search)
+                | models.Q(user__username__icontains=search)
+                | models.Q(user__email__icontains=search)
+                | models.Q(user__first_name__icontains=search)
+                | models.Q(user__last_name__icontains=search)
+            )
         limit = min(int(request.query_params.get("page_size", 50)), 200)
         offset = int(request.query_params.get("offset", 0))
         total = qs.count()
@@ -316,12 +365,27 @@ class AuditLogView(APIView):
                 "changes": e.changes,
                 "user_id": e.user_id,
                 "username": e.user.username if e.user_id else None,
+                "name": (e.user.get_full_name() or e.user.username) if e.user_id else None,
                 "timestamp": e.timestamp.isoformat(),
             }
             for e in entries.select_related("user")
         ]
         next_offset = offset + limit if offset + limit < total else None
-        return Response({"count": total, "results": results, "next": next_offset})
+        # ``next`` is a URL so the shared "Tải thêm" button (moreButton) can follow it; the
+        # plain offset stays as ``next_offset`` for callers that counted on the old number.
+        next_url = None
+        if next_offset is not None:
+            params = {"page_size": limit, "offset": next_offset}
+            if action_filter:
+                params["action"] = action_filter
+            if group in AUDIT_GROUPS:
+                params["group"] = group
+            if search:
+                params["q"] = search
+            next_url = "/api/audit-log/?" + urlencode(params)
+        return Response(
+            {"count": total, "results": results, "next": next_url, "next_offset": next_offset}
+        )
 
 
 class PlanView(APIView):

@@ -516,4 +516,38 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
    chỗ cho cái nút bên phải, mà tên nhóm mới là thứ người dùng tìm. */
 @media (max-width: 640px) {
   .group-row > summary > .grow { flex: 1 0 calc(100% - 26px); }
+
+/* === Đợt C (24/12/2026): Nhân viên, Nhật ký hệ thống, Cảnh báo khẩn ===================
+ * Chỉ thêm luật mới ở cuối tệp; không sửa luật dùng chung phía trên. */
+
+/* Khu "Thao tác nguy hiểm": một khối có viền và nền riêng, không còn là dòng chữ đỏ trần. */
+.danger-zone {
+  border: 1px solid var(--danger);
+  border-top: 1px solid var(--danger);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--danger-soft);
+}
+.danger-zone > summary { gap: 8px; font-weight: 600; }
+.danger-zone[open] > summary { margin-bottom: 6px; }
+.danger-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; flex: none; border-radius: 50%;
+  background: var(--danger); color: #fff; font-weight: 700; font-size: 13px; line-height: 1;
+}
+.data-table .danger-zone { background: none; border: 0; }
+
+/* Trang Nhân viên: vai nằm cạnh tên, mô tả quyền xuống dòng dưới. */
+.staff-card .role-field { margin: 0; flex: none; min-width: 140px; }
+.staff-card .role-field label { font-size: 12px; color: var(--muted); }
+.staff-card .role-can { margin: 0; }
+.invite-row { flex-wrap: wrap; gap: 6px; }
+
+/* Nhật ký và Cảnh báo: thẻ gọn, chi tiết gấp lại được. */
+.audit-card code { word-break: break-all; }
+.audit-card .kv, .alert-card .kv { margin: 4px 0 0; }
+.check-row .block-note { display: block; }
+@media (max-width: 640px) {
+  .staff-card .role-field { min-width: 0; width: 100%; }
+  .staff-card > .row.spread { flex-wrap: wrap; }
 }

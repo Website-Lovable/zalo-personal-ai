@@ -2,6 +2,7 @@
 
 import re
 from datetime import timedelta
+from unittest import mock
 
 import pytest
 from django.core.cache import cache
@@ -271,10 +272,15 @@ def test_switched_off_kind_and_daily_cap(sent, django_capture_on_commit_callback
     assert not UrgentAlert.objects.exists()  # hot-lead alerts are off
 
     client = auth_client(owner)
-    with django_capture_on_commit_callbacks(execute=True):
-        assert client.post("/api/ops/alerts/test/").status_code == 200
-    with django_capture_on_commit_callbacks(execute=True):
-        client.post("/api/ops/alerts/test/")  # within the same second: same key, skipped
+    # The test alert's de-duplication key counts whole seconds, so two posts that happen to
+    # straddle a second boundary used to make this test fail at random: freeze the clock
+    # instead of racing it.
+    frozen = timezone.now()
+    with mock.patch("django.utils.timezone.now", return_value=frozen):
+        with django_capture_on_commit_callbacks(execute=True):
+            assert client.post("/api/ops/alerts/test/").status_code == 200
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post("/api/ops/alerts/test/")  # same second: same key, skipped
     UrgentAlert.objects.update(key="older")
     with django_capture_on_commit_callbacks(execute=True):
         client.post("/api/ops/alerts/test/")
