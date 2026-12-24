@@ -464,3 +464,20 @@ def test_the_contacts_own_customers_being_ignored_is_not_a_complaint():
     text, reasons = polish(reply, "hỏi", f">{INVITE}", "Tối thì không ai trả lời")
     assert text == "Buổi tối dễ mất khách ạ."
     assert reasons == ["repeat_invite_removed"]
+
+
+def test_a_name_and_an_amount_are_not_an_invite():
+    reply = 'Chị gửi: "Anh nhắn em nhé." Chị đổi tên và số tiền cho đúng khách nhé.'
+    text, reasons = polish(reply, "viết hộ c tin nhắc nợ")
+    assert (text, reasons) == (reply, [])
+
+
+def test_the_sentence_that_leans_on_a_removed_invite_goes_with_it():
+    reply = f"Dạ hai câu đó hay gặp nhất ở cửa hàng ạ. {INVITE} Chưa tiện thì mình cứ nói tiếp."
+    text, reasons = polish(reply, "hỏi", f">{INVITE}", "chủ yếu hỏi còn hàng không")
+    assert text == "Dạ hai câu đó hay gặp nhất ở cửa hàng ạ."
+    assert reasons == ["repeat_invite_removed"]
+
+
+def test_updating_the_form_so_someone_calls_is_a_claim():
+    assert guards524.claims_handoff("Em đã cập nhật vào phiếu để chuyên viên gọi chị ạ.")

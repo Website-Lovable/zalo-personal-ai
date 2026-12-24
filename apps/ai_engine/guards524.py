@@ -26,13 +26,17 @@ from .safety import fold
 # "để lại tên", "xin số", "tên và số điện thoại"... (folded, accents removed).
 _INVITE = re.compile(
     r"de lai (?:giup em )?(?:ten|so|sdt)(?!\w)"
-    r"|(?<!\w)ten (?:va|voi) (?:so|sdt)(?!\w)"
+    r"|(?<!\w)ten (?:va|voi) (?:so(?! tien| luong| tai khoan| hoa don| don| nha)|sdt)(?!\w)"
     r"|(?<!\w)xin (?:lai )?(?:so dien thoai|so cua|sdt)(?!\w)"
     r"|(?<!\w)xin (?:lai )?so(?= nhe(?!\w)| a(?!\w)|$)"
     r"|(?<!\w)cho (?:em|chau) (?:xin )?(?:so dien thoai|so cua|so nhe|sdt)(?!\w)"
 )
 #: A sentence that only explains the invite ("Số chỉ dùng cho việc tư vấn này thôi ạ.").
-_NUMBER_USE = re.compile(r"^so (?:cua (?:anh|chi|co|chu|bac) )?chi (?:dung|de)(?!\w)")
+_NUMBER_USE = re.compile(
+    r"^so (?:cua (?:anh|chi|co|chu|bac) )?chi (?:dung|de)(?!\w)"
+    # "Chưa tiện thì mình cứ nói tiếp" leans on the invite before it.
+    r"|^(?:con )?(?:anh |chi |co |chu |bac )?chua tien thi(?!\w)"
+)
 #: The reply already says what the number is for.
 _REASSURES = re.compile(r"(?<!\w)(?:chi dung|chi de|chi goi|bao mat|khong chuyen cho)(?!\w)")
 #: The contact brings contact details up again: inviting is fine then.
@@ -149,7 +153,7 @@ def _plain(text: str) -> str:
 
 
 def _invites(text: str) -> bool:
-    return bool(_INVITE.search(_plain(text)))
+    return bool(_INVITE.search(_plain(_QUOTED.sub(" ", text or ""))))
 
 
 def _ends_asking(text: str) -> bool:
@@ -571,8 +575,9 @@ _CLAIM = re.compile(
 _PROMISES_CALL = re.compile(
     r"(?<!\w)(?:chuyên viên|người phụ trách|bên (?:em|cháu)|thầy(?:\s+sơn)?)"
     r"(?:\s+(?!để(?!\w))[^\s,.!?…]+){0,3}?\s+sẽ\s+(?:gọi|liên hệ)(?!\w)"
-    r"|(?<!\w)ghi\s+(?:lại|nhận|đầy đủ)[^,.!?…]{0,40}?(?<!\w)(?:để|và)\s+(?:chuyên viên|người "
-    r"phụ trách|thầy(?:\s+sơn)?)(?:\s+[^\s,.!?…]+){0,2}?\s+(?:gọi|liên hệ)(?!\w)",
+    r"|(?<!\w)(?:ghi\s+(?:lại|nhận|đầy đủ)|cập nhật)[^,.!?…]{0,40}?(?<!\w)(?:để|và)\s+"
+    r"(?:chuyên viên|người phụ trách|thầy(?:\s+sơn)?)(?:\s+[^\s,.!?…]+){0,2}?\s+"
+    r"(?:gọi|liên hệ)(?!\w)",
     re.I,
 )
 _QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
