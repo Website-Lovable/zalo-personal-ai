@@ -179,3 +179,32 @@ def _topics_to_avoid(tenant) -> list[str]:
 
     profile = OwnerProfile.objects.filter(tenant=tenant).first()
     return list(profile.topics_to_avoid or []) if profile else []
+
+
+def matches_everything(rule: PermissionRule) -> bool:
+    """True when a rule has no condition at all, so it matches every inbound message."""
+    return not (
+        rule.contact_group_id
+        or rule.relationship_type
+        or (rule.time_range_start and rule.time_range_end)
+        or [k for k in (rule.keyword_triggers or []) if str(k).strip()]
+    )
+
+
+def shadow_map(rules) -> dict[int, str]:
+    """``{rule id: name of the rule above it that already answers every message}``.
+
+    ``check_before_llm`` takes the first matching rule by ``(-priority, id)``, so an
+    unconditional rule makes every active rule below it dead. Nothing in the UI used to say
+    so, which is how a tenant could add a rule that never ran (UI review 23/12).
+    """
+    blocker = None
+    out: dict[int, str] = {}
+    for rule in sorted(rules, key=lambda r: (-(r.priority or 0), r.pk or 0)):
+        if not rule.is_active:
+            continue
+        if blocker is not None:
+            out[rule.pk] = blocker.name
+        elif matches_everything(rule):
+            blocker = rule
+    return out

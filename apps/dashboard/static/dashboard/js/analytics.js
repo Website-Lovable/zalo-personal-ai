@@ -4,6 +4,18 @@
 "use strict";
 
 // Analytics -------------------------------------------------------------------------
+// A button for a feature the plan does not include. It stays clickable on purpose: a disabled
+// button swallows the click and a phone has no hover, so the customer was told nothing at all.
+function lockedFeatureButton(name, lock) {
+  const label = "🔒 " + name;
+  const btn = h("button", { class: "btn small ghost locked", id: "export-locked", "aria-label": label + ". " + lock.hint, text: label });
+  btn.addEventListener("click", async () => {
+    const up = await askConfirm(lock.hint + "\n\nXem các gói và nâng cấp?", { okText: "Xem các gói", cancelText: "Để sau", danger: false });
+    if (up) location.hash = "#/plan";
+  });
+  return btn;
+}
+
 let analyticsDays = 7;
 async function viewAnalytics() {
   current = null;
@@ -20,7 +32,7 @@ async function viewAnalytics() {
     await loadQuota();
     const lock = featureLock("analytics_export");
     const exportBtn = lock
-      ? h("button", { class: "btn small ghost", id: "export-locked", disabled: true, title: lock.hint, "aria-label": "Xuất CSV. " + lock.hint, text: "🔒 Xuất CSV" })
+      ? lockedFeatureButton("Xuất CSV", lock)
       : h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
     const staffRows = (data.staff_stats || []).length
       ? h("table", { class: "data-table" },
