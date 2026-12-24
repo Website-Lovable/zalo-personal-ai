@@ -13,6 +13,7 @@ const GLOSSARY = [
   ["Quét lại mã QR", "", "Mở Zalo trên điện thoại › biểu tượng QR › quét mã hiện trên trang Kết nối để đăng nhập lại kênh."],
   ["Tự động gửi", "", "Trợ lý tự trả lời khách, trừ những tin cần bạn duyệt theo quy tắc."],
   ["Soạn sẵn, chủ tự gửi", "", "Trợ lý chỉ soạn câu trả lời; bạn tự sao chép và gửi trong Zalo."],
+  ["Tắt AI (trên một kênh)", "", "Trợ lý không làm gì trên kênh đó: không trả lời, không soạn nháp, không lên tiếng trong nhóm. Tin nhắn vẫn được nhận và lưu. Chỉ chủ tài khoản bật lại được."],
   ["Tin chờ duyệt", "duyệt", "Câu trả lời trợ lý đã soạn nhưng chờ bạn bấm Gửi, Sửa hoặc Từ chối (ví dụ khi khách hỏi chốt giá)."],
   ["Khách cần người xử lý", "chuyển người", "Khách muốn gặp người thật hoặc trợ lý không chắc chắn. Trợ lý dừng lại và chờ bạn trả lời."],
   ["Tiếp quản", "", "Bạn tự nhắn với khách; trợ lý im lặng trong cuộc trò chuyện đó cho tới khi bạn trả lại (hoặc sau 30 phút)."],

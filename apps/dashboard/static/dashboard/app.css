@@ -527,6 +527,22 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
   .group-row > summary > .grow { flex: 1 0 calc(100% - 26px); }
 }
 
+/* === Chế độ AI của từng kênh (24/12) ===
+   Ba nút liền nhau, nút đang chọn tô màu: nhìn là biết kênh đang tắt, soạn nháp hay tự trả lời. */
+.ai-mode { display: grid; gap: 6px; }
+.ai-mode p { margin: 0; }
+.ai-mode-options { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 420px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ai-mode-btn {
+  appearance: none; border: 0; border-left: 1px solid var(--border); background: var(--surface); color: var(--text);
+  min-height: 44px; padding: 8px 6px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.ai-mode-btn:first-child { border-left: 0; }
+.ai-mode-btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); }
+.ai-mode-btn.off[aria-pressed="true"] { background: var(--muted); color: var(--surface); }
+.ai-mode-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ai-mode-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+/* === Hết: Chế độ AI của từng kênh === */
+
 /* === Đợt C (24/12/2026): Nhân viên, Nhật ký hệ thống, Cảnh báo khẩn ===================
  * Chỉ thêm luật mới ở cuối tệp; không sửa luật dùng chung phía trên. */
 

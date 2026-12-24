@@ -36,11 +36,6 @@ async function viewChannels() {
       const statusKind = hr ? hr.headline_kind
         : neverConnected ? "warn"
         : { active: "ok", restricted: "danger", paused: "warn" }[ch.status] || "";
-      const toggleMode = async () => {
-        const mode = ch.mode === "auto" ? "assist" : "auto";
-        try { await api(`/api/channels/${ch.id}/`, { method: "PATCH", body: { mode } }); toast("Đã đổi chế độ."); viewChannels(); }
-        catch (e) { toast(e.message, "error"); }
-      };
       const personal = ch.channel_type === "zalo_personal";
       const stopped = ch.status === "restricted" || ch.status === "paused";
       // The stored Zalo session no longer works: "resume" cannot help, only a new QR login.
@@ -85,16 +80,16 @@ async function viewChannels() {
       return h("article", { class: "card stack" },
         h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: ch.name }), chip(label("channel_type", ch.channel_type), "info"), originChip(ch.data_origin)),
         personal ? h("div", { class: "row small channel-identity" }, roleChip(ch.identity), h("span", { class: "muted", text: nickText(ch.identity) || "Chưa có số điện thoại" })) : null,
-        h("div", { class: "row small" }, chip(statusText, statusKind, { id: "status-chip-" + ch.id }), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
+        h("div", { class: "row small" }, chip(statusText, statusKind, { id: "status-chip-" + ch.id }), can("admin") ? null : chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
         // Same sentence the Sức khỏe page shows, so the owner reads one story, not two.
         hr && hr.problem && hr.level !== "ok" ? h("div", { class: "banner " + (hr.level === "bad" ? "danger" : "warn") + " small", id: "health-note-" + ch.id },
           h("span", { class: "grow", text: hr.problem }), hr.fix_href ? h("a", { class: "btn small", href: hr.fix_href, text: hr.fix || "Xem cách sửa" }) : null) : null,
         ch.last_error ? h("div", { class: "banner danger small", text: sessionExpired ? "Phiên đăng nhập Zalo đã hết hạn (Zalo đã đăng xuất, thường do số này mở Zalo Web/PC ở nơi khác). AI không nhận được tin nhắn cho tới khi chủ tài khoản bấm “Quét lại mã QR”." : ch.last_error }) : null,
+        can("admin") ? aiModeSwitch(ch, stopped) : null,
         h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
-        h("div", { class: "row small" }, h("span", { class: "muted", text: "AI trên kênh này: " }), h("span", { text: label("channel_speak_as", (ch.config || {}).speak_as || "") + ((ch.config || {}).assistant_name ? " · " + ch.config.assistant_name : "") })),
+        h("div", { class: "row small" }, h("span", { class: "muted", text: "AI nói với vai trò: " }), h("span", { text: label("channel_speak_as", (ch.config || {}).speak_as || "") + ((ch.config || {}).assistant_name ? " · " + ch.config.assistant_name : "") })),
         can("admin") ? personaEditor(ch) : null,
         can("admin") ? h("div", { class: "row" },
-          h("button", { class: "btn small", onclick: toggleMode, text: ch.mode === "auto" ? "Chuyển sang: chủ tự gửi" : "Chuyển sang: tự động gửi" }),
           personal && stopped && can("owner") && !sessionExpired ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
           personal && stopped && can("owner") ? h("a", { class: "btn small" + (sessionExpired ? " primary" : ""), href: `#/channels/${ch.id}/connect`, text: "Quét lại mã QR" }) : null,
           ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small primary", href: `#/channels/${ch.id}/connect`, text: "Kết nối" }) : null) : null,
@@ -106,6 +101,37 @@ async function viewChannels() {
             can("owner") ? h("button", { class: "btn small ghost danger-text", onclick: removeChannel, text: "Xóa kênh" }) : null)) : null);
     })));
   });
+}
+
+// What the AI does on this one channel. "Tắt AI" is for the owner's own account: another
+// channel (or several) does the answering, and the owner switches this one on when needed.
+const AI_MODES = [
+  ["off", "Tắt AI", "AI không trả lời, không soạn nháp, không lên tiếng trong nhóm. Tin nhắn vẫn được nhận và lưu ở Hội thoại."],
+  ["assist", "Soạn nháp", "AI chỉ soạn sẵn câu trả lời, bạn xem rồi tự gửi trong Zalo."],
+  ["auto", "Tự trả lời", "AI tự trả lời khách, trừ những tin cần bạn duyệt."],
+];
+function aiModeSwitch(ch, stopped) {
+  const now = AI_MODES.find((m) => m[0] === ch.mode) || AI_MODES[0];
+  // Same rule as the server: an admin may switch the AI off, only the owner back on.
+  const locked = ch.mode === "off" && !can("owner");
+  const choose = async (mode) => {
+    if (mode === ch.mode) return;
+    if (mode === "auto" && !await askConfirm(`Cho AI tự trả lời trên kênh “${ch.name}”?\n\nAI sẽ nhắn thẳng cho người nhắn tới kênh này, cho tới khi bạn tắt.`, { okText: "Bật tự trả lời" })) return;
+    try {
+      await api(`/api/channels/${ch.id}/`, { method: "PATCH", body: { mode } });
+      toast(mode === "off" ? "Đã tắt AI trên kênh này." : mode === "auto" ? "Đã bật: AI tự trả lời." : "Đã bật: AI chỉ soạn nháp.");
+      viewChannels();
+    } catch (e) { toast(e.message, "error"); }
+  };
+  return h("div", { class: "ai-mode", id: "ai-mode-" + ch.id },
+    h("div", { class: "ai-mode-options", role: "group", "aria-label": "Chế độ AI của kênh " + ch.name },
+      AI_MODES.map(([mode, text]) => h("button", {
+        type: "button", class: "ai-mode-btn " + mode, "aria-pressed": String(mode === ch.mode),
+        disabled: locked && mode !== "off" ? true : null, onclick: () => choose(mode), text,
+      }))),
+    h("p", { class: "muted small", text: now[2]
+      + (locked ? " Chỉ chủ tài khoản bật lại được." : "")
+      + (stopped ? " Kênh đang dừng nên lựa chọn này có hiệu lực khi kênh chạy lại." : "") }));
 }
 
 // Per-channel AI role: the owner's own account answers as the owner, a second account

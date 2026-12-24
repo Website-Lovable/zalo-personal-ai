@@ -1,6 +1,8 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
+from apps.accounts.rbac import role_at_least
 from common.tenancy import TenantScopedSerializer
 
 from .identity import channel_identity, normalize_phone
@@ -87,6 +89,12 @@ class ChannelSerializer(TenantScopedSerializer):
         ):
             raise serializers.ValidationError({"channel_type": "Không đổi loại kênh."})
         mode = attrs.get("mode")
+        if self.instance and self.instance.ai_off and mode and mode != ChannelMode.OFF:
+            # Any admin may switch the AI off, only the owner may switch it back on (same rule
+            # as the emergency stop): it would start talking on somebody's own account.
+            user = getattr(self.context.get("request"), "user", None)
+            if not role_at_least(getattr(user, "role", ""), "owner"):
+                raise PermissionDenied("Chỉ chủ tài khoản được bật lại AI trên kênh này.")
         if channel_type == "zalo_personal" and mode == ChannelMode.AUTO:
             acknowledged = self.instance.risk_acknowledged if self.instance else False
             if not acknowledged:

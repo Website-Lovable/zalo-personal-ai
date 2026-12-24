@@ -63,6 +63,13 @@ def _save_config(channel, **changes):
     channel.config = config
 
 
+def _stopped_mode(mode: str) -> str:
+    """Mode of a channel that stops: drafts only, or still off when the owner switched AI off."""
+    from apps.channels.models import ChannelMode
+
+    return ChannelMode.OFF if mode == ChannelMode.OFF else ChannelMode.ASSIST
+
+
 # --- QR login ------------------------------------------------------------------------------
 
 
@@ -256,7 +263,7 @@ def logout(channel, user):
 def emergency_stop(channel, user, reason: str = ""):
     """Stop all sending on this channel immediately. Any admin or owner may press it."""
     _require_personal(channel)
-    from apps.channels.models import Channel, ChannelMode
+    from apps.channels.models import Channel
 
     with transaction.atomic():
         locked = Channel.objects.select_for_update().get(pk=channel.pk)
@@ -271,7 +278,7 @@ def emergency_stop(channel, user, reason: str = ""):
             },
         )
         locked.status = Channel.Status.PAUSED
-        locked.mode = ChannelMode.ASSIST
+        locked.mode = _stopped_mode(locked.mode)
         locked.save()
         log_action(
             "channel.personal_emergency_stop", obj=locked, user=user, changes={"reason": reason}
@@ -337,7 +344,7 @@ def resume(channel, user, *, restriction_reviewed: bool = False):
 
 def auto_stop(channel, kind: str, detail: str = ""):
     """Stop the channel because Zalo shows signs of restricting it, and tell the owner."""
-    from apps.channels.models import Channel, ChannelMode
+    from apps.channels.models import Channel
 
     current = Channel.objects.filter(pk=channel.pk).values("mode", "status", "config").first()
     if current and current["status"] not in (Channel.Status.RESTRICTED, Channel.Status.PAUSED):
@@ -346,7 +353,7 @@ def auto_stop(channel, kind: str, detail: str = ""):
         Channel.objects.filter(pk=channel.pk).update(config=config)
     Channel.objects.filter(pk=channel.pk).update(
         status=Channel.Status.RESTRICTED,
-        mode=ChannelMode.ASSIST,
+        mode=_stopped_mode(current["mode"] if current else channel.mode),
         last_error=f"Tự dừng: {kind}"[:500],
         updated_at=timezone.now(),
     )

@@ -23,6 +23,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.channels.models import Channel, ChannelMode
 from apps.conversations.models import Conversation, Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
 from apps.design import services as design
@@ -665,9 +666,19 @@ def _llm_fallback(
     return _finish(run, Outcome.FAILED, decision, error=error[:500], approval=approval)
 
 
+def _switched_off(conversation: Conversation) -> bool:
+    """The channel's AI was switched off while the model was thinking: keep no draft either."""
+    return Channel.objects.filter(pk=conversation.channel_id, mode=ChannelMode.OFF).exists()
+
+
 def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     conversation = message.conversation
     now = timezone.now()
+
+    if conversation.channel.ai_off:
+        # Before anything that costs money or shows on Zalo (speech to text, hot-lead alert,
+        # the gift thank-you heart): the owner wants no AI at all on this account.
+        return _finish(run, Outcome.SKIPPED, reasons=["channel_ai_off"])
 
     newer = Message.objects.filter(
         conversation=conversation, direction=Message.Direction.INBOUND, id__gt=message.id
@@ -711,6 +722,9 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
             if not getattr(exc, "retryable", False) or attempt == len(delays):
                 if attempt:
                     decision.reasons.append(f"llm_retried:{attempt}")
+                if _switched_off(conversation):
+                    decision.reasons.append("late:channel_ai_off")
+                    return _finish(run, Outcome.SKIPPED, decision)
                 return _llm_fallback(run, message, conversation, decision, str(exc), kind)
         # A short outage (network, overload, rate limit): wait and try again before a person
         # has to step in (anh Sơn 09/12/2026, Phan Quỳnh went to "Cần người xử lý").
@@ -723,6 +737,9 @@ def _run(run: AIReplyLog, message: Message) -> AIReplyLog:
     decision = trial
     if attempt:
         decision.reasons.append(f"llm_retried:{attempt}")
+    if _switched_off(conversation):
+        decision.reasons.append("late:channel_ai_off")
+        return _finish(run, Outcome.SKIPPED, decision)
     if drafted.lead:
         _capture_lead(conversation, message, drafted.lead)
     draft, confidence = drafted.draft, drafted.confidence
@@ -1044,6 +1061,8 @@ def _schedule_typing(run: AIReplyLog, countdowns: list[int]) -> None:
 def show_typing_for(run: AIReplyLog) -> bool:
     """One "typing..." pulse while a reply waits; nothing once it was sent or superseded."""
     if run.outcome != Outcome.RETRY_SCHEDULED or _superseded(run):
+        return False
+    if run.conversation.channel.ai_off:
         return False
     _show_typing(run.conversation)
     return True

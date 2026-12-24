@@ -14,6 +14,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.channels.models import ChannelMode
 from apps.groups.models import GroupMessage, GroupStatus, ZaloGroup
 from apps.groups.persona import group_assistant_name, group_intro, group_owner_name
 
@@ -81,11 +82,11 @@ def is_stop_command(text: str, group=None) -> bool:
 
 
 def eligible_groups(tenant) -> list[ZaloGroup]:
-    """Nhóm mà trợ lý được phép tự đăng: đang chạy và chủ đã bật "Tự động gửi"."""
+    """Nhóm mà trợ lý được phép tự đăng: đang chạy, chủ đã bật "Tự động gửi", kênh chưa tắt AI."""
     return list(
-        ZaloGroup.objects.filter(
-            tenant=tenant, status=GroupStatus.ACTIVE, auto_send=True
-        ).select_related("channel", "tenant")
+        ZaloGroup.objects.filter(tenant=tenant, status=GroupStatus.ACTIVE, auto_send=True)
+        .exclude(channel__mode=ChannelMode.OFF)
+        .select_related("channel", "tenant")
     )
 
 

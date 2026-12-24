@@ -22,9 +22,11 @@ QUEUED_PREFIX = "Xếp hàng gửi"
 @shared_task(ignore_result=True)
 def generate_group_reply_draft(group_message_id: int) -> None:
     message = (
-        GroupMessage.objects.select_related("group", "tenant").filter(pk=group_message_id).first()
+        GroupMessage.objects.select_related("group__channel", "tenant")
+        .filter(pk=group_message_id)
+        .first()
     )
-    if message is None or not message.group.is_active:
+    if message is None or not message.group.is_active or message.group.channel.ai_off:
         return
     if GroupReplyDraft.objects.filter(trigger_message=message).exists():
         return  # a retry of an already-handled task
@@ -123,12 +125,16 @@ def _auto_send(draft: GroupReplyDraft) -> None:
 @shared_task(ignore_result=True)
 def auto_send_group_draft(draft_id: int) -> None:
     draft = (
-        GroupReplyDraft.objects.select_related("group", "trigger_message")
+        GroupReplyDraft.objects.select_related("group__channel", "trigger_message")
         .filter(pk=draft_id)
         .first()
     )
     # A human may have approved, edited or rejected it while it waited in the queue.
     if draft is None or draft.status != GroupReplyDraft.Status.PENDING:
+        return
+    if draft.group.channel.ai_off:
+        draft.hold_reason = "AI đang tắt trên kênh Zalo này."
+        draft.save(update_fields=["hold_reason"])
         return
     _auto_send(draft)
 
