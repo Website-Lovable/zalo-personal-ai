@@ -309,6 +309,10 @@ LLM_FAST_REPLY_MAX_TOKENS = int(env("LLM_FAST_REPLY_MAX_TOKENS", "2000"))
 # Haiku 5.5 accepts thinking "disabled" at effort high or below: no thinking tokens billed.
 LLM_FAST_REPLY_THINKING_OFF = env_bool("LLM_FAST_REPLY_THINKING_OFF", True)
 
+# Bộ não Zalo Bot V5.24 (apps/ai_engine/brain524.py), loaded in layers, for these tenant ids
+# only (comma separated). Empty = every tenant keeps the current brain.
+AI_BRAIN_V524_TENANT_IDS = {int(x) for x in env_list("AI_BRAIN_V524_TENANT_IDS")}
+
 # --- AI engine (Phase 3) --------------------------------------------------------------
 # Platform-wide switch. false = no AI drafts or replies for any tenant (inbound still stored).
 AI_ENGINE_ENABLED = env_bool("AI_ENGINE_ENABLED", True)
