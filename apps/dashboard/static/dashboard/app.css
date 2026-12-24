@@ -581,3 +581,16 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
   .staff-card .role-field { min-width: 0; width: 100%; }
   .staff-card > .row.spread { flex-wrap: wrap; }
 }
+
+/* === Đợt B (quy tắc trả lời + cách hiện tiền) — chỉ thêm, không sửa luật dùng chung === */
+/* The order a rule is checked in, shown as a number so the list reads as a sequence. */
+.rule-order { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 26px; }
+.rule-card .rule-shadow { align-items: center; gap: 8px; }
+.rule-card .rule-actions { flex-wrap: wrap; gap: 6px; }
+/* A locked feature stays clickable (it explains itself in a dialog), so it must still look
+   unavailable without using [disabled], which swallows the click. */
+.btn.locked { opacity: 0.75; border-style: dashed; }
+.btn.locked:hover { opacity: 1; }
+#plan-is-the-bill { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+#value-empty { align-items: flex-start; }
+#value-empty .btn { margin-top: 4px; align-self: flex-start; }

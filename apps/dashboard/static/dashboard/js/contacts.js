@@ -69,7 +69,7 @@ async function viewContact(id) {
       h("div", { class: "card" },
         field("Tên hiển thị", name), field("Quan hệ", rel), field("Quyền trả lời", perm), field("Ghi chú quan hệ", notes),
         h("h3", { class: "field", text: "Đồng ý liên hệ (consent)" }),
-        h("p", { class: "muted small", text: "Chỉ đánh dấu “Đồng ý” khi có bằng chứng; luôn ghi nguồn. Phần mềm quản lý khách là nguồn chính, thay đổi ở đây được báo sang CRS khi bật tích hợp." }),
+        h("p", { class: "muted small", text: "Chỉ đánh dấu “Đồng ý” khi có bằng chứng; luôn ghi nguồn. Phần mềm quản lý khách là nguồn chính, thay đổi ở đây được báo sang đó khi bật tích hợp." }),
         field("Trạng thái", consent), field("Nguồn", source),
         readOnly ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : h("div", { class: "field" }, save)),
       contactGroupsCard(Number(id), groups.results),

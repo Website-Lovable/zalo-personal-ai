@@ -64,6 +64,9 @@ async function viewPlan() {
           chip(mine ? (mine.price_vnd ? mine.price_label : "Miễn phí") : "", plan.tier === "basic" ? "" : "ok"),
           plan.requested_tier && !online ? chip("Đã yêu cầu nâng cấp: " + (TIER_NAME[plan.requested_tier] || plan.requested_tier), "warn") : null),
         billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") })) : null,
+        // Said once, plainly: the plan is the whole bill. Cost per AI call is the platform's
+        // own supplier cost and is not charged on (UI review 23/12, "hai cách tính tiền").
+        h("p", { class: "small", id: "plan-is-all-you-pay", text: "Giá gói là toàn bộ số tiền bạn trả hằng tháng. Không tính thêm theo số tin nhắn, số lượt AI trả lời hay số lượt dùng kỹ năng." }),
         owner ? null : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được nâng cấp hoặc thanh toán." })),
       usage,
       h("div", { class: "card stack" }, h("h2", { text: "So sánh các gói" }), planCompareTable(catalog.plans, plan.tier)),

@@ -55,19 +55,67 @@ function viewSettings() {
     settingsGroup("Trợ giúp", helpGroup))));
 }
 
+// --- Quy tắc trả lời -------------------------------------------------------------
+// One dialog for editing a rule. Returns the changed fields, or null when cancelled.
+function ruleDialog(rule, groupName, topPriority) {
+  return openDialog((close) => {
+    const name = h("input", { id: "rule_edit_name", value: rule.name || "" });
+    const action = select("rule_edit_action", L.rule_action, rule.action);
+    const group = select("rule_edit_group", { "": "— Mọi liên hệ —", ...groupName }, rule.contact_group ? String(rule.contact_group) : "");
+    const keywords = h("input", { id: "rule_edit_keywords", value: (rule.keyword_triggers || []).join(", "), placeholder: "giá, báo giá, hợp đồng" });
+    const priority = h("input", { id: "rule_edit_priority", type: "number", value: String(rule.priority) });
+    const from = h("input", { id: "rule_edit_from", type: "time", value: (rule.time_range_start || "").slice(0, 5) });
+    const to = h("input", { id: "rule_edit_to", type: "time", value: (rule.time_range_end || "").slice(0, 5) });
+    const ok = h("button", { type: "submit", class: "btn primary", text: "Lưu quy tắc" });
+    const cancel = h("button", { type: "button", class: "btn ghost", text: "Hủy", onclick: () => close(null) });
+    const form = h("form", { class: "stack" },
+      h("p", { class: "dialog-title", text: "Sửa quy tắc" }),
+      field("Tên", name), field("Hành động", action), field("Áp dụng cho nhóm", group),
+      field("Từ khóa kích hoạt (phân cách bằng dấu phẩy)", keywords),
+      field("Độ ưu tiên (số càng cao càng được xét trước)", priority),
+      h("p", { class: "muted small", text: "Quy tắc đang được xét trước hết có ưu tiên " + topPriority + "." }),
+      h("div", { class: "row" }, h("div", { class: "grow" }, field("Chỉ áp dụng từ giờ", from)), h("div", { class: "grow" }, field("đến giờ", to))),
+      h("p", { class: "muted small", text: "Để trống cả hai ô giờ thì quy tắc áp dụng cả ngày." }),
+      h("div", { class: "row dialog-actions" }, cancel, ok));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!name.value.trim()) return toast("Cần đặt tên quy tắc.", "error");
+      if (!from.value !== !to.value) return toast("Cần cả giờ bắt đầu và giờ kết thúc.", "error");
+      close({
+        name: name.value.trim(), action: action.value,
+        contact_group: group.value ? Number(group.value) : null,
+        keyword_triggers: keywords.value.split(",").map((x) => x.trim()).filter(Boolean),
+        priority: Number(priority.value) || 0,
+        time_range_start: from.value || null, time_range_end: to.value || null,
+      });
+    });
+    return { body: form, focus: name };
+  });
+}
+
 async function viewSettingsRules() {
   current = null;
   await page("Quy tắc trả lời", async () => {
     const [rules, groups] = await Promise.all([api("/api/permissions/rules/"), api("/api/contact-groups/")]);
     const groupName = Object.fromEntries(groups.results.map((g) => [g.id, g.name]));
-    const list = rules.results.length ? h("div", { class: "list" }, rules.results.map((r) => h("article", { class: "card stack" },
-      h("div", { class: "row" }, h("strong", { class: "grow", text: r.name }), chip("ưu tiên " + r.priority), r.is_active ? chip("Đang bật", "ok") : chip("Tắt")),
+    const topPriority = Math.max(0, ...rules.results.map((r) => r.priority || 0));
+    const save = async (id, body) => {
+      try { await api(`/api/permissions/rules/${id}/`, { method: "PATCH", body }); toast("Đã lưu quy tắc."); viewSettingsRules(); }
+      catch (e) { toast(e.message, "error"); }
+    };
+    const list = rules.results.length ? h("div", { class: "list" }, rules.results.map((r, i) => h("article", { class: "card stack rule-card", "data-rule": r.id },
+      h("div", { class: "row" }, h("span", { class: "rule-order", text: "#" + (i + 1) }), h("strong", { class: "grow", text: r.name }), chip("ưu tiên " + r.priority), r.is_active ? chip("Đang bật", "ok") : chip("Tắt")),
       h("div", { class: "row small" }, chip(label("rule_action", r.action), r.action === "auto_reply" ? "info" : "warn"),
         r.contact_group ? chip("Nhóm: " + (groupName[r.contact_group] || r.contact_group)) : null,
         r.time_range_start ? chip(r.time_range_start.slice(0, 5) + "–" + r.time_range_end.slice(0, 5)) : null,
         (r.keyword_triggers || []).length ? chip("Từ khóa: " + r.keyword_triggers.join(", ")) : null),
-      can("admin") ? h("div", { class: "row" },
-        h("button", { class: "btn small", onclick: async () => { try { await api(`/api/permissions/rules/${r.id}/`, { method: "PATCH", body: { is_active: !r.is_active } }); viewSettingsRules(); } catch (e) { toast(e.message, "error"); } }, text: r.is_active ? "Tắt" : "Bật" }),
+      // A rule below an unconditional rule is never reached. Say so, and offer the one fix.
+      r.shadowed_by ? h("div", { class: "banner warn small rule-shadow" },
+        h("span", { class: "grow", text: "Quy tắc này không bao giờ chạy: “" + r.shadowed_by + "” đứng trên và đã nhận mọi tin nhắn." }),
+        can("admin") ? h("button", { class: "btn small", text: "Đưa lên trên cùng", onclick: () => save(r.id, { priority: topPriority + 10 }) }) : null) : null,
+      can("admin") ? h("div", { class: "row rule-actions" },
+        h("button", { class: "btn small", text: "Sửa", onclick: async () => { const body = await ruleDialog(r, groupName, topPriority); if (body) save(r.id, body); } }),
+        h("button", { class: "btn small ghost", onclick: async () => { try { await api(`/api/permissions/rules/${r.id}/`, { method: "PATCH", body: { is_active: !r.is_active } }); viewSettingsRules(); } catch (e) { toast(e.message, "error"); } }, text: r.is_active ? "Tắt" : "Bật" }),
         h("button", { class: "btn small ghost", onclick: async () => { if (!await askConfirm("Xóa quy tắc “" + r.name + "”?")) return; try { await api(`/api/permissions/rules/${r.id}/`, { method: "DELETE" }); viewSettingsRules(); } catch (e) { toast(e.message, "error"); } }, text: "Xóa" })) : null))) : empty("Chưa có quy tắc.");
     let form = null;
     if (can("admin")) {
@@ -77,7 +125,6 @@ async function viewSettingsRules() {
       const keywords = h("input", { id: "rule_keywords", placeholder: "giá, báo giá, hợp đồng" });
       // Đợt A: a new rule used to default to 10, below every built-in rule (100), so it was
       // never reached. Default above the highest rule the tenant already has.
-      const topPriority = Math.max(0, ...rules.results.map((r) => r.priority || 0));
       const priority = h("input", { id: "rule_priority", type: "number", value: String(topPriority + 10) });
       const add = h("button", { class: "btn primary block", text: "Thêm quy tắc" });
       add.addEventListener("click", async () => {
@@ -92,6 +139,7 @@ async function viewSettingsRules() {
         h("div", { class: "field" }, add));
     }
     return h("div", { class: "stack" },
+      h("p", { class: "muted small", id: "rules-order-note", text: "AI xét các quy tắc theo thứ tự dưới đây, từ trên xuống, và dùng quy tắc ĐẦU TIÊN khớp với tin nhắn. Số ưu tiên càng cao càng đứng trên." }),
       h("p", { class: "muted small", text: "Hỏi về giá, hợp đồng, tiền luôn cần người duyệt; khách đòi gặp người luôn được chuyển cho người, bất kể quy tắc." }),
       list, form);
   });

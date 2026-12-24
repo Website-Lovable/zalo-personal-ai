@@ -132,8 +132,11 @@ async function aiTabKnowledge() {
 // One skill as a card: state, switch, monthly cap, usage and cost this month.
 function skillCard(r, onChange, opts = {}) {
   const [stText, stKind] = SKILL_STATE[r.state] || [r.state, ""];
+  // The VND figure is the platform's own supplier cost, not a bill for the renting customer,
+  // who pays the flat plan price and nothing per use. So only the platform side sees money.
+  const showCost = opts.operator || isPlatformStaff();
   const usage = "Tháng này: " + fmtNum(r.used_this_month) + " " + r.unit + (r.effective_limit !== null ? " / " + fmtNum(r.effective_limit) : "") +
-    (r.unit_cost_vnd ? " · ước tính " + fmtMoney(r.cost_this_month_vnd) : " · miễn phí");
+    (showCost ? (r.unit_cost_vnd ? " · ước tính " + fmtMoney(r.cost_this_month_vnd) : " · miễn phí") : "");
   const parts = [
     h("div", { class: "row" }, h("strong", { class: "grow", text: r.name }), chip(stText, stKind)),
     h("div", { class: "muted small", text: r.description }),
@@ -164,27 +167,41 @@ function skillCard(r, onChange, opts = {}) {
 // Redraws only the card that changed (and the total), so edits typed in other cards stay.
 function skillList(data, change, opts = {}) {
   const total = h("strong", { class: "skill-total", text: fmtMoney(data.total_cost_vnd) });
+  const uses = h("strong", { class: "skill-total", text: fmtNum(skillUses(data)) + " lượt" });
   const list = h("div", { class: "list" });
   const onChange = async (body, el) => {
     el.disabled = true;
     let fresh;
     try { fresh = await change(body); } catch (e) { toast(e.message, "error"); el.disabled = false; return; }
     total.textContent = fmtMoney(fresh.total_cost_vnd);
+    uses.textContent = fmtNum(skillUses(fresh)) + " lượt";
     const row = fresh.results.find((r) => r.skill === body.skill);
     const old = list.querySelector(`[data-skill="${body.skill}"]`);
     if (row && old) old.replaceWith(skillCard(row, onChange, opts));
     toast("Đã cập nhật kỹ năng.");
   };
   list.append(...data.results.map((r) => skillCard(r, onChange, opts)));
-  return { total, list };
+  return { total, uses, list };
 }
+const skillUses = (data) => (data.results || []).reduce((a, r) => a + (r.used_this_month || 0), 0);
 
 async function aiTabSkills() {
   const data = await api("/api/ai/skills/");
-  const { total, list } = skillList(data, (body) => api("/api/ai/skills/", { method: "PATCH", body }));
+  const staff = isPlatformStaff();
+  const { total, uses, list } = skillList(data, (body) => api("/api/ai/skills/", { method: "PATCH", body }));
+  await loadQuota();
+  const tier = state.quota ? state.quota.tier_name : "";
+  // One answer to "rốt cuộc tôi trả bao nhiêu": the monthly plan, nothing per use. The VND
+  // estimate below is the platform's supplier cost and only the platform side sees it.
+  const money = staff
+    ? h("div", { class: "card row", id: "skill-cost" }, h("div", { class: "grow" }, h("strong", { text: "Chi phí nhà cung cấp, ước tính tháng " + data.month + " (chỉ quản trị nền tảng)" }), h("div", { class: "muted small", text: "Số lần dùng × đơn giá ước tính; hóa đơn thật của nhà cung cấp có thể khác. Khách thuê không trả khoản này." })), total)
+    : h("div", { class: "card row", id: "skill-uses" }, h("div", { class: "grow" }, h("strong", { text: "Đã dùng trong tháng " + data.month }), h("div", { class: "muted small", text: "Hạn mức ở đây chỉ để bạn kiểm soát mức dùng. Dùng nhiều hay ít cũng không làm tăng số tiền phải trả." })), uses);
   return h("div", { class: "stack" },
-    h("div", { class: "banner info" }, "Bật những kỹ năng bạn cần và đặt hạn mức để kiểm soát chi phí. Kỹ năng tắt hoặc hết hạn mức thì AI vẫn trả lời bằng chữ như bình thường."),
-    h("div", { class: "card row" }, h("div", { class: "grow" }, h("strong", { text: "Chi phí ước tính tháng " + data.month }), h("div", { class: "muted small", text: "Tính theo số lần dùng × đơn giá ước tính; hóa đơn thật của nhà cung cấp có thể khác." })), total),
+    h("div", { class: "banner info" }, "Bật những kỹ năng bạn cần. Kỹ năng tắt hoặc hết hạn mức thì AI vẫn trả lời bằng chữ như bình thường."),
+    staff ? null : h("div", { class: "card flat", id: "plan-is-the-bill" },
+      h("p", { class: "small" }, h("strong", { text: "Bạn chỉ trả tiền gói hằng tháng" + (tier ? " (gói " + tier + ")" : "") + "." }), h("span", { text: " Mọi kỹ năng dưới đây đã nằm trong gói, không tính thêm theo lượt dùng." })),
+      h("a", { class: "btn small ghost", href: "#/plan", text: "Xem gói và giá" })),
+    money,
     data.results.length ? list : empty("Chưa có kỹ năng nào."),
     can("owner") ? null : h("p", { class: "muted small", text: "Chỉ chủ tài khoản bật/tắt và đặt hạn mức kỹ năng." }));
 }
@@ -254,7 +271,7 @@ async function viewOperatorSkills(id) {
     return h("div", { class: "stack" },
       h("a", { class: "btn small ghost", href: "#/operator", text: "← Operator Console" }),
       h("p", { class: "muted small", text: "Trần ở đây là giới hạn trên cho tài khoản này; tài khoản tự đặt thấp hơn được. Biến .env trên máy chủ vẫn là trần cuối cùng cho mọi tài khoản." }),
-      h("div", { class: "card row" }, h("strong", { class: "grow", text: data.tenant.name }), h("span", { text: "Chi phí ước tính tháng " + data.month + ": " }), total),
+      h("div", { class: "card row" }, h("strong", { class: "grow", text: data.tenant.name }), h("span", { text: "Chi phí nhà cung cấp ước tính tháng " + data.month + ": " }), total),
       list);
   });
 }

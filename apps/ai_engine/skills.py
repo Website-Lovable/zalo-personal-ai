@@ -50,7 +50,10 @@ CATALOGUE: tuple[SkillInfo, ...] = (
     SkillInfo(DESIGN, "AI vẽ thiệp, poster thơ, ảnh minh họa gửi kèm tin.", "ảnh", 30),
     SkillInfo(MUSIC, "AI sáng tác và thu âm bài hát (bản mp3) gửi khách.", "bài", 5000),
     SkillInfo(
-        CRS_LEADS, "Khách để lại số điện thoại thì gửi sang CRS và báo bạn qua Zalo.", "khách", 0
+        CRS_LEADS,
+        "Khách để lại số điện thoại thì gửi sang phần mềm quản lý khách và báo bạn qua Zalo.",
+        "khách",
+        0,
     ),
 )
 BY_KEY = {s.key: s for s in CATALOGUE}

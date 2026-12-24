@@ -134,14 +134,23 @@ def has_feature(tenant, feature: str) -> bool:
 
 
 def feature_state(tenant) -> dict[str, dict]:
-    """What the UI needs to lock a feature: allowed flag, plan name to upgrade to, tooltip text."""
+    """What the UI needs to lock a feature: allowed flag, plan to upgrade to, and a reason a
+    customer can act on — which feature, which plan opens it, which plan they are on now."""
+    tier = tenant.subscription_tier if tenant.subscription_tier in TIER_ORDER else "basic"
+    tier_name = TIER_DISPLAY[tier]
     out = {}
     for key, need in FEATURE_MIN_TIER.items():
         need_name = TIER_DISPLAY[need]
+        name = FEATURE_INFO.get(key, key)
         out[key] = {
             "allowed": has_feature(tenant, key),
             "min_tier": need,
-            "name": FEATURE_INFO.get(key, key),
-            "hint": f"Nâng cấp gói {need_name} để dùng",
+            "min_tier_name": need_name,
+            "tier": tier,
+            "tier_name": tier_name,
+            "name": name,
+            # Said in full so a locked button can explain itself without a tooltip
+            # (a phone has no hover): what is locked, what opens it, where you are now.
+            "hint": f"{name} có ở gói {need_name} trở lên. Gói hiện tại của bạn là {tier_name}.",
         }
     return out

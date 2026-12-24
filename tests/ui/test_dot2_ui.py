@@ -71,8 +71,12 @@ def test_inbox_row_shows_the_nick(ui, owner):
 
 
 def test_csv_export_is_locked_on_base(ui, owner):
+    """Khóa thì vẫn hiện ra là khóa. Đợt B (24/12) đổi cách nói lý do: nút không còn
+    ``disabled`` + tooltip (điện thoại không có hover, bấm vào không ra gì) mà bấm được và mở
+    hộp thoại giải thích — ca kiểm lý do đầy đủ nằm ở tests/ui/test_rules_money_ui.py."""
     page = ui(owner)
     page.goto(page.base + "#/analytics")
     btn = page.locator("#export-locked")
-    expect(btn).to_be_disabled()
-    expect(btn).to_have_attribute("title", "Nâng cấp gói Pro để dùng")
+    expect(btn).to_be_visible()
+    expect(btn).to_contain_text("🔒")
+    assert "gói Pro" in btn.get_attribute("aria-label")

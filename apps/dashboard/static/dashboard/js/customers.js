@@ -342,12 +342,23 @@ function valueBody(d, stats) {
       try { await api("/api/dashboard/value/", { method: "PATCH", body: { weekly_email: ev.target.checked } }); toast(ev.target.checked ? "Sẽ gửi email báo cáo mỗi sáng thứ Hai." : "Đã tắt email báo cáo tuần."); }
       catch (e) { toast(e.message, "error"); ev.target.checked = !ev.target.checked; }
     } }), h("span", { text: "Email báo cáo tuần cho chủ tài khoản (sáng thứ Hai)" })) : null;
+  // A wall of zeros told nobody why. Say what "nothing yet" means here, in one line.
+  const nothingYet = !(t.conversations_served || t.ai_replies || t.approved_sent || t.leads);
+  const demoOn = !!(stats || {}).show_demo;
+  const body = nothingYet
+    ? h("div", { class: "stack-tight", id: "value-empty" },
+        h("p", { class: "small", text: "Tháng này trợ lý chưa trả lời khách thật nào, nên mọi con số còn là 0." }),
+        h("p", { class: "muted small", text: demoOn
+          ? "Thẻ này không tính dữ liệu demo, nên các trang khác có thể đang hiện số của khách demo trong khi thẻ này vẫn là 0."
+          : "Khi có khách nhắn tới và trợ lý trả lời, các con số ở đây sẽ tự chạy." }),
+        h("a", { class: "btn small ghost", href: "#/channels", text: "Kiểm tra kênh Zalo" }))
+    : h("div", { class: "value-grid" }, items);
   return [
     h("div", { class: "row spread" }, h("h2", { text: "Giá trị tháng này" }), h("span", { class: "small muted", text: `${t.start.slice(8, 10)}/${t.start.slice(5, 7)} → hôm nay` })),
-    h("div", { class: "value-grid" }, items),
+    body,
     extra.length ? h("p", { class: "small", text: "Thêm: " + extra.join(" · ") }) : null,
-    h("p", { class: "small muted", id: "value-note", text: ((stats || {}).show_demo
-      ? "Riêng thẻ này luôn chỉ tính dữ liệu thật, không gồm dữ liệu demo. "
+    h("p", { class: "small muted", id: "value-note", text: (demoOn
+      ? "Chỉ tính dữ liệu thật, không gồm dữ liệu demo — kể cả khi bạn đang bật xem dữ liệu demo ở các trang khác. "
       : "Chỉ tính dữ liệu thật. ")
       + `Thời gian tiết kiệm là ước tính, giả định ${t.minutes_per_reply} phút cho mỗi tin trả lời.` }),
     email,
