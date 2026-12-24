@@ -60,6 +60,8 @@ def test_doc_is_brain_v5_with_every_part():
         "V5.19",
         "V5.20",
         "V5.21",
+        "V5.24",
+        "V5.25",
     ):
         assert f"## Bổ sung {version}" in text
     for number in range(33):
@@ -67,7 +69,7 @@ def test_doc_is_brain_v5_with_every_part():
     assert "HẾT TÀI LIỆU" in text
 
 
-def test_every_key_phrase_is_in_the_prompt(tenant_a):
+def test_every_key_phrase_is_in_the_prompt(tenant_a, settings):
     owner = build_stable_prompt(tenant_a)
     AIControl.objects.update_or_create(tenant=tenant_a, defaults={"speak_as": "assistant"})
     assistant = build_stable_prompt(tenant_a)
@@ -75,7 +77,11 @@ def test_every_key_phrase_is_in_the_prompt(tenant_a):
     consultant = build_stable_prompt(tenant_a)
     AIControl.objects.filter(tenant=tenant_a).update(speak_as="owner", disclose_ai_when_asked=False)
     owner_no_disclose = build_stable_prompt(tenant_a)
-    corpus = owner + assistant + consultant + owner_no_disclose + MEMORY_SYSTEM
+    settings.AI_BRAIN_V524_TENANT_IDS = {tenant_a.pk}
+    layered = build_stable_prompt(tenant_a, group="customer") + build_stable_prompt(
+        tenant_a, group="family"
+    )
+    corpus = owner + assistant + consultant + owner_no_disclose + layered + MEMORY_SYSTEM
     phrases = _phrases()
     assert len(phrases) >= 100
     missing = [p for p in phrases if p not in corpus]

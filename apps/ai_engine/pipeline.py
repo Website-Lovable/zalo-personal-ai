@@ -34,7 +34,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import media, poetry, routing, safety, skills, speech, style, websearch
+from . import brain524, guards524, media, poetry, routing, safety, skills, speech, style, websearch
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -45,6 +45,8 @@ from .prompt import (
     build_prompt,
     calculations,
     contact_group,
+    contact_layer,
+    guard_context,
     last_photos,
     pending_inbound,
     photo_burst,
@@ -101,6 +103,19 @@ def _lead_reaches_owner(conversation: Conversation) -> bool:
     try:
         return crs.lead_reaches_owner(conversation)
     except Exception:  # noqa: BLE001 - when unsure, keep the handoff
+        logger.exception("CRS check failed for conversation %s", conversation.pk)
+        return False
+
+
+def _handed_over(conversation: Conversation, lead: dict) -> bool:
+    """This chat's case reaches the owner now, or did within the last lead window."""
+    from apps.integrations.crs import services as crs
+
+    if lead and _lead_reaches_owner(conversation):
+        return True
+    try:
+        return crs.recently_captured(conversation)
+    except Exception:  # noqa: BLE001 - when unsure, let a person look
         logger.exception("CRS check failed for conversation %s", conversation.pk)
         return False
 
@@ -284,6 +299,8 @@ def _known_amounts(conversation: Conversation, profile, pending: list[Message]) 
     discounts: anh Sơn 07/12/2026). With customers a computed amount can look like a quote,
     so it still waits for the owner (CLAUDE.md rule 3)."""
     known = profile.custom_knowledge if profile else ""
+    if brain524.enabled(conversation.tenant):
+        known = ""  # V5.24: the owner's price list is never something to repeat
     if conversation.contact.relationship_type in BUSINESS_RELATIONSHIPS:
         return known
     texts = [m.content or "" for m in pending]
@@ -380,10 +397,24 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         text, result.text, "\n".join(asked[-3:]), get_llm_provider("main"), conversation.tenant
     )
     decision.reasons += format_reasons
+    control = AIControl.for_tenant(conversation.tenant)
+    as_owner = speaks_as(conversation.channel) == AIControl.SpeakAs.OWNER
+    held: list[str] = []
+    if brain524.enabled(conversation.tenant):
+        text, guard_reasons = guards524.polish(
+            text, context.recent, pending, **guard_context(conversation)
+        )
+        held = guards524.needs_owner(
+            text,
+            pending,
+            as_owner=as_owner,
+            disclose=control.disclose_ai_when_asked,
+            family=contact_layer(conversation) == "family",
+            recent=context.recent,
+        )
+        decision.reasons += guard_reasons + held
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
-    natural = (
-        AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
-    )
+    natural = control.handoff_style == AIControl.HandoffStyle.NATURAL
     reaction, sticker = _extras(result.text)
     personal = conversation.channel.is_personal
     if not personal or not settings.AI_STICKERS_ENABLED:
@@ -400,6 +431,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             extra_topics=list(profile.topics_to_avoid or []) if profile else [],
             price_range_from=_known_amounts(conversation, profile, pending) if natural else None,
             own_names=_own_names(conversation),
+            no_prices=brain524.enabled(conversation.tenant),
+            asked_price=safety.about_price("\n".join(m.content or "" for m in pending)),
         )
     reason = _handoff_reason(result.text)
     lead = _lead(result.text)
@@ -426,6 +459,17 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         # by the keyword checks before and after the model.
         decision.reasons.append(f"ignored_handoff:{reason}")
         needs_human = False
+    if (
+        brain524.enabled(conversation.tenant)
+        and not needs_human
+        and guards524.claims_handoff(text)
+        and not _handed_over(conversation, lead)
+    ):
+        # V5.25 10.2: "đã chuyển" must be true. Nothing reached a person, so one reads it first.
+        held.append("false_handoff_claim")
+        decision.reasons.append("false_handoff_claim")
+    if held:
+        needs_human, reason = True, "other"
     checker.check_after_llm(
         decision, flags=out.flags, confidence=confidence, needs_human=needs_human
     )
