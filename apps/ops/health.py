@@ -40,8 +40,23 @@ def _iso(dt):
 # --- Channels ------------------------------------------------------------------------------
 
 
+#: The Kênh Zalo page reads the same health rows as Sức khỏe and re-renders on every
+#: channel event, so one probe per channel is cached briefly instead of asked again.
+SESSION_PROBE_CACHE_SECONDS = 15
+
+
 def _session_live(channel) -> bool | None:
     """True/False from the sidecar; None when it cannot be asked (off, standby, down)."""
+    key = f"ops:health:session:{channel.pk}"
+    cached = cache.get(key)
+    if cached is not None:
+        return cached["live"]
+    live = _probe_session(channel)
+    cache.set(key, {"live": live}, SESSION_PROBE_CACHE_SECONDS)
+    return live
+
+
+def _probe_session(channel) -> bool | None:
     try:  # the personal package is optional and must stay removable (CLAUDE.md rule 2)
         from apps.channels.providers.personal_unofficial.adapter import SidecarError, get_adapter
     except ImportError:
@@ -131,6 +146,7 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
                 problem="Kênh đang tạm dừng: AI không tự trả lời.",
                 fix="Bật lại kênh khi muốn AI trả lời.",
                 fix_href="#/channels",
+                down_reason="paused",
             )
         if ch.is_personal and ch.status == Channel.Status.ACTIVE and ch.is_active and can_probe:
             live = _session_live(ch)
@@ -144,6 +160,15 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
                     since=_iso(last),
                     down_reason="session_lost",
                 )
+        if row["level"] == "ok" and ch.status == Channel.Status.ACTIVE and ch.connected_at is None:
+            # Marked active but Zalo never actually connected: "Hoạt động" would be a lie.
+            row.update(
+                level="warn",
+                problem="Kênh chưa kết nối với Zalo lần nào, nên chưa nhận được tin của khách.",
+                fix="Bấm “Kết nối” và làm nốt các bước.",
+                fix_href=f"#/channels/{ch.pk}/connect",
+                down_reason="never_connected",
+            )
         if row["level"] == "ok" and ch.status == Channel.Status.ACTIVE:
             if last is None or now - last > timedelta(hours=SILENT_HOURS):
                 row.update(
@@ -153,8 +178,32 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
                     fix_href=f"#/channels/{ch.pk}/connect" if ch.is_personal else "#/channels",
                     fix="Kiểm tra kết nối",
                 )
+        row["headline"], row["headline_kind"] = _headline(row)
         rows.append(row)
     return rows
+
+
+# One short phrase for the status chip. The Kênh Zalo page shows this instead of the raw
+# stored status, so a channel can never read "Hoạt động" here and "Có sự cố" on Sức khỏe.
+_HEADLINES = {
+    "restricted": ("Bị hạn chế / đã dừng", "danger"),
+    "disconnected": ("Chưa kết nối", "danger"),
+    "session_lost": ("Mất phiên đăng nhập Zalo", "danger"),
+    "never_connected": ("Chưa kết nối", "warn"),
+    "paused": ("Tạm dừng", "warn"),
+}
+
+
+def _headline(row: dict) -> tuple[str, str]:
+    if row["level"] == "off":
+        return "Đã tắt", ""
+    if row["down_reason"] in _HEADLINES:
+        return _HEADLINES[row["down_reason"]]
+    if row["level"] == "bad":
+        return "Có sự cố", "danger"
+    if row["level"] == "warn":
+        return "Hoạt động · cần xem", "warn"
+    return "Hoạt động", "ok"
 
 
 # --- Failed sends ----------------------------------------------------------------------------
@@ -232,6 +281,8 @@ def machines() -> dict:
     data = {
         "cluster": cluster.enabled(),
         "node": cluster.node_name(),
+        # False when nobody set CLUSTER_NODE_NAME, so the "name" is really a container id.
+        "node_named": bool(settings.CLUSTER_NODE_NAME_SET),
         "worker_seconds": None if age is None else int(age),
         "worker_level": worker_level,
     }

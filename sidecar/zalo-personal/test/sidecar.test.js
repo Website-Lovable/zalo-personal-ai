@@ -979,6 +979,42 @@ test("catch-up: messages sent while the socket was down are forwarded, old ones 
   manager.stop(KEY);
 });
 
+// 23/12/2026: a quiet channel used to print "catch-up 1 message(s)" every probe beat for the
+// whole three-hour window, which read like a message stuck in a processing loop. The messages
+// are still forwarded every beat (Django de-duplicates), only the log line stops repeating.
+test("catch-up logs a message once, but keeps forwarding it on later beats", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const events = [];
+  const logs = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (_key, event) => events.push(event),
+    log: (...args) => logs.push(args.join(" ")),
+    catchupMs: 60 * 60_000,
+  });
+  const now = Date.now();
+  manager.attach(KEY, api, "acc-1", { catchupFrom: now - 60 * 60_000 });
+  listener.history = [userMsg("m1", now - 60_000)];
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  assert.equal(logs.filter((line) => line.startsWith("catch-up")).length, 1);
+  assert.deepEqual(
+    events.map((e) => e.message.msg_id),
+    ["m1", "m1"],
+  );
+  // A genuinely new message in the same window is announced.
+  listener.history = [userMsg("m1", now - 60_000), userMsg("m2", now - 30_000)];
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  const lines = logs.filter((line) => line.startsWith("catch-up"));
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].includes("1 message(s)"));
+  manager.stop(KEY);
+});
+
 test("catch-up after a fresh QR login never reaches back before the login", async () => {
   const listener = new ProbeListener();
   const api = { listener, getOwnId: () => "acc-1" };
@@ -1090,4 +1126,79 @@ test("a restored session catches up over the configured window", async () => {
   assert.equal(await manager.probe(KEY), "answered");
   assert.deepEqual(events.map((e) => e.message.msg_id), ["missed-at-11-26"]);
   manager.stop(KEY);
+});
+
+test("being added to a group is told to Django with who did it, even off the allowlist", async () => {
+  const api = fakeApi({ ownId: "me-1" });
+  api.getUserInfo = async () => ({
+    changed_profiles: { "u-son": { displayName: "Nguyễn Thế Sơn" } },
+  });
+  const events = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (key, event) => events.push(event),
+  });
+  manager.attach(KEY, api, "me-1");
+  // A brand new group is never on the allowlist yet, so this must not be filtered out.
+  api.listener.emit("group_event", {
+    type: "join",
+    threadId: "g-new",
+    data: {
+      groupName: "CSKH ZALO B2B",
+      sourceId: "u-son",
+      updateMembers: [{ id: "me-1", dName: "Tro Ly Sonai" }],
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].event, "added_to_group");
+  assert.equal(events[0].actor_id, "u-son");
+  assert.equal(events[0].actor_name, "Nguyễn Thế Sơn");
+  // Someone else joining the same group is not our business.
+  api.listener.emit("group_event", {
+    type: "join",
+    threadId: "g-new",
+    data: { sourceId: "u-son", updateMembers: [{ id: "u2" }] },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(events.length, 1);
+});
+
+test("groupSend mentions someone named inside the body as well as @All", async () => {
+  const bodies = [];
+  const api = fakeApi({
+    sendImpl: async (body) => {
+      bodies.push(body);
+      return { message: { msgId: 7, cliMsgId: 8 }, attachment: [] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  const result = await manager.sendGroup(KEY, "g1", "Em được @Anh Sơn đưa vào nhóm ạ", {
+    mentionUid: "-1",
+    mentionName: "All",
+    mentions: [{ uid: "u-son", name: "Anh Sơn" }],
+  });
+  assert.equal(result.body.ok, true);
+  const mentions = bodies[0].mentions;
+  assert.equal(mentions.length, 2);
+  assert.deepEqual(mentions[0], { uid: "-1", pos: 0, len: 4 });
+  assert.equal(mentions[1].uid, "u-son");
+  assert.equal(bodies[0].msg.slice(mentions[1].pos, mentions[1].pos + mentions[1].len), "@Anh Sơn");
+});
+
+test("groupSend ignores a mention whose name is not written in the text", async () => {
+  const bodies = [];
+  const api = fakeApi({
+    sendImpl: async (body) => {
+      bodies.push(body);
+      return { message: { msgId: 7 }, attachment: [] };
+    },
+  });
+  const manager = new SessionManager({ createZalo: () => ({}), emit: async () => {} });
+  manager.attach(KEY, api, "acc-1");
+  await manager.sendGroup(KEY, "g1", "dạ em chào cả nhà", {
+    mentions: [{ uid: "u-son", name: "Anh Sơn" }],
+  });
+  assert.equal(bodies[0].mentions, undefined);
 });

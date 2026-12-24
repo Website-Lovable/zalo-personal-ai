@@ -9,7 +9,7 @@ const L = {
   mode: { auto: "Tự động gửi", assist: "Soạn sẵn, chủ tự gửi" },
   reply_permission: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
   consent: { unknown: "Chưa rõ", granted: "Đồng ý liên hệ", withdrawn: "Đã rút đồng ý" },
-  consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ CRS", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },
+  consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ phần mềm quản lý khách", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },
   relationship: { family: "Gia đình", friend: "Bạn bè", colleague: "Đồng nghiệp", customer: "Khách hàng", partner: "Đối tác", acquaintance: "Người quen", unknown: "Chưa rõ" },
   segment: { b2b: "B2B", b2c: "B2C", unknown: "Chưa rõ" },
   approval_status: { pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Từ chối", modified: "Duyệt có sửa", expired: "Hết hạn" },
@@ -26,9 +26,10 @@ const L = {
   owner_gender: { "": "Chưa chọn", male: "Nam", female: "Nữ" },
   speak_as: { owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi (ví dụ: \"trợ lý của mẹ đây con\")", consultant: "Trợ lý tư vấn khách (ví dụ: \"Tôi là AI - Trợ lý Thầy Sơn\")" },
   channel_speak_as: { "": "Theo Cài đặt › Trợ lý AI", owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi", consultant: "Trợ lý tư vấn khách (xưng tên trợ lý)" },
-  handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
+  handoff_style: { natural: "Tự nhiên: AI tự gửi, chỉ chờ bạn duyệt những việc trong danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ bạn duyệt mỗi khi AI thấy nên hỏi chủ" },
   handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
   llm_error: { billing: "Hết tiền API Claude", auth: "Khóa API Claude sai", model: "Sai tên mô hình AI", bad_request: "AI từ chối yêu cầu", rate_limit: "AI quá tải (giới hạn)", overloaded: "AI quá tải", connection: "Mất kết nối tới AI", other: "Lỗi gọi AI" },
+  sensitive_topic: { gia: "hỏi giá", gia_chot: "chốt giá / giảm giá", hop_dong: "hợp đồng, cam kết", tien: "tiền, thanh toán" },
   reason: (r) => {
     const map = {
       handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
@@ -36,7 +37,9 @@ const L = {
       contact_default: "Theo cài đặt liên hệ", nothing_to_answer: "Không có gì để trả lời", model_refused: "AI từ chối trả lời",
     };
     if (map[r]) return map[r];
-    if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + r.split(":").pop();
+    // Đợt A: show the topic in words, not the internal code ("gia" -> "hỏi giá").
+    if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + label("sensitive_topic", r.split(":").pop());
+    if (r.startsWith("avoid:")) return "Chủ đề chủ tài khoản dặn tránh";
     if (r.startsWith("llm_error:")) return label("llm_error", r.slice(10));
     if (r.startsWith("llm_retried:")) return "Đã thử gọi AI lại " + r.slice(12) + " lần";
     if (r.startsWith("rule:")) return "Quy tắc #" + r.split(":")[1];
@@ -97,7 +100,7 @@ const ICONS = {
   eye: "M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   eyeOff: "M12 7a5 5 0 0 1 5 5c0 .7-.1 1.4-.4 2l2.9 2.9c1.5-1.3 2.7-3 3.4-4.9-1.7-4.4-6-7.5-11-7.5-1.4 0-2.7.3-4 .7l2.2 2.2c.6-.3 1.2-.4 1.9-.4zM2 4.3l2.3 2.2.4.4A11.8 11.8 0 0 0 1 12c1.7 4.4 6 7.5 11 7.5 1.5 0 3-.3 4.4-.8l.4.4 2.9 2.9 1.3-1.3L3.3 3zm5.5 5.5 1.6 1.5A3 3 0 0 0 9 12a3 3 0 0 0 3 3c.3 0 .5 0 .7-.1l1.6 1.5c-.7.4-1.5.6-2.3.6a5 5 0 0 1-5-5c0-.8.2-1.6.5-2.2z",
 };
-const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
+const icon = (name) => s("svg", { class: "ico", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
 
 const fmtTime = (iso) => {
   if (!iso) return "—";
@@ -122,7 +125,8 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
 };
 // dirty: the user typed into a field on the current page; live events must not redraw it.
-const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false };
+// imp: platform staff is looking at one customer's UI ("xem với tư cách khách"), read-only.
+const state = { access: null, refresh: store.get("zai.refresh"), me: null, tenant: null, stats: null, ws: null, live: false, dirty: false, imp: null };
 
 class ApiError extends Error {
   constructor(status, data) {
@@ -153,12 +157,32 @@ async function refreshAccess() {
   return true;
 }
 
+const IMP_EXIT_PATH = "/api/operator/impersonate/exit/";
+const IMP_READ_ONLY = "Đang xem với tư cách khách: chế độ chỉ đọc, không gửi tin, không đổi cài đặt, không xóa, không thanh toán.";
+
 async function api(path, opts = {}, retried = false) {
-  if (!state.access && state.refresh && !retried) await refreshAccess();
+  const method = (opts.method || "GET").toUpperCase();
+  // Read-only mode: stop the write here as well, so the button says why without a round trip.
+  // The server refuses it too (ImpersonationMiddleware) — this is only the friendlier message.
+  if (state.imp && !["GET", "HEAD", "OPTIONS"].includes(method) && path !== IMP_EXIT_PATH) {
+    throw new ApiError(403, { detail: IMP_READ_ONLY });
+  }
+  if (!state.imp && !state.access && state.refresh && !retried) await refreshAccess();
   const headers = { Accept: "application/json" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  if (state.access) headers.Authorization = "Bearer " + state.access;
-  const res = await fetch(path, { method: opts.method || "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+  // A FormData body (file upload) goes as it is: the browser sets its own multipart
+  // Content-Type with the boundary, which we must not overwrite.
+  const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
+  if (state.imp) headers.Authorization = "Bearer " + state.imp.access;
+  else if (state.access) headers.Authorization = "Bearer " + state.access;
+  const body = opts.body === undefined ? undefined : isForm ? opts.body : JSON.stringify(opts.body);
+  const res = await fetch(path, { method: opts.method || "GET", headers, body });
+  // An expired "view as customer" token is never refreshed (there is no refresh token for it):
+  // the look simply ends and the staff account comes back.
+  if (res.status === 401 && state.imp) {
+    exitImpersonation({ expired: true });
+    throw new ApiError(401, { detail: "Phiên xem với tư cách khách đã hết hạn." });
+  }
   if (res.status === 401 && !retried && (await refreshAccess())) return api(path, opts, true);
   if (res.status === 401) { logout(); throw new ApiError(401, { detail: "Phiên đăng nhập đã hết hạn." }); }
   const text = await res.text();
@@ -169,8 +193,13 @@ async function api(path, opts = {}, retried = false) {
 }
 const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
 const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
+// Platform staff (people running the service), not a renting customer. Đợt A: supplier names,
+// API keys and internal integrations are shown to them only — never on the customer's screens.
+// While viewing as a customer ("Xem với tư cách khách") the customer's screens are shown.
+const isPlatformStaff = () => !!(state.me && state.me.is_staff && !state.imp);
 
 function logout() {
+  if (state.imp) return exitImpersonation();
   // Revoke the refresh token on the server (best effort) so a copied token stops working.
   if (state.refresh) {
     fetch("/api/auth/logout/", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: state.refresh }) }).catch(() => {});
@@ -180,10 +209,55 @@ function logout() {
   render();
 }
 
+// --- "Xem với tư cách khách" (platform staff, read-only) -----------------------------
+function closeWS() {
+  if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; setLive(false); }
+}
+// Enter: mint a short-lived read-only token for that tenant's owner and reload the whole app
+// with it, so every screen shows exactly what the customer sees.
+async function enterImpersonation(tenant) {
+  const r = await api("/api/operator/tenants/" + tenant.id + "/impersonate/", { method: "POST" });
+  state.imp = { access: r.access, tenant_name: r.tenant_name, tenant_id: r.tenant_id, username: r.username };
+  closeWS();
+  state.quota = null; quotaLoadedAt = 0;
+  location.hash = "#/";
+  try {
+    await boot();
+  } catch (e) {
+    state.imp = null;
+    throw e;
+  }
+  toast("Đang xem với tư cách " + r.tenant_name + " — chỉ đọc.");
+}
+// Leave: write the audit entry with the customer's token, then come back to the staff account.
+async function exitImpersonation(opts = {}) {
+  const imp = state.imp;
+  state.imp = null;
+  if (imp && !opts.expired) {
+    fetch(IMP_EXIT_PATH, { method: "POST", keepalive: true, headers: { Authorization: "Bearer " + imp.access } }).catch(() => {});
+  }
+  state.access = null; state.quota = null; quotaLoadedAt = 0;
+  closeWS();
+  location.hash = "#/operator";
+  await boot();
+  toast(opts.expired
+    ? "Phiên xem với tư cách khách đã hết hạn, đã quay lại tài khoản của bạn."
+    : "Đã thoát chế độ xem với tư cách khách.");
+}
+function impBanner() {
+  if (!state.imp) return null;
+  const out = h("button", { class: "btn small", text: "Thoát" });
+  out.addEventListener("click", () => exitImpersonation().catch((e) => toast(e.message, "error")));
+  return h("div", { class: "banner warn", role: "status" },
+    h("strong", { text: "Đang xem với tư cách " + state.imp.tenant_name }),
+    h("span", { class: "grow small", text: "Chế độ chỉ đọc: không gửi tin, không đổi cài đặt, không xóa, không thanh toán." }),
+    out);
+}
+
 // --- Real-time notifications --------------------------------------------------------
 let wsRetry = 0;
 async function connectWS() {
-  if (!state.me || state.ws) return;
+  if (!state.me || state.ws || state.imp) return;
   let ticket;
   try { ticket = await api("/api/notifications/ticket/", { method: "POST" }); } catch (e) { return scheduleWS(); }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -210,7 +284,7 @@ function onEvent(ev) {
     "approval.created": () => (ev.kind === "escalation" ? "Cần người xử lý: " : ev.source === "aiva_outreach" ? "Sales AI gửi tin chăm sóc chờ duyệt: " : "Bản nháp chờ duyệt: ") + (ev.contact_name || ""),
     "owner_send.created": () => "Có nháp mới trong hộp Chờ chủ gửi",
     "ai.control": () => (ev.emergency_stop ? "AI đã dừng khẩn cấp" : "AI đã được bật lại"),
-    "aiva.outbox_dead": () => "Một sự kiện gửi AIVA bị lỗi: " + ev.event,
+    "aiva.outbox_dead": () => (isPlatformStaff() ? "Một sự kiện gửi AIVA bị lỗi: " + ev.event : null),
     "channel.updated": () => (ev.status === "restricted" ? "Kênh " + ev.name + " bị hạn chế" : null),
     // V6.0 GĐ4: urgent alerts also pop up as a system notification (health.js).
     "alert.urgent": () => { browserNotify(ev); return "⚠ " + ev.title; },
@@ -221,8 +295,9 @@ function onEvent(ev) {
   refreshTimer = setTimeout(() => {
     loadStats();
     if (!current || !current.live) return;
-    // Never wipe a draft being edited: offer a reload instead of redrawing the page.
-    if (state.dirty && !current.keepsDrafts) showUpdateBar(ev); else current.live(ev);
+    // Never wipe a draft being edited, nor a search box being typed into (redrawing the page
+    // rebuilds the box, so the caret and the focus are lost mid-word): offer a reload instead.
+    if ((state.dirty || typingInSearch()) && !current.keepsDrafts) showUpdateBar(ev); else current.live(ev);
   }, 400);
 }
 function showUpdateBar(ev) {
@@ -281,11 +356,11 @@ function shell(title, body) {
     h("a", { class: "btn ghost small search-btn", href: "#/search", title: "Tìm kiếm (phím /)", "aria-label": "Tìm kiếm" }, icon("search")),
     planBar(),
     h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
-    h("button", { class: "btn ghost small", onclick: logout, text: "Đăng xuất" }));
+    h("button", { class: "btn ghost small", onclick: logout, text: state.imp ? "Thoát xem khách" : "Đăng xuất" }));
   const stop = state.stats && state.stats.emergency_stop
     ? h("div", { class: "banner danger" }, h("strong", { text: "AI đang dừng khẩn cấp." }), h("span", { class: "grow", text: "Không có tin nào được AI tự gửi." }), can("admin") ? h("button", { class: "btn small", onclick: resumeAI, text: "Bật lại AI" }) : null)
     : null;
-  return h("div", { class: "shell" }, top, nav, h("main", { class: "stack" }, stop, body));
+  return h("div", { class: "shell" }, top, nav, h("main", { class: "stack" }, impBanner(), stop, body));
 }
 
 // Everything waiting for a person, shown as one number on "Việc cần làm".
@@ -396,7 +471,7 @@ function askText(message, defaultValue = "", opts = {}) {
 const loading = () => h("div", { class: "stack" }, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
 const empty = (text) => h("div", { class: "empty card flat", text });
 const errorBox = (e) => h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message });
-const chip = (text, kind) => h("span", { class: "chip " + (kind || ""), text });
+const chip = (text, kind, attrs) => h("span", { class: "chip " + (kind || ""), text, ...(attrs || {}) });
 // Who is behind a channel: role chip ("Nick quản trị" / "Nick trợ lý (khách)") from the API's identity block.
 const roleChip = (id) => (id && id.role_label ? chip(id.role_label, id.role === "assistant" ? "warn" : "info") : null);
 const nickText = (id) => (id ? [id.nick_name, id.phone_masked].filter(Boolean).join(" · ") : "");
@@ -408,6 +483,7 @@ async function page(title, build) {
   try {
     const content = await build();
     holder.replaceChildren(content);
+    restoreSearchFocus();
   } catch (e) {
     holder.replaceChildren(errorBox(e));
   }
@@ -432,22 +508,59 @@ function moreButton(box, next, renderRow) {
   return btn;
 }
 // Search box + server-side results + "Tải thêm". Keeps the query across live redraws.
+//
+// Gõ trong ô tìm kiếm phải mượt (23/12/2026): mỗi lần gõ mà dựng lại cả danh sách là người
+// dùng thấy màn hình nhấp nháy, nên ở đây (a) chỉ gọi API khi từ khóa thực sự đổi,
+// (b) kết quả trùng với cái đang hiện thì giữ nguyên DOM, (c) con trỏ được đặt lại đúng chỗ
+// nếu cả trang bị vẽ lại (xem `restoreSearchFocus`).
+let searchFocus = null; // { key, start, end } của ô tìm kiếm người dùng đang gõ
+const typingInSearch = () => {
+  const el = document.activeElement;
+  return !!(el && el.matches && el.matches("main input[type=search]"));
+};
+function restoreSearchFocus() {
+  if (!searchFocus) return;
+  const active = document.activeElement;
+  // Người dùng đã bấm sang ô khác thì không giật con trỏ về.
+  if (active && active !== document.body && active.tagName !== "HTML") return;
+  const el = document.querySelector('input[type=search][data-search-key="' + CSS.escape(searchFocus.key) + '"]');
+  if (!el) return;
+  el.focus();
+  const end = el.value.length;
+  try { el.setSelectionRange(Math.min(searchFocus.start ?? end, end), Math.min(searchFocus.end ?? end, end)); } catch (e) { /* ô không hỗ trợ */ }
+}
 async function searchableList(o) {
-  const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder });
+  const key = o.key || o.placeholder || "search";
+  const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder, "data-search-key": key });
   const results = h("div", { class: "stack" });
   let seq = 0;
-  const load = async () => {
+  let asked = null; // từ khóa của lần gọi API gần nhất (đặt trước khi chờ, nên gõ nhanh không gọi trùng)
+  let shown = ""; // "mã các dòng đang hiện": kết quả không đổi thì không dựng lại DOM
+  const remember = () => { searchFocus = { key, start: search.selectionStart, end: search.selectionEnd }; };
+  for (const ev of ["focus", "input", "keyup", "click"]) search.addEventListener(ev, remember);
+  search.addEventListener("blur", () => { if (searchFocus && searchFocus.key === key) searchFocus = null; });
+  const load = async (force) => {
     const q = search.value.trim();
     o.setQuery(search.value);
+    // Dấu cách thừa hay gõ rồi xóa về đúng từ cũ: danh sách đã đúng, không gọi lại API.
+    if (!force && q === asked) return;
+    asked = q;
     const mine = ++seq;
+    results.setAttribute("aria-busy", "true");
     let data;
-    try { data = await api(o.url(q)); } catch (e) { if (mine === seq) results.replaceChildren(errorBox(e)); return; }
+    try { data = await api(o.url(q)); } catch (e) { if (mine === seq) { results.removeAttribute("aria-busy"); results.replaceChildren(errorBox(e)); asked = null; } return; }
     if (mine !== seq) return; // a newer search already answered
+    results.removeAttribute("aria-busy");
+    const sig = data.results.map((r) => r.id).join(",") + "|" + (data.next || "") + "|" + q;
+    if (sig === shown && results.childElementCount) return;
+    shown = sig;
     const box = h("div", { class: "list" }, data.results.map(o.row));
     results.replaceChildren(data.results.length ? box : empty(o.emptyText(q)), moreButton(box, data.next, o.row) || "");
   };
-  search.addEventListener("input", debounce(load, 300));
-  await load();
+  // Gọi load() không tham số: debounce chuyển tiếp cả đối tượng sự kiện, mà `load(ev)` lại
+  // được hiểu là "force", nên lần gõ nào cũng gọi API dù từ khóa không đổi.
+  search.addEventListener("input", debounce(() => load(), 300));
+  await load(true);
   return h("div", { class: "stack" }, search, results);
 }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }

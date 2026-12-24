@@ -13,7 +13,15 @@ async function viewChannels() {
     history.replaceState(null, "", "#/channels");
   }
   await page("Kênh Zalo", async () => {
-    const data = await api("/api/channels/");
+    // Đợt A: the status chip comes from the same source as Sức khỏe hệ thống, so the two
+    // pages can never disagree about one channel. Health is best-effort: if it cannot be
+    // read, fall back to the stored status below.
+    const [data, health] = await Promise.all([
+      api("/api/channels/"),
+      can("admin") ? api("/api/ops/health/").catch(() => null) : Promise.resolve(null),
+    ]);
+    const healthOf = {};
+    for (const r of ((health || {}).channels || {}).items || []) healthOf[r.id] = r;
     const addBtn = can("owner") ? h("a", { class: "btn primary block", href: "#/channels/connect", text: "+ Kết nối kênh Zalo" }) : null;
     if (!data.results.length) {
       return h("div", { class: "stack" },
@@ -21,7 +29,13 @@ async function viewChannels() {
         addBtn);
     }
     return h("div", { class: "stack" }, addBtn, h("div", { class: "list" }, data.results.map((ch) => {
-      const statusKind = { active: "ok", restricted: "danger", paused: "warn" }[ch.status] || "";
+      const hr = healthOf[ch.id];
+      // Never say "Hoạt động" for a channel that has not actually connected to Zalo yet.
+      const neverConnected = ch.status === "active" && !ch.connected_at;
+      const statusText = hr ? hr.headline : neverConnected ? "Chưa kết nối" : label("channel_status", ch.status);
+      const statusKind = hr ? hr.headline_kind
+        : neverConnected ? "warn"
+        : { active: "ok", restricted: "danger", paused: "warn" }[ch.status] || "";
       const toggleMode = async () => {
         const mode = ch.mode === "auto" ? "assist" : "auto";
         try { await api(`/api/channels/${ch.id}/`, { method: "PATCH", body: { mode } }); toast("Đã đổi chế độ."); viewChannels(); }
@@ -71,7 +85,10 @@ async function viewChannels() {
       return h("article", { class: "card stack" },
         h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: ch.name }), chip(label("channel_type", ch.channel_type), "info"), originChip(ch.data_origin)),
         personal ? h("div", { class: "row small channel-identity" }, roleChip(ch.identity), h("span", { class: "muted", text: nickText(ch.identity) || "Chưa có số điện thoại" })) : null,
-        h("div", { class: "row small" }, chip(label("channel_status", ch.status), statusKind), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
+        h("div", { class: "row small" }, chip(statusText, statusKind, { id: "status-chip-" + ch.id }), chip(label("mode", ch.mode)), ch.channel_type === "zalo_personal" ? chip(ch.risk_acknowledged ? "Đã xác nhận rủi ro" : "Chưa xác nhận rủi ro", ch.risk_acknowledged ? "" : "warn") : null),
+        // Same sentence the Sức khỏe page shows, so the owner reads one story, not two.
+        hr && hr.problem && hr.level !== "ok" ? h("div", { class: "banner " + (hr.level === "bad" ? "danger" : "warn") + " small", id: "health-note-" + ch.id },
+          h("span", { class: "grow", text: hr.problem }), hr.fix_href ? h("a", { class: "btn small", href: hr.fix_href, text: hr.fix || "Xem cách sửa" }) : null) : null,
         ch.last_error ? h("div", { class: "banner danger small", text: sessionExpired ? "Phiên đăng nhập Zalo đã hết hạn (Zalo đã đăng xuất, thường do số này mở Zalo Web/PC ở nơi khác). AI không nhận được tin nhắn cho tới khi chủ tài khoản bấm “Quét lại mã QR”." : ch.last_error }) : null,
         h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
         h("div", { class: "row small" }, h("span", { class: "muted", text: "AI trên kênh này: " }), h("span", { text: label("channel_speak_as", (ch.config || {}).speak_as || "") + ((ch.config || {}).assistant_name ? " · " + ch.config.assistant_name : "") })),

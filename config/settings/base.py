@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.contacts",
     "apps.conversations",
     "apps.groups",
+    "apps.gifts",
     "apps.design",
     "apps.music",
     "apps.ai_engine",
@@ -65,6 +66,7 @@ INSTALLED_APPS = [
     "apps.integrations.crs",
     "apps.billing",
     "apps.kpi",
+    "apps.knowledge",
     "apps.ops",
 ]
 
@@ -76,6 +78,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.accounts.middleware.TenantMiddleware",
+    # "Xem với tư cách khách" (operator): refuses every write made with such a token.
+    "apps.accounts.impersonation.ImpersonationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -134,6 +138,11 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Files customers upload (kho tri thức của họ). Without MEDIA_ROOT a FileField writes into
+# whatever the working directory happens to be, so web, worker and beat would each keep their
+# own copy and the file the customer uploaded would be missing when the gift is handed over.
+MEDIA_URL = "media/"
+MEDIA_ROOT = Path(env("MEDIA_ROOT", str(BASE_DIR / "media")))
 
 # --- REST framework / JWT / OpenAPI -------------------------------------------------
 REST_FRAMEWORK = {
@@ -171,6 +180,9 @@ REST_FRAMEWORK = {
 # 0 = ignore X-Forwarded-For entirely (direct exposure, local dev).
 TRUSTED_PROXY_COUNT = int(env("TRUSTED_PROXY_COUNT", "0"))
 REST_FRAMEWORK["NUM_PROXIES"] = TRUSTED_PROXY_COUNT or None
+
+# "Xem với tư cách khách" (Quản trị nền tảng): how long one read-only look lasts, in minutes.
+IMPERSONATION_MINUTES = int(env("IMPERSONATION_MINUTES", "30"))
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(env("JWT_ACCESS_MINUTES", "30"))),
@@ -571,6 +583,47 @@ CELERY_BEAT_SCHEDULE["ai-refresh-knowledge-sites"] = {
     "task": "apps.ai_engine.tasks.refresh_knowledge_sites",
     "schedule": 6 * 3600.0,
 }
+# --- Chương trình "Quà AI 9h Thứ Hai - Thứ Năm" cho nhóm B2B (16/12/2026) ---
+# Giờ theo TIME_ZONE (Asia/Ho_Chi_Minh). Máy tắt đúng 9h thì bỏ lượt, báo chủ, không đăng bù.
+GIFT_PROGRAMME_ENABLED = env("GIFT_PROGRAMME_ENABLED", "true").lower() == "true"
+if GIFT_PROGRAMME_ENABLED:
+    from celery.schedules import crontab as _gift_crontab
+
+    CELERY_BEAT_SCHEDULE["gifts-post-tuesday"] = {
+        "task": "apps.gifts.tasks.post_gift_tuesday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=2),
+    }
+    CELERY_BEAT_SCHEDULE["gifts-post-thursday"] = {
+        "task": "apps.gifts.tasks.post_gift_thursday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=4),
+    }
+    CELERY_BEAT_SCHEDULE["gifts-post-saturday"] = {
+        "task": "apps.gifts.tasks.post_gift_saturday",
+        "schedule": _gift_crontab(minute=0, hour=9, day_of_week=6),
+    }
+    # 9h20 mỗi ngày: rà lượt đã qua ngày mà chưa đăng rồi báo chủ, để một lượt lỡ không trôi
+    # qua trong im lặng như thứ Bảy 19/12/2026 (máy tắt cả ngày, không ai được báo).
+    CELERY_BEAT_SCHEDULE["gifts-sweep-missed"] = {
+        "task": "apps.gifts.tasks.sweep_missed_slots",
+        "schedule": _gift_crontab(minute=20, hour=9),
+    }
+    # 15h chiều thứ Hai: nhắn anh link duyệt cả 3 bài của chính tuần đó.
+    CELERY_BEAT_SCHEDULE["gifts-weekly-approval"] = {
+        "task": "apps.gifts.tasks.prepare_weekly_approval",
+        "schedule": _gift_crontab(minute=0, hour=15, day_of_week=1),
+    }
+
+# Gửi kèm CHÍNH FILE quà (.html) trong tin riêng, không chỉ gửi link (16/12/2026). Chưa có
+# bản sao trong ứng dụng thì tải một lần từ Drive rồi lưu lại; tắt cờ này khi máy không ra
+# được Drive và quà luôn được nạp sẵn bằng ``manage.py import_gift_files``.
+GIFT_FILE_FETCH_FROM_DRIVE = env("GIFT_FILE_FETCH_FROM_DRIVE", "true").lower() == "true"
+# Khách cảm ơn sau khi nhận quà: thả tim + một câu chốt rồi khép cuộc trò chuyện riêng lại.
+GIFT_CLOSE_AFTER_THANKS = env("GIFT_CLOSE_AFTER_THANKS", "true").lower() == "true"
+
+CELERY_BEAT_SCHEDULE["knowledge-refresh-sources"] = {
+    "task": "apps.knowledge.tasks.refresh_knowledge_sources",
+    "schedule": 24 * 3600.0,
+}
 CELERY_BEAT_SCHEDULE["memory-purge-emotional"] = {
     "task": "apps.memory.tasks.purge_expired_emotional_task",
     "schedule": 3600.0,
@@ -704,6 +757,9 @@ AI_WEB_SEARCH_MISS_CACHE_SECONDS = int(env("AI_WEB_SEARCH_MISS_CACHE_SECONDS", "
 # The owner's own website (Cài đặt > Trợ lý AI), read weekly into the owner knowledge.
 AI_KNOWLEDGE_SITE_MAX_CHARS = int(env("AI_KNOWLEDGE_SITE_MAX_CHARS", "6000"))
 AI_KNOWLEDGE_SITE_REFRESH_DAYS = int(env("AI_KNOWLEDGE_SITE_REFRESH_DAYS", "7"))
+# Khóa Google API chỉ-đọc, để liệt kê thư mục Drive khách đã chia sẻ công khai (Kho tri thức).
+# Bỏ trống thì nguồn Drive báo cho khách biết và họ tải file lên thay.
+GOOGLE_API_KEY = env("GOOGLE_API_KEY", "")
 AI_WEB_SEARCH_MAX_QUERY_CHARS = int(env("AI_WEB_SEARCH_MAX_QUERY_CHARS", "200"))
 # Fonts with Vietnamese glyphs (Dockerfile installs fonts-dejavu-core).
 AI_IMAGE_FONT_BOLD = env(
@@ -738,6 +794,9 @@ AI_MUSIC_DAILY_LIMIT_PER_CONTACT = int(env("AI_MUSIC_DAILY_LIMIT_PER_CONTACT", "
 # takes over.
 CLUSTER_ENABLED = env_bool("CLUSTER_ENABLED", False)
 CLUSTER_NODE_NAME = (env("CLUSTER_NODE_NAME", "") or os.environ.get("HOSTNAME", "") or "node")[:100]
+# False when the name above fell back to the container hostname: the operator screen then
+# says "Máy này" instead of showing a hash nobody can read.
+CLUSTER_NODE_NAME_SET = bool(env("CLUSTER_NODE_NAME", ""))
 # The main machine (SONNGUYEN) takes over quickly; the standby waits longer so a short
 # restart of the main machine does not trigger a switch.
 CLUSTER_PREFERRED = env_bool("CLUSTER_PREFERRED", False)

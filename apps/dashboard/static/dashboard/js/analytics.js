@@ -33,7 +33,7 @@ async function viewAnalytics() {
       ? h("table", { class: "data-table" },
           h("thead", {}, h("tr", {}, h("th", { text: "Kênh" }), h("th", { text: "Tin nhắn" }), h("th", { text: "Đến" }), h("th", { text: "AI gửi" }))),
           h("tbody", {}, ...(data.channel_stats || []).map((r) => h("tr", {},
-            h("td", {}, h("span", { text: r.channel_name || "—" }), h("span", { class: "muted small", text: " (" + (r.channel_type || "") + ")" })),
+            h("td", {}, h("span", { text: r.channel_name || "—" }), h("span", { class: "muted small", text: " (" + label("channel_type", r.channel_type) + ")" })),
             h("td", { text: fmtNum(r.messages) }), h("td", { text: fmtNum(r.inbound) }), h("td", { text: fmtNum(r.ai_sent) })))))
       : empty("Chưa có dữ liệu kênh.");
     return h("div", { class: "stack" }, h("div", { class: "row spread" }, tabs, exportBtn),
@@ -58,10 +58,15 @@ async function viewAnalytics() {
       h("div", { class: "card" }, h("h2", { text: "Chi tiết theo kênh" }), channelRows),
       h("div", { class: "grid-2" },
         h("div", { class: "card" }, h("h2", { text: "Theo loại kênh" }), Object.keys(data.messages_by_channel_type).length ? bars(Object.entries(data.messages_by_channel_type), (k) => label("channel_type", k)) : empty("Chưa có dữ liệu.")),
-        h("div", { class: "card" }, h("h2", { text: "Sử dụng Claude API" }), h("dl", { class: "kv" },
-          h("dt", { text: "Số lần gọi" }), h("dd", { text: fmtNum(data.llm.calls) }),
-          h("dt", { text: "Token vào" }), h("dd", { text: fmtNum(data.llm.input) }),
-          h("dt", { text: "Token ra" }), h("dd", { text: fmtNum(data.llm.output) }),
-          h("dt", { text: "Token đọc từ cache" }), h("dd", { text: fmtNum(data.llm.cache_read) })))));
+        // Đợt A: supplier name and token counts are for the people running the platform.
+        // A renting customer sees how much the assistant worked, in plain words.
+        isPlatformStaff()
+          ? h("div", { class: "card", id: "llm-usage" }, h("h2", { text: "Sử dụng Claude API (chỉ quản trị nền tảng)" }), h("dl", { class: "kv" },
+              h("dt", { text: "Số lần gọi" }), h("dd", { text: fmtNum(data.llm.calls) }),
+              h("dt", { text: "Token vào" }), h("dd", { text: fmtNum(data.llm.input) }),
+              h("dt", { text: "Token ra" }), h("dd", { text: fmtNum(data.llm.output) }),
+              h("dt", { text: "Token đọc từ cache" }), h("dd", { text: fmtNum(data.llm.cache_read) })))
+          : h("div", { class: "card", id: "ai-work" }, h("h2", { text: "Trợ lý AI đã làm việc" }), h("dl", { class: "kv" },
+              h("dt", { text: "Số lượt trợ lý soạn tin" }), h("dd", { text: fmtNum(data.llm.calls) })))));
   });
 }

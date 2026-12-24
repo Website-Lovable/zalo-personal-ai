@@ -7,8 +7,9 @@
 function viewMore() {
   current = null;
   const items = navItems().filter((item) => item.desktop);
-  mount(shell("Thêm", h("div", { class: "list" }, items.map((item) => h("a", { class: "card list-item row", href: item.href },
-    icon(item.icon), h("span", { class: "grow", text: item.name }),
+  // One line per item, same shape as Cài đặt: the icon is boxed so it can never grow.
+  mount(shell("Thêm", h("div", { class: "list" }, items.map((item) => h("a", { class: "card list-item row settings-row", href: item.href },
+    h("span", { class: "settings-icon" }, icon(item.icon)), h("span", { class: "grow", text: item.name }),
     item.badge && state.stats && state.stats[item.badge] ? h("span", { class: "badge", text: state.stats[item.badge] }) : null,
     h("span", { class: "muted", text: "›" }))))));
 }
@@ -26,6 +27,7 @@ function viewSettings() {
   current = null;
   const aiGroup = [
     ["#/settings/ai", "Trợ lý AI", "Hồ sơ, giọng nói, kiến thức riêng, kỹ năng AI", "brain"],
+    ["#/knowledge", "Kho tri thức của bạn", "Nối Google Drive, Notion, blog của bạn hoặc tải file lên", "image"],
     ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt", "check"],
   ];
   const bizGroup = [
@@ -35,7 +37,8 @@ function viewSettings() {
     can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách", "people"] : null,
   ].filter(Boolean);
   const techGroup = [
-    ["#/settings/aiva", "Tích hợp AIVA", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi", "channel"],
+    // Đợt A: AIVA is the platform's own back office, not something a renting customer sets up.
+    isPlatformStaff() ? ["#/settings/aiva", "Tích hợp AIVA (chỉ quản trị nền tảng)", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi", "channel"] : null,
     can("admin") ? ["#/settings/alerts", "Cảnh báo khẩn", "Báo qua Zalo và trình duyệt khi có sự cố", "pulse"] : null,
     can("admin") ? ["#/settings/audit", "Nhật ký hệ thống", "Lịch sử thao tác của tất cả người dùng", "gear"] : null,
   ].filter(Boolean);
@@ -70,7 +73,10 @@ async function viewSettingsRules() {
       const action = select("rule_action", L.rule_action, "need_approval");
       const group = select("rule_group", { "": "— Mọi liên hệ —", ...groupName }, "");
       const keywords = h("input", { id: "rule_keywords", placeholder: "giá, báo giá, hợp đồng" });
-      const priority = h("input", { id: "rule_priority", type: "number", value: "10" });
+      // Đợt A: a new rule used to default to 10, below every built-in rule (100), so it was
+      // never reached. Default above the highest rule the tenant already has.
+      const topPriority = Math.max(0, ...rules.results.map((r) => r.priority || 0));
+      const priority = h("input", { id: "rule_priority", type: "number", value: String(topPriority + 10) });
       const add = h("button", { class: "btn primary block", text: "Thêm quy tắc" });
       add.addEventListener("click", async () => {
         if (!name.value.trim()) return toast("Cần đặt tên quy tắc.", "error");
@@ -79,7 +85,9 @@ async function viewSettingsRules() {
           toast("Đã thêm quy tắc."); viewSettingsRules();
         } catch (e) { toast(e.message, "error"); }
       });
-      form = h("div", { class: "card" }, h("h2", { text: "Thêm quy tắc" }), field("Tên", name), field("Hành động", action), field("Áp dụng cho nhóm", group), field("Từ khóa kích hoạt (phân cách bằng dấu phẩy)", keywords), field("Độ ưu tiên (cao hơn xét trước)", priority), h("div", { class: "field" }, add));
+      form = h("div", { class: "card" }, h("h2", { text: "Thêm quy tắc" }), field("Tên", name), field("Hành động", action), field("Áp dụng cho nhóm", group), field("Từ khóa kích hoạt (phân cách bằng dấu phẩy)", keywords), field("Độ ưu tiên (số càng cao càng được xét trước)", priority),
+        h("p", { class: "muted small", id: "rule-priority-hint", text: "Để nguyên số gợi sẵn thì quy tắc mới được xét trước mọi quy tắc đang có. Hạ số xuống dưới " + topPriority + " thì quy tắc cũ thắng và quy tắc mới có thể không bao giờ chạy." }),
+        h("div", { class: "field" }, add));
     }
     return h("div", { class: "stack" },
       h("p", { class: "muted small", text: "Hỏi về giá, hợp đồng, tiền luôn cần người duyệt; khách đòi gặp người luôn được chuyển cho người, bất kể quy tắc." }),
@@ -120,6 +128,8 @@ function liveCard(lv) {
 
 async function viewSettingsAIVA() {
   current = { live: (ev) => { if (ev.type === "aiva.outbox_dead") viewSettingsAIVA(); } };
+  // Đợt A: platform-only page. A renting customer who types the address lands on Cài đặt.
+  if (!isPlatformStaff()) { location.hash = "#/settings"; return; }
   await page("Tích hợp AIVA", async () => {
     const [st, outbox, logs, lv] = await Promise.all([api("/api/integrations/aiva/status/"), api("/api/integrations/aiva/outbox/?page_size=20"), api("/api/integrations/aiva/exchanges/?page_size=20"), can("admin") ? api("/api/integrations/aiva/live/") : Promise.resolve(null)]);
     const modeText = { off: "Tắt — không trao đổi dữ liệu", sandbox: "Sandbox — chỉ dữ liệu demo", live: "Live — dữ liệu thật" }[st.mode];

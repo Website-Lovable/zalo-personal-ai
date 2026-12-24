@@ -5,18 +5,18 @@
 "use strict";
 
 Object.assign(L, {
-  lead_status: { pending: "Chờ gửi CRS", sent: "Đã vào CRS", failed: "Lỗi gửi CRS", held: "Giữ lại" },
-  lead_action: { created: "Tạo mới trong CRS", updated: "Thêm ghi chú (khách cũ)" },
+  lead_status: { pending: "Chờ chuyển", sent: "Đã chuyển", failed: "Lỗi khi chuyển", held: "Giữ lại" },
+  lead_action: { created: "Tạo khách mới", updated: "Thêm ghi chú (khách cũ)" },
   design_kind: { card: "Thiệp", poem: "Ảnh kèm thơ", illustration: "Ảnh minh hoạ", banner: "Banner" },
   media_status: { pending: "Đang chuẩn bị", sent: "Đã gửi khách", failed: "Lỗi", blocked: "Bị chặn", over_limit: "Hết hạn mức ngày", dropped: "Không gửi" },
 });
 const LEAD_CHIP = { sent: "ok", failed: "danger", held: "warn", pending: "info" };
-// Why a lead did not reach the CRS, in words the owner understands.
+// Why a lead did not reach the customer-management software, in words the owner understands.
 function leadReason(err) {
   if (!err) return "";
-  if (err === "crs_disabled") return "Chưa bật kết nối CRS cho tài khoản này.";
-  if (err.startsWith("test_mode")) return "CRS đang ở chế độ chạy thử: lead thật được giữ lại, chưa gửi đi.";
-  if (err === "demo_lead_in_live_crs") return "Lead demo không được gửi vào CRS thật.";
+  if (err === "crs_disabled") return "Chưa nối phần mềm quản lý khách cho tài khoản này.";
+  if (err.startsWith("test_mode")) return "Phần mềm quản lý khách đang ở chế độ chạy thử: khách thật được giữ lại, chưa chuyển đi.";
+  if (err === "demo_lead_in_live_crs") return "Khách demo không được chuyển vào phần mềm quản lý khách thật.";
   return "Lỗi: " + err;
 }
 const telHref = (phone) => "tel:" + String(phone || "").replace(/[^\d+]/g, "");
@@ -31,7 +31,7 @@ async function apiBlobUrl(path, retried = false) {
 }
 
 // --- Khách để lại số (leads) ----------------------------------------------------------
-const LEAD_TABS = [["all", "Tất cả"], ["call_now", "📞 Gọi ngay"], ["sent", "Đã vào CRS"], ["pending", "Chờ gửi"], ["failed", "Lỗi"], ["held", "Giữ lại"]];
+const LEAD_TABS = [["all", "Tất cả"], ["call_now", "📞 Gọi ngay"], ["sent", "Đã chuyển"], ["pending", "Chờ chuyển"], ["failed", "Lỗi"], ["held", "Giữ lại"]];
 let leadQuery = "";
 async function viewLeads(tabParam) {
   const tab = LEAD_TABS.some(([k]) => k === tabParam) ? tabParam : "all";
@@ -49,10 +49,10 @@ async function viewLeads(tabParam) {
       placeholder: "Tìm theo số điện thoại, tên, công ty, nhu cầu…", query: () => leadQuery, setQuery: (q) => { leadQuery = q; },
       url: (q) => "/api/leads/?" + [filter, q ? "search=" + encodeURIComponent(q) : ""].filter(Boolean).join("&"),
       row: leadRow,
-      emptyText: (q) => (q ? "Không tìm thấy khách nào khớp." : counts.all ? "Không có khách nào ở mục này." : "Chưa có khách nào để lại số điện thoại. Khi khách nhắn số điện thoại cho trợ lý, khách sẽ hiện ở đây và được đẩy sang CRS."),
+      emptyText: (q) => (q ? "Không tìm thấy khách nào khớp." : counts.all ? "Không có khách nào ở mục này." : "Chưa có khách nào để lại số điện thoại. Khi khách nhắn số điện thoại cho trợ lý, khách sẽ hiện ở đây."),
     });
     return h("div", { class: "stack" },
-      h("p", { class: "muted small", text: "Khách nhắn số điện thoại cho trợ lý được lưu ở đây và đẩy sang CRS (nếu đã bật). Bấm vào khách để xem chi tiết và gọi." }),
+      h("p", { class: "muted small", text: "Khách nhắn số điện thoại cho trợ lý được lưu ở đây" + (counts.crs_enabled ? " và chuyển sang phần mềm quản lý khách của bạn" : "") + ". Bấm vào khách để xem chi tiết và gọi." }),
       tabs, list);
   });
 }
@@ -83,7 +83,7 @@ function leadRow(lead) {
 function leadDetail(lead) {
   const kv = [["Công ty", lead.company], ["Vai trò", lead.role], ["Lĩnh vực", lead.field], ["Quy mô", lead.scale],
     ["Vấn đề", lead.problem], ["Tóm tắt", lead.summary], ["Nguồn", lead.source],
-    ["CRS", lead.status === "sent" ? label("lead_action", lead.action) + (lead.crs_lead_id ? " · mã " + lead.crs_lead_id : "") : leadReason(lead.last_error) || label("lead_status", lead.status)],
+    ["Phần mềm quản lý khách", lead.status === "sent" ? label("lead_action", lead.action) + (lead.crs_lead_id ? " · mã " + lead.crs_lead_id : "") : leadReason(lead.last_error) || label("lead_status", lead.status)],
     ["Báo chủ", lead.notify_status]].filter(([, v]) => v);
   const actions = h("div", { class: "row wrap" },
     h("a", { class: "btn small primary", href: telHref(lead.phone), text: "Gọi " + lead.phone }),
@@ -92,9 +92,9 @@ function leadDetail(lead) {
       try { await navigator.clipboard.writeText(lead.phone); toast("Đã chép " + lead.phone); } catch (e) { toast("Không chép được, hãy chọn số và chép tay.", "error"); }
     } }),
     can("admin") && (lead.status === "failed" || lead.status === "held")
-      ? h("button", { type: "button", class: "btn small", text: "Gửi lại CRS", onclick: async (ev) => {
+      ? h("button", { type: "button", class: "btn small", text: "Chuyển lại", onclick: async (ev) => {
         ev.target.disabled = true;
-        try { await api(`/api/leads/${lead.id}/retry/`, { method: "POST" }); toast("Đã đưa vào hàng gửi CRS."); refreshPage(); }
+        try { await api(`/api/leads/${lead.id}/retry/`, { method: "POST" }); toast("Đã đưa vào hàng chờ chuyển."); refreshPage(); }
         catch (e) { toast(e.message, "error"); ev.target.disabled = false; }
       } }) : null);
   return h("div", { class: "stack-tight lead-detail" },
@@ -313,12 +313,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 // --- "Giá trị tháng này" (home page card) ------------------------------------------------
-function valueCard() {
+function valueCard(stats) {
   const box = h("div", { class: "card value-card", "aria-busy": "true" }, h("h2", { text: "Giá trị tháng này" }), h("div", { class: "skeleton" }));
-  api("/api/dashboard/value/").then((d) => box.replaceChildren(...valueBody(d)), () => box.remove());
+  api("/api/dashboard/value/").then((d) => box.replaceChildren(...valueBody(d, stats)), () => box.remove());
   return box;
 }
-function valueBody(d) {
+function valueBody(d, stats) {
   const t = d.this_month, last = d.last_month;
   const delta = (k) => {
     if (!last[k] && !t[k]) return null;
@@ -335,7 +335,7 @@ function valueBody(d) {
     tile(t.leads, "khách để lại số điện thoại", "leads", can("staff") ? "#/leads" : null),
     tile(saved, "thời gian ước tính tiết kiệm", null, null),
   ];
-  const extra = [t.hot_leads ? `${t.hot_leads} khách nóng` : null, t.leads_in_crs ? `${t.leads_in_crs} khách đã vào CRS` : null,
+  const extra = [t.hot_leads ? `${t.hot_leads} khách nóng` : null, t.leads_in_crs ? `${t.leads_in_crs} khách đã chuyển sang phần mềm quản lý khách` : null,
     t.images_sent ? `${t.images_sent} ảnh AI thiết kế` : null, t.songs_sent ? `${t.songs_sent} bài hát` : null].filter(Boolean);
   const email = can("owner") ? h("label", { class: "row small check" },
     h("input", { type: "checkbox", checked: d.weekly_email || null, onchange: async (ev) => {
@@ -346,7 +346,10 @@ function valueBody(d) {
     h("div", { class: "row spread" }, h("h2", { text: "Giá trị tháng này" }), h("span", { class: "small muted", text: `${t.start.slice(8, 10)}/${t.start.slice(5, 7)} → hôm nay` })),
     h("div", { class: "value-grid" }, items),
     extra.length ? h("p", { class: "small", text: "Thêm: " + extra.join(" · ") }) : null,
-    h("p", { class: "small muted", text: `Chỉ tính dữ liệu thật. Thời gian tiết kiệm là ước tính, giả định ${t.minutes_per_reply} phút cho mỗi tin trả lời.` }),
+    h("p", { class: "small muted", id: "value-note", text: ((stats || {}).show_demo
+      ? "Riêng thẻ này luôn chỉ tính dữ liệu thật, không gồm dữ liệu demo. "
+      : "Chỉ tính dữ liệu thật. ")
+      + `Thời gian tiết kiệm là ước tính, giả định ${t.minutes_per_reply} phút cho mỗi tin trả lời.` }),
     email,
   ].filter(Boolean);
 }

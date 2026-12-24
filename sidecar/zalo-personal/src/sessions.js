@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 
 import { classifyClose, classifyError } from "./classify.js";
 
+//: zca-js FriendEventType.REQUEST = 2 (lời mời kết bạn gửi tới tài khoản này).
+export const FRIEND_EVENT_REQUEST = 2;
+
 export const LoginState = {
   PENDING: "pending",
   SCANNED: "scanned",
@@ -30,6 +33,8 @@ const LOGIN_KEEP_MS = 10 * 60_000;
 // zca-js GroupEventType values we react to (see node_modules/zca-js/dist/models/GroupEvent.js).
 const GROUP_EVENT_REMOVE_MEMBER = "remove_member";
 const GROUP_EVENT_BLOCK_MEMBER = "block_member";
+//: zca-js GroupEventType.JOIN - someone added a member (this account included) to a group.
+const GROUP_EVENT_JOIN = "join";
 
 function threadTypeFor(type) {
   return type === THREAD_GROUP ? "group" : "user";
@@ -392,6 +397,9 @@ export class SessionManager {
       restarts: 0,
       probeAnswered: false,
       missedProbes: 0,
+      // 23/12/2026: message id -> ts of every catch-up message already logged, so the probe
+      // beat does not re-announce the same messages every two minutes (see "old_messages").
+      catchupSeen: new Map(),
       pendingProbe: null,
       lastAliveAt: 0,
     };
@@ -416,7 +424,20 @@ export class SessionManager {
       const fresh = (Array.isArray(messages) ? messages : [])
         .filter((m) => m && m.type === THREAD_USER && Number(m.data?.ts) >= floor)
         .sort((a, b) => Number(a.data.ts) - Number(b.data.ts));
-      if (fresh.length) this.log("catch-up", key, `${fresh.length} message(s)`);
+      // The probe answer repeats the whole window every beat, so counting it would print
+      // "catch-up N message(s)" every two minutes for three hours and make a quiet channel
+      // look like a message stuck in a loop (what it did on 22-23/12/2026). Only messages
+      // this session has not announced yet are logged; all of them are still forwarded, and
+      // Django keeps de-duplicating by message id so nothing is ever answered twice.
+      const seen = entry.catchupSeen;
+      for (const [id, ts] of seen) if (ts < floor) seen.delete(id);
+      const idOf = (m) => String(m.data?.msgId ?? m.data?.cliMsgId ?? "");
+      const unseen = fresh.filter((m) => !seen.has(idOf(m)));
+      for (const m of fresh) {
+        const id = idOf(m);
+        if (id) seen.set(id, Number(m.data?.ts) || Date.now());
+      }
+      if (unseen.length) this.log("catch-up", key, `${unseen.length} message(s)`);
       for (const message of fresh) this.forward(key, entry, message, true);
     });
     // Socket (re)opened and ready: fetch what may have arrived while it was down.
@@ -430,8 +451,34 @@ export class SessionManager {
     });
     listener.on("group_event", (groupEvent) => {
       const allowed = this.groupAllowlists.get(key);
-      if (!isGroupAllowed(allowed, groupEvent.threadId)) return;
       const kind = String(groupEvent.type ?? "");
+      // Being ADDED to a group is told to Django even for a group not on the allowlist (a new
+      // group never is yet): only the group id, its name and who did the adding leave this
+      // process - never a message. Django keeps the group off until the owner turns it on,
+      // and the intro message then names the person who brought the assistant in.
+      if (kind === GROUP_EVENT_JOIN) {
+        const joined = Array.isArray(groupEvent.data?.updateMembers)
+          ? groupEvent.data.updateMembers
+          : [];
+        if (!joined.some((m) => String(m?.id ?? m) === String(accountId))) return;
+        const actorId = String(groupEvent.data?.sourceId ?? "");
+        if (!actorId || actorId === String(accountId)) return;
+        this.actorName(entry, actorId)
+          .then((actorName) =>
+            this.emit(key, {
+              type: "group_event",
+              account_id: accountId,
+              thread_id: String(groupEvent.threadId),
+              event: "added_to_group",
+              group_name: String(groupEvent.data?.groupName ?? "").slice(0, 255),
+              actor_id: actorId,
+              actor_name: actorName,
+            }),
+          )
+          .catch(() => {});
+        return;
+      }
+      if (!isGroupAllowed(allowed, groupEvent.threadId)) return;
       if (kind !== GROUP_EVENT_REMOVE_MEMBER && kind !== GROUP_EVENT_BLOCK_MEMBER) return;
       const removed = Array.isArray(groupEvent.data?.updateMembers)
         ? groupEvent.data.updateMembers.map((m) => String(m?.id ?? m))
@@ -442,6 +489,21 @@ export class SessionManager {
         account_id: accountId,
         thread_id: String(groupEvent.threadId),
         event: "removed_from_group",
+      }).catch(() => {});
+    });
+    // Khách trong nhóm chủ động kết bạn để nhận quà: Django quyết có đồng ý hay không
+    // (chỉ mã người gửi rời khỏi máy, không có nội dung lời mời).
+    listener.on("friend", (friendEvent) => {
+      const type = Number(friendEvent?.type);
+      if (type !== FRIEND_EVENT_REQUEST || friendEvent?.isSelf) return;
+      const fromUid = String(friendEvent?.data?.fromUid ?? "");
+      if (!fromUid || fromUid === String(accountId)) return;
+      entry.lastAliveAt = Date.now();
+      this.emit(key, {
+        type: "friend_event",
+        account_id: accountId,
+        thread_id: fromUid,
+        event: "friend_request",
       }).catch(() => {});
     });
     listener.on("closed", (code) => {
@@ -558,10 +620,22 @@ export class SessionManager {
     }
   }
 
+  // The display name of whoever added this account to a group, so the intro message can @ them
+  // by name. Best effort: an unknown name only means the intro names the owner instead.
+  async actorName(entry, actorId) {
+    try {
+      const info = await entry.api.getUserInfo(actorId);
+      const profile = info?.changed_profiles?.[actorId] ?? Object.values(info?.changed_profiles ?? {})[0];
+      return String(profile?.displayName ?? profile?.zaloName ?? "").slice(0, 255);
+    } catch {
+      return "";
+    }
+  }
+
   // Group reply with an optional @mention and an optional quoted message (Phase: Nhóm Zalo).
   // ``mentionUid``/``mentionName`` put one @name at the very start of ``text``, which is how
   // every reply in a group is meant to read (always addressed to the person who asked).
-  async sendGroup(key, threadId, text, { mentionUid, mentionName, quote } = {}) {
+  async sendGroup(key, threadId, text, { mentionUid, mentionName, quote, mentions } = {}) {
     const entry = this.sessions.get(key);
     if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
     const content = { msg: text };
@@ -569,6 +643,18 @@ export class SessionManager {
       const label = `@${mentionName}`;
       content.msg = `${label} ${text}`;
       content.mentions = [{ uid: String(mentionUid), pos: 0, len: label.length }];
+    }
+    // Django may ask for more @mentions inside the body (the intro message names whoever
+    // added the assistant to the group). The label "@<name>" is already written in the text,
+    // so the position is found here, after the optional "@All " prefix was prepended.
+    for (const extra of Array.isArray(mentions) ? mentions : []) {
+      const uid = String(extra?.uid ?? "");
+      const name = String(extra?.name ?? "");
+      if (!uid || !name) continue;
+      const label = `@${name}`;
+      const pos = content.msg.indexOf(label, mentionUid && mentionName ? 1 : 0);
+      if (pos < 0) continue;
+      content.mentions = [...(content.mentions ?? []), { uid, pos, len: label.length }];
     }
     // zca-js reads ``content``/``msgType`` of the quoted message; leaving them out made every
     // quoted group send throw a TypeError ("reading 'thumb'") and the reply silently never
@@ -581,7 +667,9 @@ export class SessionManager {
             propertyExt: undefined,
             uidFrom: String(quote.from_id ?? ""),
             msgId: quote.msg_id,
-            cliMsgId: quote.msg_id,
+            // Zalo trả về hai hệ mã cho cùng một tin: ``msgId`` (mã máy chủ) và ``cliMsgId``
+            // (mã máy gửi). Tin trích dẫn đến dưới dạng ``cliMsgId``, nên phải giữ đúng mã đó.
+            cliMsgId: quote.cli_msg_id || quote.msg_id,
             ts: Number(quote.ts) || Date.now(),
             ttl: 0,
           }
@@ -589,7 +677,14 @@ export class SessionManager {
     const attempt = async (withQuote) => {
       const body = withQuote && quoted ? { ...content, quote: quoted } : content;
       const response = await entry.api.sendMessage(body, threadId, THREAD_GROUP);
-      return { status: 200, body: { ok: true, message_id: String(response?.message?.msgId ?? "") } };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          message_id: String(response?.message?.msgId ?? ""),
+          cli_message_id: String(response?.message?.cliMsgId ?? ""),
+        },
+      };
     };
     const failure = (error) => {
       const restriction = classifyError(error);
@@ -665,6 +760,20 @@ export class SessionManager {
       return {
         status: 200,
         body: { ok: false, error: String(error?.message ?? "list failed").slice(0, 200) },
+      };
+    }
+  }
+
+  async acceptFriend(key, userId) {
+    const entry = this.sessions.get(key);
+    if (!entry) return { status: 409, body: { ok: false, error: "no_session" } };
+    try {
+      await entry.api.acceptFriendRequest(String(userId));
+      return { status: 200, body: { ok: true } };
+    } catch (error) {
+      return {
+        status: 200,
+        body: { ok: false, error: String(error?.message ?? "accept failed").slice(0, 200) },
       };
     }
   }

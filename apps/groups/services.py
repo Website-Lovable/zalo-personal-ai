@@ -39,6 +39,33 @@ class SyncFailed(Exception):
     """Human-readable (Vietnamese) reason the owner's group list could not be synced."""
 
 
+#: Vì sao Zalo không cho đọc danh sách nhóm, nói bằng tiếng Việt cho chủ kênh hiểu và biết làm
+#: gì tiếp. Trước đây ``RestrictionDetected`` lọt thẳng ra ngoài view và giao diện nhận về
+#: trang lỗi 500 dạng HTML (báo đỏ "Server Error (500)", 24/12/2026).
+RESTRICTION_MESSAGES = {
+    "session_expired": (
+        "Phiên đăng nhập Zalo của kênh này đã hết hiệu lực (thường do số này mở Zalo Web/PC ở "
+        "nơi khác). Hãy vào mục Kênh Zalo và bấm “Quét lại mã QR” để đăng nhập lại."
+    ),
+    "account_changed": (
+        "Phiên đang đăng nhập thuộc một tài khoản Zalo khác. Hãy quét lại mã QR bằng đúng số "
+        "Zalo của kênh này."
+    ),
+    "login_failed": "Đăng nhập Zalo không thành công. Hãy quét lại mã QR.",
+    "blocked": (
+        "Zalo đang chặn tài khoản này. Kênh đã tự dừng — hãy kiểm tra tài khoản Zalo trên điện "
+        "thoại trước khi chạy lại."
+    ),
+    "warning": (
+        "Zalo đang cảnh báo tài khoản này. Kênh đã tự dừng — hãy kiểm tra tài khoản Zalo trên "
+        "điện thoại trước khi chạy lại."
+    ),
+    "too_many_failures": (
+        "Kênh lỗi nhiều lần liên tiếp nên đã tự dừng. Hãy kiểm tra tài khoản Zalo rồi chạy lại."
+    ),
+}
+
+
 def get_or_create_group(channel, zalo_group_id: str, name: str = "") -> ZaloGroup:
     group, created = ZaloGroup.objects.get_or_create(
         tenant=channel.tenant,
@@ -111,12 +138,26 @@ def sync_groups(channel) -> list[ZaloGroup]:
     account's groups show up on the "Nhóm Zalo" page right away.
     """
     try:
-        from apps.channels.providers.personal_unofficial.adapter import SidecarError, get_adapter
+        from apps.channels.providers.personal_unofficial import control
+        from apps.channels.providers.personal_unofficial.adapter import (
+            RestrictionDetected,
+            SidecarError,
+            get_adapter,
+        )
     except ImportError:  # Phase 2b not installed
         raise SyncFailed("Kênh Zalo cá nhân chưa được cài đặt.") from None
 
     try:
         remote_groups = get_adapter().list_groups(channel)
+    except RestrictionDetected as exc:
+        # Zalo từ chối đọc danh sách nhóm (hay gặp nhất: phiên đăng nhập hết hiệu lực). Dừng
+        # kênh như mọi đường đi khác gặp hạn chế, rồi trả lý do bằng tiếng Việt thay vì để
+        # ngoại lệ lọt ra thành trang lỗi 500.
+        control.handle_restriction(channel, exc)
+        raise SyncFailed(
+            RESTRICTION_MESSAGES.get(exc.kind)
+            or f"Zalo đang hạn chế tài khoản này ({exc.kind}). Kênh đã tự dừng."
+        ) from exc
     except SidecarError as exc:
         raise SyncFailed(f"Không đồng bộ được danh sách nhóm: {exc}") from exc
 
@@ -125,7 +166,15 @@ def sync_groups(channel) -> list[ZaloGroup]:
         group_id = str(remote.get("group_id") or "")
         if not group_id:
             continue
-        group = get_or_create_group(channel, group_id, str(remote.get("name") or ""))
+        name = str(remote.get("name") or "")
+        if (
+            name
+            and ZaloGroup.objects.filter(tenant=channel.tenant, name=name, channel__is_active=True)
+            .exclude(channel=channel)
+            .exists()
+        ):
+            continue
+        group = get_or_create_group(channel, group_id, name)
         member_count = remote.get("member_count")
         if isinstance(member_count, int) and group.member_count != member_count:
             group.member_count = member_count
@@ -191,6 +240,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             mention_uid=draft.mention_uid,
             mention_name=draft.mention_name,
             quote_msg_id=draft.trigger_message.zalo_msg_id,
+            quote_cli_msg_id=draft.trigger_message.zalo_cli_msg_id,
             quote_from_id=draft.trigger_message.from_zalo_uid,
             quote_text=draft.trigger_message.text,
             quote_ts_ms=_epoch_ms(draft.trigger_message.zalo_timestamp),
@@ -215,6 +265,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             group=group,
             direction=GroupMessage.Direction.OUTBOUND,
             zalo_msg_id=result.message_id,
+            zalo_cli_msg_id=result.cli_message_id,
             text=text,
             zalo_timestamp=timezone.now(),
             idempotency_key=f"{APP_SENT_PREFIX}{draft.pk}",

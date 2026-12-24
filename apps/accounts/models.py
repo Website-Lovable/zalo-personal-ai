@@ -77,3 +77,16 @@ class StaffInvite(TimestampMixin):
 
     def is_valid(self) -> bool:
         return self.used_at is None and self.expires_at > timezone.now()
+
+
+def staff_name_map(tenant) -> dict[str, str]:
+    """``staff_ref`` -> a person's name, for every user of ``tenant`` that carries one.
+
+    Takes a tenant or its id, and costs one query for a whole list, so serializing a page
+    of rows stays flat.
+    """
+    rows = User.objects.filter(tenant_id=getattr(tenant, "pk", tenant)).exclude(staff_ref="")
+    return {
+        u.staff_ref: (u.get_full_name() or u.username).strip() or u.staff_ref
+        for u in rows.only("staff_ref", "first_name", "last_name", "username")
+    }

@@ -9,14 +9,23 @@ from tests.factories import ChannelFactory
 pytestmark = pytest.mark.django_db
 
 
-def _event(group_id="g1", sender_name="Phan Quỳnh", msg_id="m1", outbound=False, **raw):
+def _event(
+    group_id="g1",
+    sender_name="Phan Quỳnh",
+    msg_id="m1",
+    outbound=False,
+    cli_msg_id="",
+    text="anh sơn ơi",
+    **raw,
+):
     message = InboundMessage(
         sender_id="u9",
-        text="anh sơn ơi",
+        text=text,
         message_id=msg_id,
         sent_at=timezone.now(),
         sender_name=sender_name,
         raw={"group_id": group_id, **raw},
+        cli_message_id=cli_msg_id,
     )
     return ChannelEvent(
         kind="group_message",
@@ -76,6 +85,31 @@ def test_zalos_echo_of_the_assistants_own_reply_is_not_stored_twice():
     )
     echo = _event(msg_id="out1", outbound=True)
     assert handle_group_message(channel, echo) is False
+    assert GroupMessage.objects.filter(group=group).count() == 1
+
+
+def test_the_echo_of_our_own_message_records_the_second_zalo_id():
+    """Zalo trả hai mã cho một tin: lúc gửi chỉ có ``msgId``, bản dội mới mang ``cliMsgId``.
+
+    Thiếu mã thứ hai thì "khách reply dưới tin quà nào" không bao giờ tra ra được món nào.
+    """
+    from apps.groups.models import GroupMessage
+
+    channel = ChannelFactory(channel_type="zalo_personal")
+    group = _active_group(channel)
+    sent = GroupMessage.objects.create(
+        tenant=group.tenant,
+        group=group,
+        direction=GroupMessage.Direction.OUTBOUND,
+        zalo_msg_id="out1",
+        text="🎁 Quà AI 9h Thứ Ba",
+        idempotency_key="zalogroup-out:gift:1:1",
+        zalo_timestamp=timezone.now(),
+    )
+    echo = _event(msg_id="out1", outbound=True, cli_msg_id="1797442087546", text=sent.text)
+    assert handle_group_message(channel, echo) is False
+    sent.refresh_from_db()
+    assert sent.zalo_cli_msg_id == "1797442087546"
     assert GroupMessage.objects.filter(group=group).count() == 1
 
 
