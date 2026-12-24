@@ -1,22 +1,26 @@
-"""Bộ não V5.24: the rules Haiku does not keep on its own, checked in code.
+"""Bộ não V5.24/V5.25: the rules Haiku does not keep on its own, checked in code.
 
 The first real run (24/12/2026) showed the model knowing these rules and still breaking them:
-inviting for a phone number twice, ending every turn with a question, opening every turn with
-"Dạ", promising things in the owner's name. Three kinds of help live here:
+inviting for a phone number again and again, ending every turn with a question, opening every
+turn with "Dạ", promising things in the owner's name, saying a case was passed on when it was
+not. V5.25 (anh Sơn's grading of that run) adds: ask for name and number at most twice, with a
+word about what the number is for, ask the name once a number arrives, and ask right away
+when the contact is in a hurry or upset. Three kinds of help live here:
 
 - ``hints``: one line each, added to the turn's prompt, only when the chat calls for it;
-- ``polish``: small edits to the finished reply (drop a repeat invite, a third question in a
-  row, a third "Dạ");
-- ``needs_owner``: replies that must wait for the owner.
+- ``polish``: small edits to the finished reply (drop an invite that is not due, a third
+  question or "Dạ" in a row; add the name question or the invite that is missing);
+- ``needs_owner`` and ``claims_handoff``: replies that must wait for the owner.
 
-Only used for tenants that run V5.24 (brain524.enabled).
+Only used for tenants that run this brain (brain524.enabled).
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
-from . import brain524
+from . import brain524, safety
 from .safety import fold
 
 # "để lại tên", "xin số", "tên và số điện thoại"... (folded, accents removed).
@@ -24,13 +28,45 @@ _INVITE = re.compile(
     r"de lai (?:giup em )?(?:ten|so|sdt)(?!\w)"
     r"|(?<!\w)ten (?:va|voi) (?:so|sdt)(?!\w)"
     r"|(?<!\w)xin (?:lai )?(?:so dien thoai|so cua|sdt)(?!\w)"
-    r"|(?<!\w)cho (?:em|chau) (?:xin )?so dien thoai(?!\w)"
+    r"|(?<!\w)xin (?:lai )?so(?= nhe(?!\w)| a(?!\w)|$)"
+    r"|(?<!\w)cho (?:em|chau) (?:xin )?(?:so dien thoai|so cua|so nhe|sdt)(?!\w)"
 )
 #: A sentence that only explains the invite ("Số chỉ dùng cho việc tư vấn này thôi ạ.").
-_NUMBER_USE = re.compile(r"^so (?:cua (?:anh|chi) )?chi dung(?!\w)")
+_NUMBER_USE = re.compile(r"^so (?:cua (?:anh|chi|co|chu|bac) )?chi (?:dung|de)(?!\w)")
+#: The reply already says what the number is for.
+_REASSURES = re.compile(r"(?<!\w)(?:chi dung|chi de|chi goi|bao mat|khong chuyen cho)(?!\w)")
 #: The contact brings contact details up again: inviting is fine then.
 _CONTACT_TALK = re.compile(r"(?<!\w)(?:goi|lien he|so dien thoai|sdt|dang ky)(?!\w)")
 _PHONE = re.compile(r"(?<!\d)0(?:[ .\-]?\d){9}(?!\d)")
+#: A clear "no" to giving the number, whenever it is said.
+_REFUSES = re.compile(
+    r"(?<!\w)(?:khong|ko|k) (?:muon )?(?:cho|de|dua|gui) (?:lai )?(?:so|sdt)(?!\w)"
+    r"|(?<!\w)so bi (?:goi|lam phien)(?!\w)"
+    r"|(?<!\w)(?:khong|ko|k) muon (?:bi )?goi(?!\w)"
+    r"|(?<!\w)dung goi(?!\w)"
+    r"|(?<!\w)ngai (?:de|cho) (?:lai )?(?:so|sdt)(?!\w)"
+)
+#: A soft "no", only meaningful once the number has been asked for.
+_PUTS_OFF = re.compile(
+    r"^\W*(?:thôi|chưa cần|không cần|không đâu|để sau|để (?:anh|chị|cô|chú|tôi|mình|a|c) "
+    r"(?:xem|suy nghĩ|tính|cân nhắc))(?!\w)"
+    r"|^\W*(?:ừ\s+)?để (?:anh|chị|cô|chú|a|c) (?:xem|suy nghĩ|tính)(?!\w)"
+    r"|^\W*(?:không|ko|k)(?:\s+(?:em|e|nhé|đâu))?\W*$",
+    re.I,
+)
+_URGENT = re.compile(
+    r"(?<!\w)gấp(?!\s+(?:đôi|ba|rưỡi|lần))"
+    r"|(?<!\w)gọi (?:lại )?(?:ngay )?(?:cho )?(?:a|anh|c|chị|tôi|mình|cô|chú|bác)(?!\w)",
+    re.I,
+)
+_WANTS_START = re.compile(r"(?<!\w)(?:đăng ký|lịch học|bắt đầu thế nào|học ở đâu)(?!\w)", re.I)
+_PAIN = re.compile(
+    r"(?<!\w)(?:mệt|mất|sót|chậm|khó|vướng|quên|chán|dồn|về muộn|không kịp)(?!\w)", re.I
+)
+#: "muốn xóa thì cứ nhắn em": anh Sơn found it unreal (V5.25).
+_DELETE_OFFER = re.compile(
+    r"(?<!\w)(?:muốn|cần)\s+(?:em\s+)?(?:xóa|xoá)(?:\s+(?:số|thông tin)|\s+thì)(?!\w)", re.I
+)
 #: Words that commit the account owner to doing something (role "as myself").
 _OWNER_PROMISE = re.compile(
     r"(?<!\w)(?:sẽ|đang (?:nghĩ cách |tìm cách )?thu xếp(?: để)?)\s+"
@@ -38,6 +74,14 @@ _OWNER_PROMISE = re.compile(
     r"|(?<!\w)(?:về|đến|qua)\s+(?:ngay|liền)(?!\w)"
     r"|(?<!\w)đang (?:nghĩ cách |tìm cách )?thu xếp(?!\w)",
     re.I,
+)
+#: In a family chat, "con về phụ mẹ" is a promise too, whoever the account says it is.
+_FAMILY_PROMISE = re.compile(
+    r"(?<!\w)(?:con|bố|mẹ|ba)\s+(?:sẽ\s+)?về\s+(?:phụ|giúp|chở|đón|thăm)(?!\w)", re.I
+)
+#: The contact calls this account "bố"/"mẹ": it never opens with "Dạ" to them.
+_CALLED_PARENT = re.compile(
+    r"(?:^|[.!?,]\s*)(?:bố|mẹ|ba|má)\s+ơi(?!\w)|(?<!\w)(?:rồi|ạ)\s+(?:bố|mẹ)\W*$", re.I
 )
 _ASKS_IF_BOT = re.compile(r"nguoi hay (?:may|bot|ai)|bot a(?!\w)|phai (?:bot|ai|may) khong")
 _INSULT = re.compile(r"(?<!lông )(?<!chân )(?<!\w)mày(?!\w)|(?<!\w)tao(?!\w)", re.I)
@@ -48,6 +92,35 @@ _TRADE_TALK = re.compile(
 )
 _PARENT_NAMES = {"me": "mẹ", "ma": "má", "bo": "bố", "ba": "ba"}
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+(?=[^\s])")
+#: A number of something the contact told us ("20 người", "8 kiểu file").
+_DETAIL = re.compile(
+    r"(?<!\w)(?:\d+|hai mươi|ba mươi|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+"
+    r"(?:người|bạn|đứa|nhân viên|kiểu file|file|kênh|phòng|lớp|khách|chi nhánh)(?!\w)",
+    re.I,
+)
+
+# ------------------------------------------------------------------ has the contact said a name?
+_UPPER = "A-ZĐÂĂÊÔƠƯÁÀẢÃẠÉÈẺẼẸÍÌỈĨỊÓÒỎÕỌÚÙỦŨỤÝỲỶỸỴ"
+_NAMED = re.compile(
+    rf"(?i:\b(?:tên|mình là|anh là|chị là|em là|cô là|chú là|bác là|tôi là))\s+(?i:là\s+)?"
+    rf"[{_UPPER}]\w*"
+)
+_TITLED = re.compile(rf"(?i:\b(?:anh|chị|cô|chú|bác))\s+[{_UPPER}]\w+")
+_CAPITALIZED = re.compile(rf"(?<!\w)[{_UPPER}]\w*")
+#: Capitalized words that open a message without being a name.
+_NOT_NAMES = frozenset(
+    "số sđt sdt đt gọi anh chị em cô chú bác ông bà ok oke đây dạ vâng alo zalo cho liên có nhờ "
+    "thế ừ nhé điện mình tôi chào cảm sau chiều sáng tối mai nay nhanh gấp đó đấy à nhắn hỏi "
+    "khi nếu còn rồi thì xin phone liên_hệ a c e".split()
+)
+
+
+@dataclass(frozen=True)
+class _Invites:
+    count: int = 0
+    unanswered: bool = False  # the last thing we said was the invite
+    refused: bool = False
+    phone: bool = False
 
 
 def _plain(text: str) -> str:
@@ -84,12 +157,62 @@ def _clipped_again(recent, pending) -> bool:
     return bool(earlier) and bool(_ACK.match(earlier[-1]))
 
 
+def _invite_state(recent) -> _Invites:
+    count, refused, phone, unanswered = 0, False, False, False
+    for message in recent:
+        text = message.content or ""
+        if not text.strip():
+            continue
+        if message.direction == "outbound":
+            unanswered = _invites(text)
+            count += unanswered
+            continue
+        phone = phone or bool(_PHONE.search(text))
+        if _REFUSES.search(_plain(text)) or (count and _PUTS_OFF.search(text.strip())):
+            refused = True
+    return _Invites(count, unanswered, refused, phone)
+
+
+def _latest(pending) -> str:
+    return "\n".join(m.content or "" for m in pending)
+
+
+def _urgent(latest: str) -> bool:
+    """In a hurry or upset: the call has to be offered now (V5.25 9.5)."""
+    return bool(_URGENT.search(latest)) or brain524.upset(latest)
+
+
 def _invite_blocked(recent, pending) -> bool:
-    """Invited already, and the contact has not come back to it."""
-    if not any(_invites(t) for t in _outbound(recent)):
-        return False
-    latest = _plain(" ".join(m.content or "" for m in pending))
-    return not _CONTACT_TALK.search(latest)
+    """Would asking for the number now break "at most twice, never after a no"?"""
+    state = _invite_state(recent)
+    latest = _latest(pending)
+    if state.phone:
+        return True
+    plain = _plain(latest)
+    if _CONTACT_TALK.search(plain) and not _REFUSES.search(plain):
+        return False  # they bring the call up themselves
+    if state.refused or state.count >= 2:
+        return True
+    return state.unanswered and not _urgent(latest)
+
+
+def name_given(recent) -> bool:
+    """The contact has typed their own name in this chat (the Zalo display name is not it)."""
+    asked = False
+    for message in recent:
+        text = (message.content or "").strip()
+        if message.direction == "outbound":
+            asked = bool(re.search(r"(?<!\w)tên(?!\w)", text, re.I)) if text else asked
+            continue
+        if _NAMED.search(text):
+            return True
+        bare = _PHONE.sub(" ", text)
+        if bare != text and _TITLED.search(bare):
+            return True
+        words = [w for w in _CAPITALIZED.findall(bare) if w.lower() not in _NOT_NAMES]
+        if words and (bare != text or (asked and len(text.split()) <= 4)):
+            return True
+    return False
 
 
 def hints(
@@ -102,9 +225,11 @@ def hints(
     respectful: bool = False,
     as_owner: bool = False,
     returning: bool = False,
+    me: str = "em",
+    you: str = "anh/chị",
 ) -> list[str]:
     """``respectful``: an elder or family, where "Dạ" stays right."""
-    latest = "\n".join(m.content or "" for m in pending)
+    latest = _latest(pending)
     out = _outbound(recent)
     lines: list[str] = []
     if relationship == "friend":
@@ -121,6 +246,11 @@ def hints(
             "Bạn đang nhắn như chính chủ: không tự hứa thay chủ (sẽ về, sẽ đến, đang thu xếp, "
             "sẽ gửi, giờ hẹn). Việc đó nói để xem rồi báo lại."
         )
+    elif relationship == "family":
+        lines.append(
+            "Đây là người nhà và bạn là trợ lý: tin đầu nói rõ mình là trợ lý, không nói "
+            "'con đang bận', không hứa thay chủ (sẽ về, về phụ)."
+        )
     if _INSULT.search(latest) and group == "customer":
         lines.append(
             "Người này đang nói nặng lời: một câu ghi nhận bình tĩnh, nói đã chuyển chuyên "
@@ -128,11 +258,7 @@ def hints(
         )
     if group != "customer":
         return lines
-    if any(_invites(t) for t in out):
-        lines.append(
-            "Trong cuộc này đã mời để lại tên và số rồi: không mời, không xin lại, trừ khi "
-            "khách tự nhắc chuyện liên hệ. Khách đã gõ số thì chỉ hỏi tên nếu còn thiếu."
-        )
+    lines += _number_hints(recent, pending)
     if _clipped_again(recent, pending):
         lines.append(
             "Khách chỉ đáp cụt nhiều lần: thôi gợi, không đoán thêm, không hỏi. Một câu ngắn "
@@ -142,29 +268,78 @@ def hints(
         lines.append("Tin trước đã kết thúc bằng câu hỏi: tin này kết bằng câu kể.")
     if len(out) >= 2 and not respectful and all(_opens_da(t) for t in out[-2:]):
         lines.append("Hai tin trước đã mở bằng 'Dạ': tin này vào thẳng nội dung.")
+    told = sorted({m.group(0).lower() for t in out for m in _DETAIL.finditer(t)})
+    if told:
+        lines.append(f"Đã nhắc {', '.join(told)} rồi: không nhắc lại con số, chi tiết đó.")
     if returning:
         lines.append(
-            "Khách quay lại: chào, nhắc đúng một chuyện cũ rồi hỏi tới đâu rồi. Chưa nói đã "
-            "chuyển hay đã ghi nhận gì."
+            "Khách quay lại: chào, nhắc đúng một chuyện cũ rồi hỏi sâu giờ đang vướng gì. Chưa "
+            "nói đã chuyển hay đã ghi nhận gì."
         )
-    if _WRITING.search(_plain(latest)):
+    writing = bool(_WRITING.search(_plain(latest)))
+    if writing:
         lines.append(
             "Khách nhờ viết: viết ngay bản dùng được trong tin này (để trong ngoặc kép). Tin "
             "nhắn nhắc nợ, email cho khách của họ cũng là việc làm giúp, không phải việc tiền "
             "bạc của bên mình: needs_human false, không hứa ai làm thay họ."
         )
     said = _inbound(recent)
-    if brain524.trade_line([m.content or "" for m in pending]):
+    trade = brain524.trade_line([m.content or "" for m in pending])
+    if trade:
         lines.append(
-            "Khách vừa nói nghề hoặc việc của mình: cho một mẹo dùng được ngay ở dòng nghề "
-            "bên trên, nói bằng lời mình."
+            "Khách vừa nói nghề hoặc việc của mình: dùng dòng nghề bên trên để gọi đúng cảnh."
         )
     elif _TRADE_TALK.search(latest) and not brain524.trade_line(said):
         lines.append(
             "Nghề này không có trong bản đồ nghề: nói thật một câu là em chưa rành nghề này, "
             "mời khách kể một buổi làm có những việc gì. Không tự đoán việc trong nghề."
         )
+    if not writing and (trade or _PAIN.search(latest)):
+        lines.append(
+            f"Việc khách đang vướng: chỉ nói bên {me} có cách, không bày các bước làm, câu "
+            "lệnh, công thức hay công cụ."
+        )
     return lines
+
+
+def _number_hints(recent, pending) -> list[str]:
+    """Where the chat stands on name and number (V5.25 9.5): at most one line."""
+    state = _invite_state(recent)
+    latest = _latest(pending)
+    if _PHONE.search(latest):
+        ask = "" if name_given(recent) else " Hỏi tên ngay trong tin này."
+        return [f"Khách vừa gửi số: cảm ơn, không đọc lại số, không hỏi lại số.{ask}"]
+    if state.phone:
+        return ["Khách đã cho số rồi: không xin lại."]
+    if state.refused:
+        return [
+            "Khách đã từ chối cho số: không xin nữa. Khách nêu lo ngại thì trấn an một câu. "
+            "Vẫn giúp như thường."
+        ]
+    if state.count >= 2:
+        return ["Đã xin số hai lần: không xin nữa, trừ khi khách tự nhắc chuyện liên hệ."]
+    now = _urgent(latest) or safety.about_price(latest) or _WANTS_START.search(latest)
+    if now and not (state.unanswered and not _urgent(latest)):
+        return [
+            "Xin tên và số điện thoại ngay trong tin này để chuyên viên gọi, kèm một câu số "
+            "chỉ dùng cho việc này."
+        ]
+    if state.unanswered:
+        return [
+            "Vừa xin số mà khách nói sang ý khác: đáp ý đó và hỏi sâu thêm một điều về việc "
+            "đang vướng, tin này chưa xin lại."
+        ]
+    if state.count == 1:
+        return [
+            "Đã xin số một lần mà khách chưa cho: rõ thêm nhu cầu rồi thì xin lại tên và số "
+            "đúng một lần cuối, trấn an số chỉ dùng cho việc này và khách chọn giờ nghe."
+        ]
+    if sum(len(_plain(t).split()) >= 4 for t in _inbound(recent)) >= 2:
+        return [
+            "Đã rõ việc khách vướng thì nói bên mình có cách rồi xin tên và số điện thoại, kèm "
+            "một câu số chỉ dùng cho việc này."
+        ]
+    return []
 
 
 def _capital(text: str) -> str:
@@ -180,24 +355,55 @@ def _enough(sentences: list[str]) -> bool:
     return len(_plain(" ".join(sentences)).split()) >= 4
 
 
+def _without_delete_offer(text: str) -> str:
+    """Drop the "muốn xóa thì nhắn em" clause, or its whole sentence."""
+    kept = []
+    for sentence in _sentences(text):
+        found = _DELETE_OFFER.search(sentence)
+        if not found:
+            kept.append(sentence)
+            continue
+        cut = sentence.rfind(",", 0, found.start())
+        if cut > 0:
+            ending = " ạ." if re.search(r"(?<!\w)ạ\W*$", sentence) else "."
+            kept.append(sentence[:cut].rstrip() + ending)
+    return " ".join(kept)
+
+
 def polish(
-    text: str, recent, pending, *, group: str, relationship: str = "unknown", respectful=False
+    text: str,
+    recent,
+    pending,
+    *,
+    group: str,
+    relationship: str = "unknown",
+    respectful: bool = False,
+    me: str = "em",
+    you: str = "anh/chị",
 ) -> tuple[str, list[str]]:
-    """The reply with the third "Dạ", the repeat invite and the third question taken out."""
+    """The reply with what is not due taken out and what is missing added."""
     reasons: list[str] = []
     text = (text or "").strip()
     if not text:
         return text, reasons
     out = _outbound(recent)
+    latest = _latest(pending)
     keep_lines = "\n" in text  # a list or a quoted draft: leave its shape alone
     if group == "customer" and not keep_lines:
+        if "xoa" not in _plain(latest) and _DELETE_OFFER.search(text):
+            cut = _without_delete_offer(text)
+            if cut:
+                text = cut
+                reasons.append("delete_offer_removed")
         sentences = _sentences(text)
+        changed = False
         if _invite_blocked(recent, pending):
             kept = [s for s in sentences if not _invites(s)]
             if len(kept) < len(sentences):
                 kept = [s for s in kept if not _NUMBER_USE.match(_plain(s))]
                 if _enough(kept):
                     sentences = kept
+                    changed = True
                     reasons.append("repeat_invite_removed")
         asked_twice = len(out) >= 2 and all(_ends_asking(t) for t in out[-2:])
         if asked_twice or _clipped_again(recent, pending):
@@ -206,29 +412,89 @@ def polish(
                 kept.pop()
             if len(kept) < len(sentences) and _enough(kept):
                 sentences = kept
+                changed = True
                 reasons.append("question_removed")
-        if reasons:
+        if changed:
             text = " ".join(sentences)
     third_da = len(out) >= 2 and all(_opens_da(t) for t in out[-2:])
-    if _opens_da(text) and not respectful and (relationship == "friend" or third_da):
+    child = relationship == "family" and any(
+        _CALLED_PARENT.search(m.content or "") for m in pending
+    )
+    strip_da = child or (not respectful and (relationship == "friend" or third_da))
+    if _opens_da(text) and strip_da:
         rest = re.sub(r"^\s*Dạ(?!\w)[\s,.!]*", "", text)
         if rest:
             text = _capital(rest)
             reasons.append("da_removed")
+    if group == "customer":
+        text = _with_number(text, recent, pending, reasons, me=me, you=you)
     return text, reasons
 
 
-def needs_owner(text: str, pending, *, as_owner: bool, disclose: bool) -> list[str]:
+def _with_number(text: str, recent, pending, reasons: list[str], *, me: str, you: str) -> str:
+    """Add what V5.25 9.5 asks for and the model left out."""
+    latest = _latest(pending)
+    state = _invite_state(recent)
+    separator = "\n" if "\n" in text else " "
+    if _PHONE.search(latest):
+        if not name_given(recent) and not re.search(r"(?<!\w)tên(?!\w)", text, re.I):
+            reasons.append("name_asked")
+            return f"{text}{separator}{_capital(you)} cho {me} xin tên để bên {me} gọi cho đúng ạ."
+        return text
+    if state.phone or state.refused:
+        return text
+    plain = _plain(text)
+    if not _invites(text):
+        if state.count == 0 and _urgent(latest):
+            reasons.append("urgent_invite_added")
+            return (
+                f"{text}{separator}{_capital(you)} cho {me} xin tên với số điện thoại để bên {me} "
+                "gọi lại cho kịp, số chỉ dùng để xử lý đúng việc này ạ."
+            )
+        return text
+    if not _REASSURES.search(plain):
+        reasons.append("number_use_added")
+        return f"{text}{separator}Số của {you} chỉ dùng để tư vấn đúng việc này thôi ạ."
+    return text
+
+
+def needs_owner(
+    text: str, pending, *, as_owner: bool, disclose: bool, family: bool = False
+) -> list[str]:
     """Why this reply must wait for the owner ('' list: nothing)."""
     reasons: list[str] = []
     if _INSULT.search(text or ""):
         # Phần 13.1: never "mày/tao", whoever the contact is. A real run sent one to a friend.
         reasons.append("rude_pronoun")
+    if family and _FAMILY_PROMISE.search(text or ""):
+        reasons.append("owner_promise")
     if not as_owner:
         return reasons
-    if _OWNER_PROMISE.search(text or ""):
+    if _OWNER_PROMISE.search(text or "") and "owner_promise" not in reasons:
         reasons.append("owner_promise")
     latest = _plain(" ".join(m.content or "" for m in pending))
     if not disclose and _ASKS_IF_BOT.search(latest):
         reasons.append("asks_if_bot")
     return reasons
+
+
+_CLAIM = re.compile(
+    r"(?<!\w)(?:em|cháu|con|mình)\s+(?:đã|vừa)\s+(?:chuyển(?!\s+khoản)|báo(?!\s+giá))(?!\w)"
+    r"|(?<!\w)(?:đã|vừa)\s+(?:được\s+)?(?:chuyển|gửi|báo)(?:\s+\w+){0,4}?\s+"
+    r"(?:chuyên viên|người phụ trách|bộ phận|thầy(?!\s*ơi))(?!\w)"
+    r"|(?<!\w)đã\s+ghi[^.!?…]{0,80}?(?<!\w)chuyển\s+(?:chuyên viên|cho|sang)(?!\w)"
+    r"|(?<!\w)chuyển(?:\s+(?:chuyên viên|người phụ trách|thầy(?:\s+\w+)?))?\s+rồi(?!\w)"
+    r"|^\W*đã\s+chuyển(?!\s+khoản)(?!\w)",
+    re.I,
+)
+_QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
+
+
+def claims_handoff(text: str) -> bool:
+    """The reply says the case has been passed on (a quoted draft for the contact aside)."""
+    for sentence in _sentences(_QUOTED.sub(" ", text or "")):
+        if _ends_asking(sentence) or re.search(r"(?<!\w)(?:nếu|khoản)(?!\w)", sentence, re.I):
+            continue
+        if _CLAIM.search(sentence):
+            return True
+    return False

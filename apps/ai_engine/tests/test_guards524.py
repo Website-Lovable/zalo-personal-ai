@@ -1,18 +1,22 @@
-"""Bổ sung V5.24-4..8: the rules checked in code after the first real-model run (24/12/2026)."""
+"""Bổ sung V5.24-4..8 and V5.25: the rules checked in code after the real-model runs."""
 
 from types import SimpleNamespace
 
 import pytest
+from django.utils import timezone
 
 from apps.ai_engine import guards524
 from apps.ai_engine.models import AIControl
 from apps.ai_engine.pipeline import generate_draft
 from apps.ai_engine.prompt import build_volatile_prompt
+from apps.integrations.crs.models import CRSLead
 from apps.memory.services import MemoryContext
 from apps.permissions import checker
 from tests.factories import ChannelFactory, ContactFactory, ConversationFactory, MessageFactory
 
 INVITE = "Anh tiện để lại tên và số điện thoại để chuyên viên gọi nhé ạ?"
+NUMBER_USE = "Số của anh/chị chỉ dùng để tư vấn đúng việc này thôi ạ."
+PHONE = "0912 345 678"
 
 
 def chat(*texts):
@@ -31,10 +35,10 @@ def chat(*texts):
     return recent, pending
 
 
-def polish(reply, *texts, group="customer", relationship="customer", respectful=False):
+def polish(reply, *texts, group="customer", relationship="customer", **kwargs):
     recent, pending = chat(*texts)
     return guards524.polish(
-        reply, recent, pending, group=group, relationship=relationship, respectful=respectful
+        reply, recent, pending, group=group, relationship=relationship, **kwargs
     )
 
 
@@ -60,7 +64,7 @@ def test_a_second_invite_is_taken_out():
 )
 def test_an_invite_that_is_due_stays(texts):
     reply = f"Dạ em ghi nhận ạ. {INVITE}"
-    assert polish(reply, *texts) == (reply, [])
+    assert polish(reply, *texts) == (f"{reply} {NUMBER_USE}", ["number_use_added"])
 
 
 def test_a_third_question_in_a_row_is_taken_out():
@@ -103,7 +107,7 @@ def test_a_friend_is_never_opened_with_da():
 @pytest.mark.parametrize(
     ("texts", "kwargs", "expected"),
     [
-        (("Anh quản lý kho, giao ca hay sót",), {}, "cho một mẹo"),
+        (("Anh quản lý kho, giao ca hay sót",), {}, "không bày các bước làm"),
         (("Anh nuôi yến, muốn dùng AI",), {}, "chưa rành"),
         (("e viết hộ c tin nhắc khách nợ tiền",), {}, "viết ngay"),
         (("Mày làm ăn chán thế",), {}, "handoff_reason 'upset'"),
@@ -114,7 +118,7 @@ def test_a_friend_is_never_opened_with_da():
             "xưng 'con', gọi 'mẹ'",
         ),
         (("Bố ơi",), {"group": "family", "as_owner": True}, "không tự hứa thay chủ"),
-        ((f">{INVITE}", "ừ"), {}, "đã mời"),
+        ((f">{INVITE}", "ừ"), {}, "chưa xin lại"),
     ],
 )
 def test_hint_for_the_turn(texts, kwargs, expected):
@@ -175,7 +179,8 @@ def test_pipeline_applies_the_guards(llm, conversation):
     llm.reply(f"Phiếu giao ca ghi ba ý là đỡ sót. {INVITE}")
     memory = MemoryContext(recent=list(conversation.messages.order_by("id")))
     volatile = build_volatile_prompt(conversation, memory)
-    assert "Riêng cho tin này" in volatile and "cho một mẹo" in volatile
+    assert "Riêng cho tin này" in volatile and "không bày các bước làm" in volatile
+    assert "Mẹo dùng được ngay" not in volatile
     decision = checker.Decision(action=checker.AUTO)
     draft = generate_draft(conversation, decision)
     assert draft.draft == "Phiếu giao ca ghi ba ý là đỡ sót."
@@ -195,3 +200,168 @@ def test_pipeline_holds_a_promise_made_as_the_owner(llm, conversation):
     generate_draft(conversation, decision)
     assert decision.action != checker.AUTO
     assert "owner_promise" in decision.reasons
+
+
+# ------------------------------------------------------------------ Bổ sung V5.25
+REASSURED = "Anh cho em xin tên với số điện thoại nhé, số chỉ dùng cho việc này thôi ạ."
+ASK = f">{REASSURED}"
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("anh quan tâm",),  # first time
+        (ASK, "đội anh toàn làm tay", ">Sót đơn hay mất giờ hơn ạ?", "sót đơn"),  # second time
+        (ASK, "gấp lắm em ơi"),  # ignored, but in a hurry now
+    ],
+)
+def test_the_number_may_be_asked_twice(texts):
+    reply = f"Việc này bên em có cách gỡ anh ạ. {REASSURED}"
+    assert polish(reply, *texts) == (reply, [])
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        (ASK, "đội anh toàn làm tay"),  # ignored: not again in the very next message
+        (ASK, "a", ">b.", "c", ASK, "d", ">e.", "f"),  # asked twice already
+        (ASK, "thôi em", ">Vâng ạ.", "đội anh làm tay"),  # said no
+        ("anh không cho số đâu",),  # said no before being asked
+        (ASK, "thôi anh không để số đâu, sợ bị gọi suốt"),  # "gọi" in a refusal is not a wish
+        (ASK, "để anh xem đã", ">Vâng ạ.", "đội anh làm tay"),
+        (f"số anh {PHONE}", ">Dạ em nhận được rồi.", "gọi cho anh nhé"),  # already gave it
+    ],
+)
+def test_the_number_is_not_asked_again(texts):
+    reply = f"Việc này bên em có cách gỡ anh ạ. {REASSURED}"
+    text, reasons = polish(reply, *texts)
+    assert text == "Việc này bên em có cách gỡ anh ạ."
+    assert "repeat_invite_removed" in reasons
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        (f"thế gọi cho a, {PHONE}, nhanh nhé",),
+        (f"{PHONE}",),
+        (f"Số anh {PHONE} nhé",),
+    ],
+)
+def test_the_name_is_asked_when_only_the_number_came(texts):
+    text, reasons = polish("Em nhận được rồi ạ.", *texts, you="anh")
+    assert text == "Em nhận được rồi ạ. Anh cho em xin tên để bên em gọi cho đúng ạ."
+    assert reasons == ["name_asked"]
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        (f"Minh, {PHONE}. gọi sau 3h nhé",),
+        (f"Em cho người liên hệ chị Lan {PHONE} nhé",),
+        ("anh là Tuấn", ">Dạ.", f"{PHONE}"),
+        (">Anh cho em xin tên ạ.", "Tuấn", ">Dạ em ghi rồi.", f"{PHONE}"),
+    ],
+)
+def test_a_name_already_given_is_not_asked_again(texts):
+    assert polish("Em nhận được rồi ạ.", *texts) == ("Em nhận được rồi ạ.", [])
+
+
+@pytest.mark.parametrize(
+    "latest", ["Bên em làm ăn kiểu gì thế, nhắn từ hôm qua không ai trả lời", "gọi cho anh gấp"]
+)
+def test_someone_in_a_hurry_or_upset_is_asked_at_once(latest):
+    text, reasons = polish("Dạ em xin lỗi ạ.", latest, you="anh")
+    assert "Anh cho em xin tên với số điện thoại" in text
+    assert reasons == ["urgent_invite_added"]
+    assert "ngay trong tin này" in hints(latest)
+
+
+def test_talk_about_calling_others_is_not_urgent():
+    reply = "Khách không nghe máy thì mệt thật."
+    assert polish(reply, "anh gọi cho khách mà không ai nghe, giá tăng gấp đôi")[0] == reply
+
+
+def test_the_delete_offer_is_taken_out():
+    reply = "Em ghi rồi ạ. Số của anh chỉ dùng cho việc này, anh muốn xóa thì cứ nhắn em ạ."
+    text, reasons = polish(reply, "anh gửi nhé")
+    assert text == "Em ghi rồi ạ. Số của anh chỉ dùng cho việc này ạ."
+    assert reasons == ["delete_offer_removed"]
+    alone = "Em ghi rồi ạ. Anh cần xóa thì nhắn em nhé."
+    assert polish(alone, "anh gửi nhé")[0] == "Em ghi rồi ạ."
+    asked = "Dạ anh muốn xóa thì em báo người phụ trách."
+    assert polish(asked, "xóa số giúp anh")[0] == asked
+
+
+def test_figures_already_said_are_not_repeated():
+    lines = hints("A hỏi giá cho 20 người", ">Cho 20 người thì tùy nội dung ạ.", "2 phòng")
+    assert "Đã nhắc 20 người" in lines
+
+
+def test_a_child_is_not_answered_with_da():
+    text, _ = polish(
+        "Dạ con giỏi quá!", "Bố ơi con được 10 điểm", group="family", relationship="family"
+    )
+    assert text == "Con giỏi quá!"
+
+
+def test_a_family_promise_waits_whatever_the_role():
+    _, pending = chat("cuối tuần có về không")
+    reply = "Mẹ nấu món gì thế, con về phụ mẹ nha."
+    assert guards524.needs_owner(reply, pending, as_owner=False, disclose=True, family=True) == [
+        "owner_promise"
+    ]
+    assert guards524.needs_owner(reply, pending, as_owner=False, disclose=True) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Việc gom đơn đã chuyển chuyên viên bên em, anh cứ để sẵn danh sách.",
+        "Em đã chuyển chuyên viên rồi ạ.",
+        "Em chuyển rồi ạ, có ghi sẵn việc sót đơn.",
+        "Em đã ghi nhu cầu gom báo cáo cho đội kinh doanh và chuyển chuyên viên.",
+        "Dạ em đã báo Thầy Sơn ạ.",
+    ],
+)
+def test_saying_it_was_passed_on_is_seen(reply):
+    assert guards524.claims_handoff(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Anh cho em xin tên với số thì em chuyển ngay ạ.",
+        "Anh đã chuyển khoản chưa ạ?",
+        'Chị gửi tin này: "Nếu anh đã chuyển rồi thì nhắn em một tiếng."',
+        "Phần này em sẽ chuyển chuyên viên.",
+    ],
+)
+def test_not_a_claim(reply):
+    assert not guards524.claims_handoff(reply)
+
+
+@pytest.mark.django_db
+def test_pipeline_holds_a_handoff_that_did_not_happen(llm, conversation):
+    say(conversation, "Anh làm tay suốt, sót đơn")
+    llm.reply("Việc gom đơn đã chuyển chuyên viên bên em rồi ạ.")
+    decision = checker.Decision(action=checker.AUTO)
+    generate_draft(conversation, decision)
+    assert decision.action != checker.AUTO
+    assert "false_handoff_claim" in decision.reasons
+
+
+@pytest.mark.django_db
+def test_pipeline_lets_a_recorded_lead_be_confirmed(llm, conversation):
+    CRSLead.objects.create(
+        tenant=conversation.tenant,
+        channel=conversation.channel,
+        conversation=conversation,
+        contact=conversation.contact,
+        phone="0912345678",
+        captured_at=timezone.now(),
+    )
+    say(conversation, "ok em")
+    llm.reply("Em đã chuyển chuyên viên rồi ạ.")
+    decision = checker.Decision(action=checker.AUTO)
+    generate_draft(conversation, decision)
+    assert "false_handoff_claim" not in decision.reasons

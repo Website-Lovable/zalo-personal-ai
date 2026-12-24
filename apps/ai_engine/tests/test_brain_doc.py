@@ -61,6 +61,7 @@ def test_doc_is_brain_v5_with_every_part():
         "V5.20",
         "V5.21",
         "V5.24",
+        "V5.25",
     ):
         assert f"## Bổ sung {version}" in text
     for number in range(33):

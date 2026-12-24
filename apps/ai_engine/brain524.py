@@ -1,6 +1,9 @@
-"""Bộ não Zalo Bot V5.24, loaded in layers (mục 15.1 of the document).
+"""Bộ não Zalo Bot V5.25, loaded in layers (mục 15.1 of the document).
 
-``brain_v524.txt`` is Phần 0-18 of the owner's document, verbatim (the appendices are for
+The layered loader arrived with V5.24, which is why the module, its guards and the setting
+still say 524; the document it loads is always the newest one.
+
+``brain_v525.txt`` is Phần 0-18 of the owner's document, verbatim (the appendices are for
 people and never reach the model). Nothing here sends the whole file: every turn carries the
 core (Phần 0, table 1.5, the bans, pronouns and writing rules) and only the parts this contact
 and this turn need.
@@ -19,8 +22,8 @@ from django.conf import settings
 
 from .safety import fold
 
-BRAIN_VERSION = "V5.24"
-_FILE = Path(__file__).with_name("brain_v524.txt")
+BRAIN_VERSION = "V5.25"
+_FILE = Path(__file__).with_name("brain_v525.txt")
 
 _BAR = re.compile(r"^={10,}$", re.M)
 _PART_HEADING = re.compile(r"^PHẦN (\d+)\. .+$", re.M)
@@ -141,6 +144,10 @@ def _any_accented(text: str, phrases) -> bool:
     return any(re.search(rf"(?<!\w){re.escape(p)}(?!\w)", lowered) for p in phrases)
 
 
+def upset(latest: str) -> bool:
+    return _any_accented(latest, _UPSET)
+
+
 def busy(latest: str) -> bool:
     return _any_folded(latest, _BUSY)
 
@@ -191,10 +198,11 @@ def trade_line(inbound: list[str]) -> str:
             continue
         for row in _document()["18"].splitlines():
             if "|" in row and fold(row).startswith(prefix):
-                name, scene, tip = (cell.strip() for cell in row.split("|"))
+                # V5.25 9.4: the tip column is for the specialist, never for the model.
+                name, scene = (cell.strip() for cell in row.split("|")[:2])
                 return (
-                    f"Nghề khách (Phần 18): {name}. Cảnh hay gặp: {scene}. "
-                    f"Mẹo dùng được ngay: {tip}."
+                    f"Nghề khách (Phần 18): {name}. Cảnh hay gặp: {scene}. Dùng để gọi đúng "
+                    "cảnh, không bày cách làm."
                 )
     return ""
 

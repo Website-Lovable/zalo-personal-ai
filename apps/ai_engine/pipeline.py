@@ -45,6 +45,7 @@ from .prompt import (
     build_prompt,
     calculations,
     contact_group,
+    contact_layer,
     guard_context,
     last_photos,
     pending_inbound,
@@ -102,6 +103,19 @@ def _lead_reaches_owner(conversation: Conversation) -> bool:
     try:
         return crs.lead_reaches_owner(conversation)
     except Exception:  # noqa: BLE001 - when unsure, keep the handoff
+        logger.exception("CRS check failed for conversation %s", conversation.pk)
+        return False
+
+
+def _handed_over(conversation: Conversation, lead: dict) -> bool:
+    """This chat's case reaches the owner now, or did within the last lead window."""
+    from apps.integrations.crs import services as crs
+
+    if lead and _lead_reaches_owner(conversation):
+        return True
+    try:
+        return crs.recently_captured(conversation)
+    except Exception:  # noqa: BLE001 - when unsure, let a person look
         logger.exception("CRS check failed for conversation %s", conversation.pk)
         return False
 
@@ -391,7 +405,11 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             text, context.recent, pending, **guard_context(conversation)
         )
         held = guards524.needs_owner(
-            text, pending, as_owner=as_owner, disclose=control.disclose_ai_when_asked
+            text,
+            pending,
+            as_owner=as_owner,
+            disclose=control.disclose_ai_when_asked,
+            family=contact_layer(conversation) == "family",
         )
         decision.reasons += guard_reasons + held
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
@@ -440,6 +458,15 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         # by the keyword checks before and after the model.
         decision.reasons.append(f"ignored_handoff:{reason}")
         needs_human = False
+    if (
+        brain524.enabled(conversation.tenant)
+        and not needs_human
+        and guards524.claims_handoff(text)
+        and not _handed_over(conversation, lead)
+    ):
+        # V5.25 10.2: "đã chuyển" must be true. Nothing reached a person, so one reads it first.
+        held.append("false_handoff_claim")
+        decision.reasons.append("false_handoff_claim")
     if held:
         needs_human, reason = True, "other"
     checker.check_after_llm(

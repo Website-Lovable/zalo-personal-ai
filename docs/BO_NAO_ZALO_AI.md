@@ -3094,6 +3094,24 @@ tài liệu viết cho việc kinh doanh của một chủ, không phải cho m�
 | V5.24-7 | Câu có "mày", "tao" luôn phải chờ chủ. Nhắn như chính chủ thì không tự hứa thay chủ; câu có lời hứa, hoặc bị hỏi người hay máy khi đã tắt tự giới thiệu AI, phải chờ chủ | code `guards524.needs_owner` |
 | V5.24-8 | Không gán cho người nhắn chuyện họ chưa nói | prompt |
 
+## Bổ sung V5.25 (24/12/2026): xin tên và số, không tự bày cách làm (thay V5.24-4)
+
+Anh Sơn chấm giấu tên 12 tình huống ngày 24/12/2026: V5.24 được chọn 7/12, chưa đạt. Nhận xét: hỏi
+cho rõ nhu cầu rồi lấy tên và số chuyển sales, chỉ nói là có giải pháp, có số thì hỏi tên, bỏ câu
+"muốn xóa thì nhắn em", không nhắc đi nhắc lại, rào trước vì khách sợ lộ số. Anh chốt: xin số tối đa
+HAI lần. Toàn văn mới nằm ở `apps/ai_engine/brain_v525.txt` (thay `brain_v524.txt`); tên module
+`brain524`, `guards524` và biến `AI_BRAIN_V524_TENANT_IDS` giữ nguyên. Vẫn chỉ chạy cho tài khoản
+được bật.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.25-1 | Với việc khách đang vướng: chỉ nói bên mình có giải pháp, không bày bước làm, câu lệnh, công thức. Việc khách nhờ làm (viết, sửa, tính) vẫn làm luôn. Mẹo Phần 18 không còn đưa cho AI | prompt Phần 9.4 + `guards524.hints`, `brain524.trade_line` |
+| V5.25-2 | Xin tên và số tối đa hai lần; khách lờ đi thì hỏi sâu rồi xin lại một lần; khách từ chối thì thôi. Lời xin thiếu câu rào trước về số thì code thêm | prompt Phần 9.5 + `guards524.polish` |
+| V5.25-3 | Khách gửi số mà chưa xưng tên thì hỏi tên ngay. Khách gấp hoặc giận mà chưa có số thì xin ngay. AI quên thì code thêm câu hỏi | code `guards524.polish`, `name_given` |
+| V5.25-4 | Bỏ câu "muốn xóa thì cứ nhắn em" (khách tự hỏi chuyện xóa thì vẫn trả lời). Không nhắc lại con số đã nhắc | code `guards524.polish`, `hints` |
+| V5.25-5 | Câu nói "đã chuyển" mà chưa có gì tới người thật (không ghi lead trong 24 giờ, không chờ chủ) thì tin bị giữ chờ chủ | code `guards524.claims_handoff`, `pipeline`, `crs.recently_captured` |
+| V5.25-6 | Khách cũ quay lại thì hỏi sâu đang vướng gì. Người nhà: nói rõ là trợ lý, không hứa "về phụ"; chủ là bố mẹ thì không mở bằng "Dạ" với con | prompt + code `guards524` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3244,8 +3262,10 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 | V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
-| V5.24-1 Phần lõi và các lớp của bộ não Zalo Bot | prompt `brain524` | `PHẦN 0. BỘ LÕI TƯ DUY`, `1.5 Khi hai quy tắc đụng nhau`, `12.1 Không báo giá`, `9.5 Mời để lại tên và số điện thoại`, `16.1 Zalo chính của chủ tài khoản` |
+| V5.24-1 Phần lõi và các lớp của bộ não Zalo Bot | prompt `brain524` | `PHẦN 0. BỘ LÕI TƯ DUY`, `1.5 Khi hai quy tắc đụng nhau`, `12.1 Không báo giá`, `9.5 Xin tên và số điện thoại`, `16.1 Zalo chính của chủ tài khoản` |
 | V5.24-2 Không nêu con số giá | prompt + code `safety` | `Không nêu bất kỳ con số giá nào` |
+| V5.25-1..4 Không bày cách làm, xin số tối đa hai lần, hỏi tên | prompt `brain524` | `9.4 Nói là có giải pháp, không tự bày cách làm`, `9.5 Xin tên và số điện thoại`, `Xin tối đa hai lần trong cả cuộc trò chuyện` |
+| V5.25-5 Chỉ nói đã chuyển khi đã chuyển thật | prompt + code `guards524` | `Chỉ viết 'đã chuyển' khi khách đã gõ số` |
 | V5.24-4..8 Nhắc theo tình huống, kiểm bằng code | prompt + code `guards524` | `Không gán cho người nhắn chuyện họ chưa nói` |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
 | V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |

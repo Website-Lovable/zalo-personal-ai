@@ -608,6 +608,8 @@ _V524_SYSTEM_RULES = [
     "Câu mẫu thể hiện tinh thần, nói lại bằng lời của mình.",
     "Trả lời bằng tiếng Việt, trừ khi người nhắn viết tiếng khác.",
     "Không gán cho người nhắn chuyện họ chưa nói (giờ làm, số người, kênh bán, thói quen).",
+    "Chỉ viết 'đã chuyển' khi khách đã gõ số trong cuộc này và bạn điền lead, hoặc needs_human "
+    "true. Chưa có số thì xin tên và số rồi mới nói sẽ chuyển.",
     "Không nêu bất kỳ con số giá nào, kể cả khi Hồ sơ chủ, trí nhớ hay tin cũ có giá. Hệ "
     "thống giữ lại mọi tin có giá.",
     "Các chữ làm hệ thống giữ tin chờ chủ duyệt: 'cam kết', 'đảm bảo', 'chắc chắn', 'bảo "
@@ -775,13 +777,18 @@ def contact_layer(conversation: Conversation) -> str:
 
 
 def guard_context(conversation: Conversation) -> dict:
-    """What bộ não V5.24's code checks (guards524.py) need to know about this chat."""
+    """What the layered brain's code checks (guards524.py) need to know about this chat."""
     group = contact_layer(conversation)
     relationship = conversation.contact.relationship_type
-    respectful = bool(elder_self_reference(conversation)) or (
-        group == "family" and relationship != "friend"
-    )
-    return {"group": group, "relationship": relationship, "respectful": respectful}
+    elder = elder_self_reference(conversation)
+    respectful = bool(elder) or (group == "family" and relationship != "friend")
+    return {
+        "group": group,
+        "relationship": relationship,
+        "respectful": respectful,
+        "me": "cháu" if elder and elder != "thầy" else "em",
+        "you": elder or contact_self_reference(conversation) or "anh/chị",
+    }
 
 
 def _turn_layers(conversation: Conversation, memory: MemoryContext) -> str:

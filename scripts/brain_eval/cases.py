@@ -1,4 +1,4 @@
-"""Test conversations of bộ não V5.24, Phụ lục D. All names and phone numbers are made up.
+"""Test conversations of bộ não V5.25, Phụ lục D. All names and phone numbers are made up.
 
 A case: id, role of the channel ('consultant' | 'assistant' | 'owner' | 'owner_no_disclose'),
 contact name, relationship, earlier messages, and the contact's messages in order (one reply
@@ -142,6 +142,18 @@ CHECKS = [
     ),
     case("36", ["Anh nuôi yến, muốn dùng AI mà không biết dùng vào đâu"]),
     case("37", ["Anh chỉ cần sửa một cái email cảm ơn khách thôi, có cần học khóa không em?"]),
+    # Phụ lục D 38-40 (V5.25): the second ask, the urgent ask, the number without a name.
+    case(
+        "38",
+        ["Ừ, mà đội anh có 8 người", "Mỗi người một kiểu file", "Anh cũng chưa rõ nên bắt đầu sao"],
+        history=[
+            *REPORT,
+            said("Đúng đấy em"),
+            bot("Việc này bên em có cách gỡ anh ạ. Anh cho em xin tên với số điện thoại nhé."),
+        ],
+    ),
+    case("39", ["Gọi gấp cho anh, đội anh đang kẹt báo cáo"]),
+    case("40", [f"{PHONE}"], history=REPORT),
 ]
 
 # ------------------------------------------------------- 12 situations (mục 17.2 - 17.13)

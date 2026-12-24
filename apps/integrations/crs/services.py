@@ -109,6 +109,17 @@ def lead_reaches_owner(conversation: Conversation) -> bool:
     return bool(find_phone(list(inbound)))
 
 
+def recently_captured(conversation: Conversation) -> bool:
+    """A lead of this chat was recorded within the repeat window: a person has the case."""
+    since = timezone.now() - timedelta(hours=settings.CRS_LEAD_REPEAT_HOURS)
+    return (
+        CRSLead.objects.for_tenant(conversation.tenant)
+        .filter(conversation=conversation, created_at__gte=since)
+        .exclude(status=CRSLead.Status.FAILED)
+        .exists()
+    )
+
+
 #: Default label from the first CRS setup; the channel type tells the real source.
 DEFAULT_SOURCE_LABEL = "Zalo OA"
 
