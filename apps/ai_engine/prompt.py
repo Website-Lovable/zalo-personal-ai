@@ -25,7 +25,7 @@ from apps.design.rules import IMAGE_RULE
 from apps.memory.services import MemoryContext
 from apps.music.rules import MUSIC_RULE
 
-from . import brain, brain524, calc, media, poetry, safety
+from . import brain, brain524, calc, guards524, media, poetry, safety
 from .llm import LLMMessage
 from .media import VISION_RULES
 from .models import AIControl, CommunicationStyle, OwnerProfile
@@ -607,6 +607,7 @@ _V524_SYSTEM_RULES = [
     "Tài liệu bộ não bên dưới viết cho bạn. Phần suy nghĩ không bao giờ viết ra cho khách. "
     "Câu mẫu thể hiện tinh thần, nói lại bằng lời của mình.",
     "Trả lời bằng tiếng Việt, trừ khi người nhắn viết tiếng khác.",
+    "Không gán cho người nhắn chuyện họ chưa nói (giờ làm, số người, kênh bán, thói quen).",
     "Không nêu bất kỳ con số giá nào, kể cả khi Hồ sơ chủ, trí nhớ hay tin cũ có giá. Hệ "
     "thống giữ lại mọi tin có giá.",
     "Các chữ làm hệ thống giữ tin chờ chủ duyệt: 'cam kết', 'đảm bảo', 'chắc chắn', 'bảo "
@@ -773,6 +774,16 @@ def contact_layer(conversation: Conversation) -> str:
     return "unknown"
 
 
+def guard_context(conversation: Conversation) -> dict:
+    """What bộ não V5.24's code checks (guards524.py) need to know about this chat."""
+    group = contact_layer(conversation)
+    relationship = conversation.contact.relationship_type
+    respectful = bool(elder_self_reference(conversation)) or (
+        group == "family" and relationship != "friend"
+    )
+    return {"group": group, "relationship": relationship, "respectful": respectful}
+
+
 def _turn_layers(conversation: Conversation, memory: MemoryContext) -> str:
     """V5.24: the situation, skill, trade and sample layers for the messages now waiting."""
     pending = pending_inbound(memory.recent)
@@ -787,6 +798,16 @@ def _turn_layers(conversation: Conversation, memory: MemoryContext) -> str:
         returning=returning_gap(memory.recent) is not None,
     )
     blocks = [text] if text else []
+    lines = guards524.hints(
+        memory.recent,
+        pending,
+        **guard_context(conversation),
+        name=conversation.contact.display_name,
+        as_owner=speaks_as(conversation.channel) == AIControl.SpeakAs.OWNER,
+        returning=returning_gap(memory.recent) is not None,
+    )
+    if lines:
+        blocks.append(_section("Riêng cho tin này", lines))
     folded = safety.fold(latest)
     if poetry.requested_form(latest) or re.search(r"(?<!\w)tho(?!\w)", folded):
         blocks.append(_section("Poems", POETRY_RULES))

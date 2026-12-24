@@ -34,7 +34,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import brain524, media, poetry, routing, safety, skills, speech, style, websearch
+from . import brain524, guards524, media, poetry, routing, safety, skills, speech, style, websearch
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -45,6 +45,7 @@ from .prompt import (
     build_prompt,
     calculations,
     contact_group,
+    guard_context,
     last_photos,
     pending_inbound,
     photo_burst,
@@ -382,10 +383,19 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         text, result.text, "\n".join(asked[-3:]), get_llm_provider("main"), conversation.tenant
     )
     decision.reasons += format_reasons
+    control = AIControl.for_tenant(conversation.tenant)
+    as_owner = speaks_as(conversation.channel) == AIControl.SpeakAs.OWNER
+    held: list[str] = []
+    if brain524.enabled(conversation.tenant):
+        text, guard_reasons = guards524.polish(
+            text, context.recent, pending, **guard_context(conversation)
+        )
+        held = guards524.needs_owner(
+            text, pending, as_owner=as_owner, disclose=control.disclose_ai_when_asked
+        )
+        decision.reasons += guard_reasons + held
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
-    natural = (
-        AIControl.for_tenant(conversation.tenant).handoff_style == AIControl.HandoffStyle.NATURAL
-    )
+    natural = control.handoff_style == AIControl.HandoffStyle.NATURAL
     reaction, sticker = _extras(result.text)
     personal = conversation.channel.is_personal
     if not personal or not settings.AI_STICKERS_ENABLED:
@@ -430,6 +440,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
         # by the keyword checks before and after the model.
         decision.reasons.append(f"ignored_handoff:{reason}")
         needs_human = False
+    if held:
+        needs_human, reason = True, "other"
     checker.check_after_llm(
         decision, flags=out.flags, confidence=confidence, needs_human=needs_human
     )
