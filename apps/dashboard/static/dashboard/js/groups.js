@@ -197,7 +197,7 @@ async function groupListSection(allGroups) {
     GROUP_STATUS_FILTERS.filter(([k]) => k === "" || k === groupStatusFilter || countOf(k) > 0).map(([k, t]) =>
       h("button", { class: "btn small", "aria-pressed": String(groupStatusFilter === k), onclick: () => { groupStatusFilter = k; viewGroups(); }, text: `${t} (${fmtNum(countOf(k))})` })));
   const groupList = await searchableList({
-    placeholder: "Tìm nhóm theo tên…", query: () => groupQuery, setQuery: (q) => { groupQuery = q; },
+    key: "groups", placeholder: "Tìm nhóm theo tên…", query: () => groupQuery, setQuery: (q) => { groupQuery = q; },
     url: (q) => "/api/groups/?" + [q ? "search=" + encodeURIComponent(q) : "", groupStatusFilter ? "status=" + groupStatusFilter : ""].filter(Boolean).join("&"),
     row: groupCard, emptyText: (q) => (q || groupStatusFilter ? "Không có nhóm nào khớp." : "Chưa có nhóm nào. Thêm trợ lý vào nhóm Zalo (tài khoản phụ), rồi bấm \"Đồng bộ nhóm\" để lấy danh sách, hoặc chờ có tin nhắn mới."),
   });

@@ -192,6 +192,8 @@ textarea { min-height: 96px; resize: vertical; }
 .skeleton { height: 64px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: sk 1.2s infinite linear; }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+/* Đang chờ kết quả tìm kiếm: làm mờ nhẹ, KHÔNG đổi chiều cao (đổi là trang nhấp nháy). */
+[aria-busy="true"] { opacity: .65; transition: opacity .15s linear; }
 
 .toasts { position: fixed; left: 12px; right: 12px; bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom)); z-index: 50; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 @media (min-width: 900px) { .toasts { left: auto; right: 16px; bottom: 16px; width: 360px; } }

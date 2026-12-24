@@ -293,8 +293,9 @@ function onEvent(ev) {
   refreshTimer = setTimeout(() => {
     loadStats();
     if (!current || !current.live) return;
-    // Never wipe a draft being edited: offer a reload instead of redrawing the page.
-    if (state.dirty && !current.keepsDrafts) showUpdateBar(ev); else current.live(ev);
+    // Never wipe a draft being edited, nor a search box being typed into (redrawing the page
+    // rebuilds the box, so the caret and the focus are lost mid-word): offer a reload instead.
+    if ((state.dirty || typingInSearch()) && !current.keepsDrafts) showUpdateBar(ev); else current.live(ev);
   }, 400);
 }
 function showUpdateBar(ev) {
@@ -480,6 +481,7 @@ async function page(title, build) {
   try {
     const content = await build();
     holder.replaceChildren(content);
+    restoreSearchFocus();
   } catch (e) {
     holder.replaceChildren(errorBox(e));
   }
@@ -504,22 +506,59 @@ function moreButton(box, next, renderRow) {
   return btn;
 }
 // Search box + server-side results + "Tải thêm". Keeps the query across live redraws.
+//
+// Gõ trong ô tìm kiếm phải mượt (23/12/2026): mỗi lần gõ mà dựng lại cả danh sách là người
+// dùng thấy màn hình nhấp nháy, nên ở đây (a) chỉ gọi API khi từ khóa thực sự đổi,
+// (b) kết quả trùng với cái đang hiện thì giữ nguyên DOM, (c) con trỏ được đặt lại đúng chỗ
+// nếu cả trang bị vẽ lại (xem `restoreSearchFocus`).
+let searchFocus = null; // { key, start, end } của ô tìm kiếm người dùng đang gõ
+const typingInSearch = () => {
+  const el = document.activeElement;
+  return !!(el && el.matches && el.matches("main input[type=search]"));
+};
+function restoreSearchFocus() {
+  if (!searchFocus) return;
+  const active = document.activeElement;
+  // Người dùng đã bấm sang ô khác thì không giật con trỏ về.
+  if (active && active !== document.body && active.tagName !== "HTML") return;
+  const el = document.querySelector('input[type=search][data-search-key="' + CSS.escape(searchFocus.key) + '"]');
+  if (!el) return;
+  el.focus();
+  const end = el.value.length;
+  try { el.setSelectionRange(Math.min(searchFocus.start ?? end, end), Math.min(searchFocus.end ?? end, end)); } catch (e) { /* ô không hỗ trợ */ }
+}
 async function searchableList(o) {
-  const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder });
+  const key = o.key || o.placeholder || "search";
+  const search = h("input", { type: "search", placeholder: o.placeholder, value: o.query(), "aria-label": o.placeholder, "data-search-key": key });
   const results = h("div", { class: "stack" });
   let seq = 0;
-  const load = async () => {
+  let asked = null; // từ khóa của lần gọi API gần nhất (đặt trước khi chờ, nên gõ nhanh không gọi trùng)
+  let shown = ""; // "mã các dòng đang hiện": kết quả không đổi thì không dựng lại DOM
+  const remember = () => { searchFocus = { key, start: search.selectionStart, end: search.selectionEnd }; };
+  for (const ev of ["focus", "input", "keyup", "click"]) search.addEventListener(ev, remember);
+  search.addEventListener("blur", () => { if (searchFocus && searchFocus.key === key) searchFocus = null; });
+  const load = async (force) => {
     const q = search.value.trim();
     o.setQuery(search.value);
+    // Dấu cách thừa hay gõ rồi xóa về đúng từ cũ: danh sách đã đúng, không gọi lại API.
+    if (!force && q === asked) return;
+    asked = q;
     const mine = ++seq;
+    results.setAttribute("aria-busy", "true");
     let data;
-    try { data = await api(o.url(q)); } catch (e) { if (mine === seq) results.replaceChildren(errorBox(e)); return; }
+    try { data = await api(o.url(q)); } catch (e) { if (mine === seq) { results.removeAttribute("aria-busy"); results.replaceChildren(errorBox(e)); asked = null; } return; }
     if (mine !== seq) return; // a newer search already answered
+    results.removeAttribute("aria-busy");
+    const sig = data.results.map((r) => r.id).join(",") + "|" + (data.next || "") + "|" + q;
+    if (sig === shown && results.childElementCount) return;
+    shown = sig;
     const box = h("div", { class: "list" }, data.results.map(o.row));
     results.replaceChildren(data.results.length ? box : empty(o.emptyText(q)), moreButton(box, data.next, o.row) || "");
   };
-  search.addEventListener("input", debounce(load, 300));
-  await load();
+  // Gọi load() không tham số: debounce chuyển tiếp cả đối tượng sự kiện, mà `load(ev)` lại
+  // được hiểu là "force", nên lần gõ nào cũng gọi API dù từ khóa không đổi.
+  search.addEventListener("input", debounce(() => load(), 300));
+  await load(true);
   return h("div", { class: "stack" }, search, results);
 }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
