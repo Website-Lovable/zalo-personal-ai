@@ -143,6 +143,16 @@ def test_owner_voice_promises_and_bot_questions_wait_for_the_owner():
     assert guards524.needs_owner("Em là trợ lý AI ạ.", asked, as_owner=True, disclose=True) == []
 
 
+@pytest.mark.parametrize("as_owner", [True, False])
+def test_may_tao_never_goes_out_by_itself(as_owner):
+    _, pending = chat("Bà nội tôi mất rồi")
+    reply = "Tao buồn quá, mày giữ sức nhé."
+    held = guards524.needs_owner(reply, pending, as_owner=as_owner, disclose=True)
+    assert held == ["rude_pronoun"]
+    brows = "Chị làm lông mày xong nhớ kiêng nước."
+    assert guards524.needs_owner(brows, pending, as_owner=as_owner, disclose=True) == []
+
+
 @pytest.fixture
 def conversation(settings, tenant_a):
     settings.AI_BRAIN_V524_TENANT_IDS = {tenant_a.pk}

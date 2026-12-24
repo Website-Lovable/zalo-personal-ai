@@ -3091,7 +3091,7 @@ tài liệu viết cho việc kinh doanh của một chủ, không phải cho m�
 | V5.24-4 | Mời để lại tên và số đúng một lần: lượt sau đã mời thì câu mời lặp lại bị bỏ, trừ khi khách tự nhắc chuyện liên hệ | prompt theo lượt + code `guards524.polish` |
 | V5.24-5 | Không ba tin liền kết thúc bằng câu hỏi; khách đáp cụt liên tiếp thì thôi gợi; không ba tin liền mở bằng "Dạ" (người lớn tuổi, người nhà giữ "Dạ"; bạn bè không dùng "Dạ") | code `guards524.polish` |
 | V5.24-6 | Đúng tình huống mới nhắc: khách nói nghề thì cho một mẹo, nghề lạ thì nói thật chưa rành; khách nhờ viết thì viết ngay; khách cũ quay lại thì hỏi việc cũ tới đâu, chưa nói đã chuyển; khách nói nặng lời thì ghi nhận và chuyển người; bạn của chủ giữ đúng cách xưng cũ; người lưu tên "Mẹ", "Bố" thì xưng "con" | prompt theo lượt `guards524.hints` |
-| V5.24-7 | Nhắn như chính chủ thì không tự hứa thay chủ; câu có lời hứa, hoặc bị hỏi người hay máy khi đã tắt tự giới thiệu AI, phải chờ chủ | code `guards524.needs_owner` |
+| V5.24-7 | Câu có "mày", "tao" luôn phải chờ chủ. Nhắn như chính chủ thì không tự hứa thay chủ; câu có lời hứa, hoặc bị hỏi người hay máy khi đã tắt tự giới thiệu AI, phải chờ chủ | code `guards524.needs_owner` |
 | V5.24-8 | Không gán cho người nhắn chuyện họ chưa nói | prompt |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)

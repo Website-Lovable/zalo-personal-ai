@@ -221,6 +221,9 @@ def polish(
 def needs_owner(text: str, pending, *, as_owner: bool, disclose: bool) -> list[str]:
     """Why this reply must wait for the owner ('' list: nothing)."""
     reasons: list[str] = []
+    if _INSULT.search(text or ""):
+        # Phần 13.1: never "mày/tao", whoever the contact is. A real run sent one to a friend.
+        reasons.append("rude_pronoun")
     if not as_owner:
         return reasons
     if _OWNER_PROMISE.search(text or ""):
