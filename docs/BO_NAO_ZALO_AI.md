@@ -3076,6 +3076,19 @@ chỉ thêm một mức nữa cho câu hỏi "AI có được làm việc trên 
 |---|---|---|
 | VH-1 | Mỗi kênh có ba mức: Tắt AI, Soạn nháp, Tự trả lời. Ở mức Tắt AI, trợ lý không trả lời, không soạn nháp, không thả tim, không lên tiếng và không đăng quà trong nhóm của kênh đó; tin đến vẫn được lưu và người vẫn tự nhắn được. Bật lại không trả lời bù tin cũ. Quản trị viên tắt được, chỉ chủ tài khoản bật lại được. Mỗi kênh đặt riêng, nhiều kênh trợ lý chạy cùng lúc được | code `ChannelMode.OFF`, `apps/permissions/checker.py::skip_reason`, `apps/ai_engine/pipeline.py`, `apps/groups`, `apps/gifts` |
 
+## Bổ sung V5.24 (24/12/2026): bộ não Zalo Bot nạp theo lớp, chỉ cho tài khoản được bật
+
+Anh Sơn 24/12/2026 chọn "thử trên AI thật trước" cho bộ não V5.24 (40 trang). Toàn văn Phần 0 đến
+Phần 18 nằm ở `apps/ai_engine/brain_v524.txt` (nguyên văn; sửa quy tắc V5.24 thì sửa file đó và thêm
+dòng ở đây). Máy KHÔNG đổi gì cho tới khi mã tài khoản được ghi vào `AI_BRAIN_V524_TENANT_IDS`, vì
+tài liệu viết cho việc kinh doanh của một chủ, không phải cho mọi khách thuê.
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| V5.24-1 | Mọi lượt chỉ mang phần lõi: Phần 0, bảng 1.5, Phần 5, mục 7 (trừ nhịp gửi), Phần 12, Phần 13. Phần 9-10 cho khách; Phần 4 và 16.1 cho người nhà, bạn bè; 8, 11, 14, 6, một dòng nghề Phần 18 và hai mẫu Phần 17 chỉ khi lượt đó cần. Không bao giờ gửi cả tài liệu | code `apps/ai_engine/brain524.py`, `prompt.build_prompt` |
+| V5.24-2 | Không nêu con số giá nào. Giá trong Hồ sơ chủ được che trước khi tới AI; tin trả lời nói chuyện giá mà còn con số thì bị giữ chờ duyệt | code `safety.mask_prices`, `check_output(no_prices=True)` |
+| V5.24-3 | Dò xưng hô đọc được "chào em, anh cần tư vấn", "a", "c", "e"; khách tự xưng cô, chú, bác, ông, bà thì bot xưng "cháu", thầy thì xưng "em". Sửa này chạy cho mọi tài khoản | code `prompt.contact_self_reference`, `elder_self_reference` |
+
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 
 Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prompt AI đọc. Câu khoá trong dấu
@@ -3226,6 +3239,8 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | V5.10-2 Gửi kèm 16 tin gần nhất (trước là 30), phần cũ hơn đã có tóm tắt hội thoại; sửa định dạng tin và nháp nhóm dùng Haiku | code `prompt.build_prompt`, `style.polish` + `.env` | (code, test_routing.py) |
 | V5.11-1 Trả lời 24/7 không cần mở Zalo trên điện thoại (15/12/2026): sidecar hỏi Zalo mỗi 2 phút qua kết nối đang mở; kết nối "chết lặng" (không trả lời 2 lần) thì tự mở lại, rớt mạng (1006) thì tự nối lại tối đa 3 lần trước khi báo Django đăng nhập lại; sau khi nối lại, tin khách nhắn trong 3 giờ lúc mất kết nối được trả lời bù (không lấy tin trước lần đăng nhập, không trả lời trùng) | sidecar `probe`/`old_messages`, provider `parse_events` + `.env` | (code, sidecar.test.js, test_personal.py) |
 | V5.12-1..7 Zalobot pilot (16/12/2026): tự giới thiệu trợ lý AI của AI Tăng Tốc, hỏi từng ý, tài liệu đã duyệt, không tự báo đã đặt lịch, lead nguồn zalobot đọc lại được, bàn giao sales rồi AI dừng | prompt `zalobot_rules`, code adapter `zalobot` | (code, test_zalobot.py) |
+| V5.24-1 Phần lõi và các lớp của bộ não Zalo Bot | prompt `brain524` | `PHẦN 0. BỘ LÕI TƯ DUY`, `1.5 Khi hai quy tắc đụng nhau`, `12.1 Không báo giá`, `9.5 Mời để lại tên và số điện thoại`, `16.1 Zalo chính của chủ tài khoản` |
+| V5.24-2 Không nêu con số giá | prompt + code `safety` | `Không nêu bất kỳ con số giá nào` |
 | V5.13-1..4 Nhịp gửi theo số chữ (16/12/2026): đọc 2-4 s + 5 ký tự/giây ±20%, tối đa 60 s; ảnh/thơ/nhạc/video/tra cứu thêm 8-20 s, tối đa 90 s; "đang soạn tin" hiện suốt thời gian chờ đến khi gửi; trần kênh tư vấn 60 s | code `human_compose_seconds`, `typing_plan` + `.env` | (code, test_brain_v513.py) |
 | V5.18-1..7 Trao quà thẳng vào Zalo riêng kèm file .html, nhịp người thật, Zalo chặn người lạ thì mới mời kết bạn, tin chào @ người đưa vào nhóm, cảm ơn thì thả tim + chốt một câu rồi khép lại (trừ khi hỏi tư vấn) | code `apps/gifts` (`tasks.serve_gift_request`, `files`, `closing`), sidecar `group_event: join` | (code, test_brain_v518.py) |
 | VH-1 Tắt hẳn AI trên một kênh (24/12/2026): không trả lời, không soạn nháp, không lên tiếng trong nhóm; chỉ chủ tài khoản bật lại được | code `ChannelMode.OFF`, `checker.skip_reason` | (code, test_ai_off.py) |

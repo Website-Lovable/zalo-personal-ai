@@ -34,7 +34,7 @@ from apps.permissions.models import ApprovalQueue
 from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
-from . import media, poetry, routing, safety, skills, speech, style, websearch
+from . import brain524, media, poetry, routing, safety, skills, speech, style, websearch
 from .llm import LLMError, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
@@ -284,6 +284,8 @@ def _known_amounts(conversation: Conversation, profile, pending: list[Message]) 
     discounts: anh Sơn 07/12/2026). With customers a computed amount can look like a quote,
     so it still waits for the owner (CLAUDE.md rule 3)."""
     known = profile.custom_knowledge if profile else ""
+    if brain524.enabled(conversation.tenant):
+        known = ""  # V5.24: the owner's price list is never something to repeat
     if conversation.contact.relationship_type in BUSINESS_RELATIONSHIPS:
         return known
     texts = [m.content or "" for m in pending]
@@ -400,6 +402,8 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             extra_topics=list(profile.topics_to_avoid or []) if profile else [],
             price_range_from=_known_amounts(conversation, profile, pending) if natural else None,
             own_names=_own_names(conversation),
+            no_prices=brain524.enabled(conversation.tenant),
+            asked_price=safety.about_price("\n".join(m.content or "" for m in pending)),
         )
     reason = _handoff_reason(result.text)
     lead = _lead(result.text)

@@ -133,6 +133,27 @@ _AI_SELF_DISCLOSURE = (
 )
 _PROMISE_WORDS = ("cam ket", "dam bao", "chac chan", "bao hanh", "mien phi")
 _URL = re.compile(r"https?://|www\.", re.I)
+# Bộ não V5.24 12.1: any form of a price. Wider than _MONEY: ranges ("5-7 triệu"), "1tr2",
+# "$20", "500/người" and amounts written in words ("vài triệu").
+_PRICE = re.compile(
+    r"(?i)(?:(?<![\w])(?:\$|usd\s?)\s?\d[\d.,]*"
+    r"|(?:\d[\d.,]*\s*(?:-|–|—|~|đến|tới)\s*)?\d[\d.,]*\s*"
+    r"(?:k|nghìn|ngàn|tr|triệu|trieu|tỷ|tỉ|ty|đồng|đ|vnd|vnđ|usd|\$)\d*(?![a-zà-ỹ])"
+    r"|\d[\d.,]*\s*/\s*(?:người|buổi|khóa|khoá|tháng)(?![a-zà-ỹ])"
+    r"|(?<![\w])(?:một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|chục|trăm|vài|mấy)"
+    r"(?:\s+(?:mươi|trăm|chục))?\s+(?:triệu|tỷ|tỉ|nghìn|ngàn)(?![a-zà-ỹ]))"
+)
+_PRICE_TALK = ("giá", "bao gia", "hoc phi", "chi phi", "bn tien", "bao nhieu tien", "gia bn")
+
+
+def mask_prices(text: str) -> str:
+    return _PRICE.sub("[giá: không nêu]", text or "")
+
+
+def about_price(text: str) -> bool:
+    return any(_has(text or "", w) for w in _PRICE_TALK)
+
+
 _MONEY = re.compile(r"(?i)\d[\d.,]*\s*(?:k|nghìn|ngàn|tr|triệu|tỷ|ty|đ|vnd|vnđ|usd|\$)(?![a-zà-ỹ])")
 
 
@@ -215,12 +236,17 @@ def check_output(
     extra_topics: list[str] | None = None,
     price_range_from: str | None = None,
     own_names: list[str] | None = None,
+    no_prices: bool = False,
+    asked_price: bool = False,
 ):
     """Clean the model's reply and list the reasons a human must look at it first.
 
     ``own_names``: the assistant's configured name ("AI - Trợ lý Thầy Sơn") on a channel where
     the AI openly speaks as an assistant. Introducing itself by that name ("Tôi là AI - Trợ lý
     Thầy Sơn") is not an AI self-disclosure leak; other AI talk still is.
+
+    ``no_prices`` (bộ não V5.24): a reply about price that carries any amount is held,
+    wherever the amount came from. ``asked_price``: the contact's messages ask about price.
 
     ``price_range_from``: owner profile text. When given (natural handoff style), a reply that
     talks about price is fine as long as every amount in it comes from that text."""
@@ -239,6 +265,8 @@ def check_output(
     elif _MONEY.search(cleaned):
         flags.append("money_amount")
     flags += [f"sensitive:{code}" for code in topics]
+    if no_prices and (asked_price or about_price(cleaned)) and _PRICE.search(cleaned):
+        flags.append("price_number")
     if any(_has(cleaned, w) for w in _PROMISE_WORDS):
         flags.append("promise")
     if _URL.search(cleaned):
