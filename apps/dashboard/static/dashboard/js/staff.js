@@ -4,17 +4,19 @@
 "use strict";
 
 // --- Nhân viên ------------------------------------------------------------------------
-// Roles a person can be given here. "Chủ tài khoản" is not in the list on purpose: a tenant
-// has exactly one, and the server refuses to create or delete it from this page.
+// Roles a person can be given here. "Chủ tài khoản" is left out on purpose: ownership is not
+// something to hand over from a dropdown.
 const ASSIGNABLE_ROLES = ["admin", "team_lead", "staff", "viewer"];
 // What each role may do, in the words a person uses — shown beside the role and inside the
-// confirmation box, so nobody has to guess what "Trưởng nhóm" unlocks.
+// confirmation box, so nobody has to guess what "Trưởng nhóm" unlocks. These lines describe
+// what the server enforces today (write_role / action_roles in the API views, can_decide in
+// apps/permissions/services.py): change them together.
 const ROLE_CAN = {
   owner: "Toàn quyền: đổi gói, thanh toán, thêm và xóa người dùng, mọi cài đặt.",
-  admin: "Sửa cài đặt, kênh Zalo, quy tắc trả lời, mời nhân viên. Không đổi gói, không thanh toán, không xóa người dùng.",
-  team_lead: "Duyệt tin, xem thống kê, quản lý nhóm Zalo. Không sửa cài đặt tài khoản.",
-  staff: "Trả lời khách và duyệt tin. Không sửa cài đặt, không xem thống kê.",
-  viewer: "Chỉ xem. Không gửi tin, không sửa gì.",
+  admin: "Trả lời khách, duyệt mọi tin, sửa liên hệ và quy tắc trả lời, mời nhân viên. Không thanh toán, không đổi vai, không xóa người dùng.",
+  team_lead: "Như Nhân viên, thêm: xem thống kê, nhóm Zalo và nạp tài liệu vào kho tri thức.",
+  staff: "Xem hội thoại và khách để lại số, viết ghi chú nội bộ, duyệt tin của khách mình phụ trách. Không tự nhắn cho khách, không sửa cài đặt.",
+  viewer: "Xem hội thoại và liên hệ. Không viết ghi chú, không sửa cài đặt.",
 };
 // Người dùng được gọi bằng tên thật nếu có; tên đăng nhập thường chính là email, nên chỉ in
 // thêm email khi nó khác tên đăng nhập (lỗi cũ: in email hai lần trên cùng một dòng).
@@ -120,7 +122,8 @@ async function viewSettingsStaff() {
     let createInvite = null;
     if (can("admin")) {
       const email = h("input", { id: "inv_email", type: "email", placeholder: "email@domain.com (không bắt buộc)" });
-      const role = select("inv_role", Object.fromEntries(ASSIGNABLE_ROLES.map((r) => [r, label("role", r)])), "staff");
+      // Only the owner may invite an admin (the server refuses it from anyone else).
+      const role = select("inv_role", Object.fromEntries(ASSIGNABLE_ROLES.filter((r) => r !== "admin" || can("owner")).map((r) => [r, label("role", r)])), "staff");
       const hint = h("p", { class: "muted small", id: "inv_role_hint", text: ROLE_CAN.staff });
       role.addEventListener("change", () => { hint.textContent = ROLE_CAN[role.value] || ""; });
       const btn = h("button", { class: "btn primary block", text: "Tạo link mời" });
@@ -150,15 +153,15 @@ async function viewSettingsStaff() {
 const AUDIT_GROUP = {
   "": "Tất cả",
   nguoi_dung: "Người dùng",
-  kenh: "Kênh Zalo",
+  kenh: "Kênh & nhóm Zalo",
   tro_ly: "Trợ lý AI",
   tin_nhan: "Tin nhắn & duyệt",
   khach_hang: "Khách hàng",
   goi_thanh_toan: "Gói & thanh toán",
   he_thong: "Hệ thống",
 };
-// Mã hành động nói tiếng người. Mã nào chưa có ở đây thì hiện nguyên mã (chỉ quản trị nền
-// tảng mới thấy mã), để không bịa nghĩa cho một việc mình chưa biết.
+// Mã hành động nói tiếng người. Mã chưa có ở đây hiện là "Hành động khác" (quản trị nền tảng
+// thấy thêm mã gốc); test_staff_audit_api.py báo đỏ khi mã nguồn có mã mới mà thiếu tên.
 const AUDIT_ACTION = {
   "user.created": "Tạo người dùng",
   "user.updated": "Sửa người dùng",
@@ -206,6 +209,36 @@ const AUDIT_ACTION = {
   "ai.emergency_stop": "Dừng khẩn cấp AI",
   "ai.resumed": "Bật lại AI",
   "ai.preview_text": "Thử AI",
+  "channel.created": "Thêm kênh Zalo",
+  "channel.updated": "Sửa kênh Zalo",
+  "zalo_group.synced": "Đồng bộ nhóm Zalo",
+  "zalo_group.enabled": "Bật trợ lý trong nhóm Zalo",
+  "zalo_group.disabled": "Tắt trợ lý trong nhóm Zalo",
+  "zalo_group.auto_send_enabled": "Bật tự động gửi trong nhóm Zalo",
+  "zalo_group.auto_send_disabled": "Tắt tự động gửi trong nhóm Zalo",
+  "ai_profile.updated": "Sửa hồ sơ trợ lý AI",
+  "ai_style.updated": "Sửa giọng điệu trợ lý AI",
+  "permission_rule.created": "Thêm quy tắc trả lời",
+  "permission_rule.updated": "Sửa quy tắc trả lời",
+  "permission_rule.deleted": "Xóa quy tắc trả lời",
+  "memory.created": "Thêm ghi nhớ về khách",
+  "memory.updated": "Sửa ghi nhớ về khách",
+  "memory.deleted": "Xóa ghi nhớ về khách",
+  "design.image_sent": "AI gửi ảnh thiết kế",
+  "design.image_failed": "AI làm ảnh bị lỗi",
+  "design.image_blocked": "Chặn ảnh có nội dung cấm",
+  "design.image_over_limit": "Hết hạn mức ảnh trong ngày",
+  "design.image_dropped": "Ảnh không gửi vì tin chữ không tự gửi",
+  "music.song_sent": "AI gửi bài hát",
+  "music.song_failed": "AI làm bài hát bị lỗi",
+  "music.song_blocked": "Chặn bài hát có nội dung cấm",
+  "music.song_over_limit": "Hết hạn mức bài hát trong ngày",
+  "music.song_dropped": "Bài hát không gửi",
+  "knowledge_source.created": "Thêm nguồn kho tri thức",
+  "knowledge_source.updated": "Sửa nguồn kho tri thức",
+  "knowledge_source.deleted": "Xóa nguồn kho tri thức",
+  "knowledge_doc.updated": "Sửa tài liệu kho tri thức",
+  "knowledge_doc.deleted": "Xóa tài liệu kho tri thức",
   "ai_control.updated": "Đổi cài đặt điều khiển AI",
   "ai_skill.updated": "Bật hoặc tắt kỹ năng AI",
   "design.image_refused": "AI từ chối vẽ ảnh",
@@ -218,12 +251,28 @@ const AUDIT_ACTION = {
   "message.send_failed": "Gửi tin thất bại",
   "reply.queued_for_owner": "Chuyển bản nháp cho chủ gửi",
   "approval.created.aiva_outreach": "Tạo tin chăm sóc chờ duyệt",
+  "approval.created.draft": "Tạo bản nháp chờ duyệt",
+  "approval.created.escalation": "Chuyển việc cho người xử lý",
+  "approval.approved": "Duyệt bản nháp",
+  "approval.modified": "Duyệt bản nháp có sửa",
+  "owner_send.sent": "Chủ tài khoản đã tự gửi tin",
+  "owner_send.dismissed": "Bỏ qua tin chờ chủ gửi",
+  "conversation.updated": "Sửa cài đặt hội thoại",
+  "conversation.takeover": "Người tiếp quản hội thoại",
   "approval.rejected": "Từ chối bản nháp",
   "approval.send_failed": "Gửi bản nháp đã duyệt thất bại",
   "conversation.note_added": "Thêm ghi chú hội thoại",
   "conversation.note_deleted": "Xóa ghi chú hội thoại",
-  "conversation.takeover_auto": "Người tiếp quản hội thoại",
+  "conversation.takeover_auto": "AI tạm dừng vì có người nhắn tay",
   "conversation.takeover_released": "Trả hội thoại lại cho AI",
+  "contact.created": "Thêm liên hệ",
+  "contact.updated": "Sửa liên hệ",
+  "contact.deleted": "Xóa liên hệ",
+  "contact_group.created": "Tạo nhóm liên hệ",
+  "contact_group.updated": "Sửa nhóm liên hệ",
+  "contact_group.deleted": "Xóa nhóm liên hệ",
+  "crs.lead_created": "Tạo khách mới bên phần mềm quản lý khách",
+  "crs.lead_updated": "Cập nhật khách bên phần mềm quản lý khách",
   "contact.consent_changed": "Đổi trạng thái đồng ý liên hệ",
   "contact.crs_upserted": "Cập nhật khách sang phần mềm quản lý khách",
   "crs.lead_captured": "Ghi nhận khách để lại số",
@@ -237,6 +286,7 @@ const AUDIT_ACTION = {
   "lead.hot_detected": "Phát hiện khách tiềm năng nóng",
   "billing.checkout_created": "Tạo đơn thanh toán",
   "billing.order_paid": "Thanh toán thành công",
+  "billing.order_failed": "Thanh toán không thành công",
   "tenant.registered": "Đăng ký tài khoản mới",
   "tenant.updated": "Sửa thông tin tổ chức",
   "tenant.plan_activated": "Kích hoạt gói",
@@ -244,7 +294,8 @@ const AUDIT_ACTION = {
   "tenant.upgrade_requested": "Yêu cầu nâng cấp gói",
   "operator.tenant_created": "Quản trị nền tảng tạo tài khoản thuê",
   "operator.tenant_deleted": "Quản trị nền tảng xóa tài khoản thuê",
-  "operator.tenant_enabled": "Quản trị nền tảng bật hoặc khóa tài khoản thuê",
+  "operator.tenant_enabled": "Quản trị nền tảng mở lại tài khoản thuê",
+  "operator.tenant_disabled": "Quản trị nền tảng khóa tài khoản thuê",
   "operator.tenant_tier_changed": "Quản trị nền tảng đổi gói",
   "operator.ai_skill_updated": "Quản trị nền tảng đổi hạn mức kỹ năng AI",
   "operator.impersonation_started": "Quản trị nền tảng xem với tư cách khách",
@@ -254,6 +305,13 @@ const AUDIT_ACTION = {
   "ops.industry_template_applied": "Áp dụng mẫu ngành",
   "aiva.mode_changed": "Đổi chế độ tích hợp AIVA",
   "aiva.outbox_requeued": "Gửi lại sự kiện AIVA",
+  "aiva.live_activated": "Bật kết nối live",
+  "aiva.live_resumed": "Mở lại kết nối live",
+  "aiva.live_revoked": "Thu hồi xác nhận kết nối live",
+  "aiva.live_global_resumed": "Mở lại kết nối live toàn hệ thống",
+  "cluster.promoted": "Máy dự phòng lên phục vụ",
+  "cluster.demoted": "Máy chủ lui về dự phòng",
+  "cluster.restored": "Khôi phục dữ liệu từ bản sao lưu",
   "aiva.live_acknowledged": "Chủ tài khoản xác nhận kết nối live",
   "aiva.live_paused": "Tạm dừng kết nối live",
   "aiva.live_global_paused": "Dừng kết nối live toàn hệ thống",
@@ -261,19 +319,27 @@ const AUDIT_ACTION = {
   "dashboard.weekly_email_toggled": "Bật hoặc tắt email tuần",
   "dashboard.weekly_value_email": "Gửi email giá trị tuần",
   "kpi.enabled": "Bật đo KPI",
+  "kpi.disabled": "Tắt đo KPI",
+  "kpi.thresholds_provisional": "Đưa ngưỡng KPI về tạm tính",
   "kpi.groups_changed": "Đổi nhóm KPI",
   "kpi.threshold_changed": "Đổi ngưỡng KPI",
   "kpi.thresholds_approved": "Duyệt ngưỡng KPI",
   "gift_program.updated": "Sửa chương trình quà",
 };
 const auditLabel = (action) => AUDIT_ACTION[action] || "Hành động khác";
+// Máy chủ chỉ biết mã ("channel.deleted"); người dùng gõ "xóa kênh". Gửi kèm các mã có tên
+// tiếng Việt khớp từ khóa, gõ không dấu cũng được.
+const foldText = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+const auditCodes = (q) => Object.keys(AUDIT_ACTION).filter((c) => foldText(AUDIT_ACTION[c]).includes(foldText(q)));
 // Đối tượng bị tác động: "accounts.user #12" không nói gì với người dùng.
 const AUDIT_MODEL = {
   "accounts.user": "người dùng", "accounts.tenant": "tài khoản tổ chức", "accounts.staffinvite": "lời mời",
   "zalo_channels.channel": "kênh Zalo", "contacts.contact": "liên hệ", "conversations.conversation": "hội thoại",
   "conversations.message": "tin nhắn", "zalo_groups.zalogroup": "nhóm Zalo", "ops.alertsettings": "cài đặt cảnh báo",
-  "ops.urgentalert": "cảnh báo khẩn", "gifts.giftitem": "món quà", "knowledge.knowledgedocument": "tài liệu",
-  "knowledge.knowledgesource": "nguồn tri thức",
+  "ops.urgentalert": "cảnh báo khẩn", "gifts.giftitem": "món quà", "knowledge.knowledgedoc": "tài liệu",
+  "knowledge.knowledgesource": "nguồn tri thức", "contacts.contactgroup": "nhóm liên hệ",
+  "permissions.approvalqueue": "bản nháp chờ duyệt", "permissions.permissionrule": "quy tắc trả lời",
+  "conversations.pendingownersend": "tin chờ chủ gửi", "crs.crslead": "khách để lại số", "billing.paymentorder": "đơn thanh toán",
 };
 function auditObject(e) {
   if (!e.model_name) return "";
@@ -282,7 +348,8 @@ function auditObject(e) {
   return name + (e.object_id ? " #" + e.object_id : "");
 }
 // Giá trị trong "changes" in ra cho người đọc, không in JSON thô.
-function auditChangeText(value) {
+function auditChangeText(value, key) {
+  if (key === "role" && L.role[value]) return L.role[value];
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "có" : "không";
   if (Array.isArray(value)) return value.map(auditChangeText).join(", ");
@@ -308,7 +375,7 @@ function auditRow(e) {
     isPlatformStaff() ? h("code", { class: "small muted", text: e.action }) : null,
     changes.length ? h("details", { class: "small" },
       h("summary", { text: "Chi tiết" }),
-      h("dl", { class: "kv" }, changes.flatMap(([k, v]) => [h("dt", { text: AUDIT_FIELD[k] || k }), h("dd", { text: auditChangeText(v) })]))) : null);
+      h("dl", { class: "kv" }, changes.flatMap(([k, v]) => [h("dt", { text: AUDIT_FIELD[k] || k }), h("dd", { text: auditChangeText(v, k) })]))) : null);
 }
 
 async function viewSettingsAudit() {
@@ -321,14 +388,14 @@ async function viewSettingsAudit() {
       placeholder: "Tìm theo người làm hoặc việc đã làm…",
       query: () => auditQuery,
       setQuery: (q) => { auditQuery = q; },
-      url: (q) => "/api/audit-log/?page_size=30" + (auditGroup ? "&group=" + auditGroup : "") + (q ? "&q=" + encodeURIComponent(q) : ""),
+      url: (q) => "/api/audit-log/?page_size=30" + (auditGroup ? "&group=" + auditGroup : "") + (q ? "&q=" + encodeURIComponent(q) + "&codes=" + auditCodes(q).join(",") : ""),
       row: auditRow,
       emptyText: (q) => (q ? "Không có thao tác nào khớp “" + q + "”." : auditGroup ? "Chưa có thao tác nào thuộc nhóm “" + AUDIT_GROUP[auditGroup] + "”." : "Chưa có thao tác nào được ghi lại."),
     });
     return h("div", { class: "stack" },
       h("div", { class: "card stack" },
         h("h2", { text: "Ai đã làm gì" }),
-        h("p", { class: "muted small", text: "Mỗi thao tác quan trọng trong tài khoản này đều được ghi lại: ai làm, lúc nào, đổi gì. Nhật ký chỉ đọc, không sửa và không xóa được — kể cả chủ tài khoản." }),
+        h("p", { class: "muted small", text: "Mỗi thao tác quan trọng trong tài khoản này đều được ghi lại: ai làm, lúc nào, đổi gì. Nhật ký chỉ để xem: trong ứng dụng không ai sửa hay xóa được, kể cả chủ tài khoản." }),
         tabs, list));
   });
 }

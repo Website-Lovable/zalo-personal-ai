@@ -4,8 +4,13 @@ Ba trang Nhân viên / Nhật ký / Cảnh báo được rà theo con mắt ngư
 dài phải tìm được và tải thêm được, nhật ký phải lọc được theo nhóm việc.
 """
 
-import pytest
+import ast
+import re
 
+import pytest
+from django.conf import settings
+
+from apps.accounts.views import AUDIT_GROUPS
 from common.audit import log_action
 from conftest import auth_client
 from tests.factories import TenantFactory, UserFactory
@@ -128,3 +133,59 @@ def test_audit_log_search_never_crosses_tenants(owner):
     log_action("channel.connected", tenant=other_owner.tenant, user=other_owner)
     rows = auth_client(owner).get("/api/audit-log/?q=channel").json()
     assert rows["count"] == 0
+
+
+def test_audit_log_search_uses_the_codes_sent_for_a_vietnamese_word(owner):
+    """The UI turns "xóa kênh" into codes; the server must also keep them for "Tải thêm"."""
+    for _ in range(3):
+        log_action("channel.deleted", tenant=owner.tenant, user=owner)
+    log_action("user.created", tenant=owner.tenant, user=owner)
+    client = auth_client(owner)
+    params = {"q": "xóa kênh", "codes": "channel.deleted", "page_size": 2}
+    first = client.get("/api/audit-log/", params).json()
+    assert first["count"] == 3
+    second = client.get(first["next"]).json()
+    assert [e["action"] for e in second["results"]] == ["channel.deleted"]
+
+
+def _audit_codes_in_source() -> set[str]:
+    """Every literal action code passed to ``log_action`` in the application code."""
+    codes = set()
+    for path in (settings.BASE_DIR / "apps").rglob("*.py"):
+        if "tests" in path.parts:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and node.args):
+                continue
+            if getattr(node.func, "id", getattr(node.func, "attr", "")) != "log_action":
+                continue
+            action = node.args[0]
+            options = [action.body, action.orelse] if isinstance(action, ast.IfExp) else [action]
+            codes |= {o.value for o in options if isinstance(o, ast.Constant)}
+    return codes
+
+
+def test_every_audit_code_has_a_vietnamese_name_and_a_group():
+    staff_js = settings.BASE_DIR / "apps/dashboard/static/dashboard/js/staff.js"
+    named = set(re.findall(r'^  "([a-z_.]+)": "', staff_js.read_text(encoding="utf-8"), re.M))
+    codes = _audit_codes_in_source()
+    assert len(codes) > 80  # the scan itself still works
+    assert codes - named == set()
+    prefixes = tuple(p for group in AUDIT_GROUPS.values() for p in group)
+    assert {c for c in codes if not c.startswith(prefixes)} == set()
+
+
+# --- Invites never hand out more power than the sender has ------------------------------
+
+
+def test_an_admin_cannot_invite_an_owner_or_another_admin(owner):
+    client = auth_client(UserFactory(tenant=owner.tenant, role="admin"))
+    for role in ("owner", "admin"):
+        assert client.post("/api/invites/", {"role": role}, format="json").status_code == 400
+    assert client.post("/api/invites/", {"role": "team_lead"}, format="json").status_code == 201
+
+
+def test_the_owner_can_invite_an_admin_but_not_a_second_owner(owner):
+    client = auth_client(owner)
+    assert client.post("/api/invites/", {"role": "admin"}, format="json").status_code == 201
+    assert client.post("/api/invites/", {"role": "owner"}, format="json").status_code == 400

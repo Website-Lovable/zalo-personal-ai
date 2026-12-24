@@ -207,10 +207,26 @@ async function viewSettingsAlerts() {
     const list = (channels.results || []).filter((c) => c.status === "active");
     const sender = select("notify_channel", Object.fromEntries([["", "— Theo cài đặt báo khách tiềm năng —"], ...list.map((c) => [String(c.id), c.name + " (" + label("channel_type", c.channel_type) + ")"])]), cfg.notify_channel ? String(cfg.notify_channel) : "", { disabled: ro ? true : null });
     const zaloId = h("input", { id: "notify_zalo_user_id", value: cfg.notify_zalo_user_id || "", placeholder: "Ví dụ: 1234567890123456789", disabled: ro ? true : null });
+    // Mã Zalo không hiện ở đâu trong ứng dụng, nên cho chọn người nhận theo tên thay vì bắt gõ.
+    const found = h("div", { class: "row", id: "zalo-id-results" });
+    const finder = h("div", { class: "stack-tight" },
+      h("input", { type: "search", id: "zalo-id-search", placeholder: "Hoặc tìm người nhận theo tên…", "aria-label": "Tìm người nhận cảnh báo theo tên" }), found);
+    finder.querySelector("input").addEventListener("input", debounce(async (ev) => {
+      const q = ev.target.value.trim();
+      if (!q) return found.replaceChildren();
+      if (!sender.value) return found.replaceChildren(h("span", { class: "muted small", text: "Chọn “Tài khoản gửi” trước đã." }));
+      try {
+        const res = await api("/api/contacts/?page_size=5&channel=" + sender.value + "&search=" + encodeURIComponent(q));
+        if (ev.target.value.trim() !== q) return; // đã gõ tiếp
+        found.replaceChildren(...(res.results.length
+          ? res.results.map((c) => h("button", { class: "btn small", text: c.display_name || c.zalo_user_id, onclick: () => { zaloId.value = c.zalo_user_id; found.replaceChildren(h("span", { class: "small", text: "Đã chọn " + (c.display_name || c.zalo_user_id) + ". Bấm Lưu cài đặt để áp dụng." })); } }))
+          : [h("span", { class: "muted small", text: "Không thấy ai tên “" + q + "” trên tài khoản gửi này." })]));
+      } catch (e) { found.replaceChildren(errorBox(e)); }
+    }, 300));
     const zaloOn = box("zalo_enabled", "Gửi cảnh báo qua Zalo", cfg.zalo_enabled, "Tắt thì cảnh báo vẫn được ghi lại và vẫn hiện trên trình duyệt, chỉ không nhắn Zalo.");
     const cap = h("input", { id: "daily_zalo_cap", type: "number", min: "1", max: "100", value: cfg.daily_zalo_cap, disabled: ro ? true : null });
     const target = cfg.target.configured
-      ? h("div", { class: "banner ok", text: "Cảnh báo Zalo sẽ gửi từ kênh “" + cfg.target.channel_name + "”" + (cfg.target.from_crs ? " (đang dùng cài đặt báo khách tiềm năng)." : ".") + (cfg.target.user_id_set ? "" : " Còn thiếu mã Zalo người nhận, nên tin chưa gửi được.") })
+      ? h("div", { class: "banner ok", text: "Cảnh báo Zalo sẽ gửi từ kênh “" + cfg.target.channel_name + "”" + (cfg.target.from_crs ? " (đang dùng cài đặt báo khách tiềm năng)." : ".") })
       : h("div", { class: "banner warn", text: "Chưa chọn tài khoản gửi cảnh báo Zalo. Cảnh báo vẫn hiện trong trang và trên trình duyệt." });
     const save = h("button", { class: "btn primary", text: "Lưu cài đặt", disabled: ro ? true : null });
     save.addEventListener("click", async () => {
@@ -224,7 +240,9 @@ async function viewSettingsAlerts() {
     // Gửi thử là tin thật đi ra Zalo, nên hỏi lại một lần trước khi gửi.
     const test = h("button", { class: "btn", text: "Gửi thử một cảnh báo", disabled: ro ? true : null });
     test.addEventListener("click", async () => {
-      if (!await askConfirm("Gửi một cảnh báo thử ngay bây giờ?\n\nMột tin Zalo thật sẽ được gửi tới tài khoản nhận cảnh báo và tính vào hạn mức tin mỗi ngày. Hãy lưu cài đặt trước khi gửi thử.", { okText: "Gửi thử", danger: false })) return;
+      if (!await askConfirm("Gửi một cảnh báo thử ngay bây giờ?\n\n" + (cfg.target.configured && cfg.zalo_enabled
+        ? "Một tin Zalo thật sẽ được gửi từ kênh “" + cfg.target.channel_name + "” và tính vào hạn mức mỗi ngày."
+        : "Chưa gửi được qua Zalo với cài đặt đang lưu, nên cảnh báo thử chỉ hiện trong ứng dụng.") + " Thay đổi chưa bấm Lưu sẽ không được áp dụng.", { okText: "Gửi thử", danger: false })) return;
       test.disabled = true;
       try { const r = await api("/api/ops/alerts/test/", { method: "POST" }); toast(r.detail); viewSettingsAlerts(); }
       catch (e) { toast(e.message, "error"); test.disabled = false; }
@@ -245,18 +263,18 @@ async function viewSettingsAlerts() {
     return h("div", { class: "stack" },
       h("div", { class: "card stack" },
         h("h2", { text: "Cảnh báo khẩn là gì" }),
-        h("p", { class: "muted small", text: "Khi có việc mà trợ lý AI không tự xử lý được, hệ thống báo bạn ngay theo ba đường: hiện trong trang Sức khỏe hệ thống, bật thông báo trên trình duyệt, và nhắn Zalo cho bạn. Cảnh báo giống nhau trong 24 giờ chỉ báo một lần." })),
+        h("p", { class: "muted small", text: "Khi có việc mà trợ lý AI không tự xử lý được, hệ thống báo bạn ngay theo ba đường: hiện trong trang Sức khỏe hệ thống, bật thông báo trên trình duyệt, và nhắn Zalo cho bạn. Mỗi khách chỉ báo một lần cho cùng một việc; kênh Zalo còn ngừng thì mỗi ngày nhắc lại một lần." })),
       h("div", { class: "card stack" }, h("h2", { text: "Báo cho tôi khi" }), ...kindBoxes),
       h("div", { class: "card stack" }, h("h2", { text: "Trên trình duyệt" }), notifyToggle()),
       h("div", { class: "card stack" }, h("h2", { text: "Qua Zalo" }),
         h("p", { class: "muted small", text: "Zalo không cho một tài khoản tự nhắn cho chính nó, nên cảnh báo được gửi từ một tài khoản Zalo khác của bạn đã kết nối ở đây (ví dụ tài khoản trợ lý) tới tài khoản chính của bạn." }),
-        target, zaloOn, field("Tài khoản gửi", sender), field("Mã Zalo nhận cảnh báo", zaloId),
-        h("p", { class: "muted small", text: "Mã Zalo là dãy số định danh tài khoản nhận, nhìn từ tài khoản gửi. Cách lấy: từ tài khoản gửi, nhắn cho tài khoản nhận một tin, rồi mở Hội thoại trong ứng dụng này — mã hiện ở hồ sơ liên hệ đó." }),
+        target, zaloOn, field("Tài khoản gửi", sender), field("Mã Zalo nhận cảnh báo", zaloId), ro ? null : finder,
+        h("p", { class: "muted small", text: "Mã Zalo là dãy số định danh người nhận, mỗi tài khoản gửi nhìn thấy một mã khác nhau. Không cần gõ tay: dùng tài khoản nhận nhắn cho tài khoản gửi một tin, rồi tìm tên ở ô trên và bấm chọn." }),
         field("Tối đa tin Zalo mỗi ngày", cap),
-        h("p", { class: "muted small", text: "Quá số này thì trong 24 giờ sau hệ thống ngừng nhắn Zalo để không làm phiền; cảnh báo vẫn được ghi lại đầy đủ ở mục dưới." })),
+        h("p", { class: "muted small", text: "Tính trong 24 giờ gần nhất. Quá số này hệ thống ngừng nhắn Zalo để không làm phiền; cảnh báo vẫn được ghi lại ở mục dưới." })),
       ro ? h("p", { class: "muted small", text: "Chỉ chủ tài khoản được đổi cài đặt này." }) : h("div", { class: "row" }, save, test),
       h("div", { class: "card stack" },
-        h("div", { class: "row spread" }, h("h2", { text: "Cảnh báo đã gửi" }), h("a", { class: "small", href: "#/health", text: "Xem sức khỏe hệ thống" })),
+        h("div", { class: "row spread" }, h("h2", { text: "Lịch sử cảnh báo" }), h("a", { class: "small", href: "#/health", text: "Xem sức khỏe hệ thống" })),
         kindTabs, history));
   });
 }

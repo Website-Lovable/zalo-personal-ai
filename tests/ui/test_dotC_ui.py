@@ -7,7 +7,7 @@ Khóa lại các lỗi trong bài chấm điểm 23/12: trang Nhân viên in tr�
 import pytest
 
 from common.audit import log_action
-from tests.factories import UserFactory
+from tests.factories import ChannelFactory, ContactFactory, UserFactory
 
 expect = pytest.importorskip("playwright.sync_api").expect
 
@@ -182,7 +182,7 @@ def test_audit_log_shows_what_changed(ui, owner):
     details = page.locator('.audit-card[data-action="user.updated"] details')
     details.locator("summary").click()
     text = details.inner_text()
-    assert "Vai" in text and "admin" in text
+    assert "Vai" in text and "Quản trị" in text
 
 
 # --- Cảnh báo khẩn --------------------------------------------------------------------
@@ -195,7 +195,7 @@ def test_alerts_page_explains_itself_and_lists_history(ui, owner):
     assert "Chưa có cảnh báo khẩn nào" in page.locator("#alert-history").inner_text()
     body = page.locator("main").inner_text()
     assert "Cảnh báo khẩn là gì" in body
-    assert "Mã Zalo là dãy số định danh" in body
+    assert "Lịch sử cảnh báo" in body
 
 
 def test_alert_history_can_be_filtered_by_kind(ui, owner):
@@ -247,3 +247,45 @@ def test_three_pages_fit_a_phone(ui, owner):
         width = page.evaluate("document.querySelector('main').scrollWidth")
         assert width <= 390, f"{route} tràn ngang: {width}px"
     assert page.js_errors == []
+
+
+def test_audit_log_is_searched_in_vietnamese_even_without_accents(ui, owner):
+    log_action("channel.deleted", tenant=owner.tenant, user=owner)
+    page = ui(owner)
+    page.goto(page.base + "#/settings/audit")
+    for word in ("Xóa kênh", "xoa kenh"):
+        page.fill('input[data-search-key="audit"]', word)
+        expect(page.locator(".audit-card")).to_have_count(1)
+        expect(page.locator(".audit-card strong")).to_have_text("Xóa kênh Zalo")
+        page.fill('input[data-search-key="audit"]', "")
+        expect(page.locator(".audit-card").nth(1)).to_be_visible()
+
+
+def test_an_admin_is_not_offered_the_admin_invite(ui, owner):
+    page = ui(UserFactory(tenant=owner.tenant, role="admin", username="qt1"))
+    page.goto(page.base + "#/settings/staff")
+    expect(page.locator("#inv_role")).to_be_visible()
+    options = page.locator("#inv_role option").all_text_contents()
+    assert options == ["Trưởng nhóm", "Nhân viên", "Chỉ xem"]
+    # Quản trị xem được danh sách nhưng không đổi vai, khóa hay xóa ai.
+    expect(page.locator(".staff-card select, .staff-card button")).to_have_count(0)
+
+
+def test_alert_recipient_is_picked_by_name(ui, owner):
+    sender = ChannelFactory(tenant=owner.tenant, status="active", name="Trợ lý")
+    ContactFactory(channel=sender, display_name="Anh Sơn", zalo_user_id="778899")
+    page = ui(owner)
+    page.goto(page.base + "#/settings/alerts")
+    page.fill("#zalo-id-search", "Sơn")
+    expect(page.locator("#zalo-id-results")).to_contain_text("Chọn “Tài khoản gửi” trước đã")
+    page.select_option("#notify_channel", str(sender.pk))
+    page.fill("#zalo-id-search", "Anh Sơn")
+    page.locator("#zalo-id-results").get_by_role("button", name="Anh Sơn").click()
+    expect(page.locator("#notify_zalo_user_id")).to_have_value("778899")
+
+
+def test_alert_checkboxes_have_a_normal_size(ui, owner):
+    page = ui(owner)
+    page.goto(page.base + "#/settings/alerts")
+    box = page.locator("#on_hot_lead").bounding_box()
+    assert box["width"] <= 24 and box["height"] <= 24

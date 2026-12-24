@@ -313,12 +313,12 @@ class ChannelMemberViewSet(viewsets.ModelViewSet):
 # down to the handful that answer "who changed what". Keys match AUDIT_GROUP in staff.js.
 AUDIT_GROUPS = {
     "nguoi_dung": ["user.", "invite.", "auth.", "channel_member."],
-    "kenh": ["channel."],
-    "tro_ly": ["ai.", "ai_control.", "ai_skill.", "design.", "music.", "knowledge_"],
-    "tin_nhan": ["message.", "reply.", "approval.", "conversation."],
-    "khach_hang": ["contact.", "crs.", "lead."],
+    "kenh": ["channel.", "zalo_group."],
+    "tro_ly": ["ai.", "ai_", "permission_rule.", "memory.", "design.", "music.", "knowledge_"],
+    "tin_nhan": ["message.", "reply.", "approval.", "conversation.", "owner_send."],
+    "khach_hang": ["contact.", "contact_group.", "crs.", "lead."],
     "goi_thanh_toan": ["billing.", "tenant.", "operator."],
-    "he_thong": ["ops.", "aiva.", "dashboard.", "kpi.", "gift_program."],
+    "he_thong": ["ops.", "aiva.", "dashboard.", "kpi.", "gift_program.", "cluster."],
 }
 
 
@@ -342,9 +342,13 @@ class AuditLogView(APIView):
                 prefixes |= models.Q(action__startswith=prefix)
             qs = qs.filter(prefixes)
         search = (request.query_params.get("q") or "").strip()
+        # The Vietnamese names of the actions live in the UI (AUDIT_ACTION in staff.js), so for
+        # a search like "xóa kênh" it sends along the codes whose name matches.
+        codes = [c for c in request.query_params.get("codes", "").split(",") if c][:200]
         if search:
             qs = qs.filter(
-                models.Q(action__icontains=search)
+                models.Q(action__in=codes)
+                | models.Q(action__icontains=search)
                 | models.Q(model_name__icontains=search)
                 | models.Q(object_id=search)
                 | models.Q(user__username__icontains=search)
@@ -382,6 +386,8 @@ class AuditLogView(APIView):
                 params["group"] = group
             if search:
                 params["q"] = search
+                if codes:
+                    params["codes"] = ",".join(codes)
             next_url = "/api/audit-log/?" + urlencode(params)
         return Response(
             {"count": total, "results": results, "next": next_url, "next_offset": next_offset}
