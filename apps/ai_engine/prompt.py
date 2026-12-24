@@ -631,7 +631,13 @@ def _persona_rules(profile, control: AIControl, tenant=None, channel=None) -> li
     if speak_as == AIControl.SpeakAs.ASSISTANT:
         rules += _assistant_rules(name, owner)
     elif consultant:
-        rules += _consultant_rules(name, owner, leads=_crs_on(tenant))
+        # Its sample greeting ("rất vui được trò chuyện") is what V5.24 7.1 rules out;
+        # Phần 5 already says "em" + "anh/chị" for a stranger.
+        rules += [
+            r
+            for r in _consultant_rules(name, owner, leads=_crs_on(tenant))
+            if not r.startswith("Bổ sung V5.8")
+        ]
     if control.disclose_ai_when_asked and strict:
         rules.append(
             "Do not volunteer that you are an AI, but if the contact sincerely asks whether "
