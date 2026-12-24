@@ -979,6 +979,42 @@ test("catch-up: messages sent while the socket was down are forwarded, old ones 
   manager.stop(KEY);
 });
 
+// 23/12/2026: a quiet channel used to print "catch-up 1 message(s)" every probe beat for the
+// whole three-hour window, which read like a message stuck in a processing loop. The messages
+// are still forwarded every beat (Django de-duplicates), only the log line stops repeating.
+test("catch-up logs a message once, but keeps forwarding it on later beats", async () => {
+  const listener = new ProbeListener();
+  const api = { listener, getOwnId: () => "acc-1" };
+  const events = [];
+  const logs = [];
+  const manager = new SessionManager({
+    createZalo: () => ({}),
+    emit: async (_key, event) => events.push(event),
+    log: (...args) => logs.push(args.join(" ")),
+    catchupMs: 60 * 60_000,
+  });
+  const now = Date.now();
+  manager.attach(KEY, api, "acc-1", { catchupFrom: now - 60 * 60_000 });
+  listener.history = [userMsg("m1", now - 60_000)];
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  assert.equal(logs.filter((line) => line.startsWith("catch-up")).length, 1);
+  assert.deepEqual(
+    events.map((e) => e.message.msg_id),
+    ["m1", "m1"],
+  );
+  // A genuinely new message in the same window is announced.
+  listener.history = [userMsg("m1", now - 60_000), userMsg("m2", now - 30_000)];
+  assert.equal(await manager.probe(KEY), "answered");
+  await tick();
+  const lines = logs.filter((line) => line.startsWith("catch-up"));
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].includes("1 message(s)"));
+  manager.stop(KEY);
+});
+
 test("catch-up after a fresh QR login never reaches back before the login", async () => {
   const listener = new ProbeListener();
   const api = { listener, getOwnId: () => "acc-1" };
