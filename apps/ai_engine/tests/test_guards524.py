@@ -64,7 +64,9 @@ def test_a_second_invite_is_taken_out():
 )
 def test_an_invite_that_is_due_stays(texts):
     reply = f"Dạ em ghi nhận ạ. {INVITE}"
-    assert polish(reply, *texts) == (f"{reply} {NUMBER_USE}", ["number_use_added"])
+    # The reply says "Anh", so the added sentence does too, not "anh/chị".
+    added = NUMBER_USE.replace("anh/chị", "anh")
+    assert polish(reply, *texts) == (f"{reply} {added}", ["number_use_added"])
 
 
 def test_a_third_question_in_a_row_is_taken_out():
@@ -365,3 +367,100 @@ def test_pipeline_lets_a_recorded_lead_be_confirmed(llm, conversation):
     decision = checker.Decision(action=checker.AUTO)
     generate_draft(conversation, decision)
     assert "false_handoff_claim" not in decision.reasons
+
+
+# ------------------------------------------------------- V5.25 after the real-model run
+
+
+def test_a_made_up_track_record_is_cut_and_the_question_stays():
+    reply = "Nhưng việc này bên em đã giúp nhiều nơi gỡ được, đội anh có mấy người ạ?"
+    text, reasons = polish(reply, "em làm bao giờ chưa?")
+    assert text == "Đội anh có mấy người ạ?"
+    assert reasons == ["invented_claim_removed"]
+
+
+def test_a_made_up_track_record_alone_waits_for_the_owner():
+    recent, pending = chat("em làm bao giờ chưa?")
+    reply = "Bên em gặp nhiều rồi ạ."
+    assert guards524.needs_owner(reply, pending, as_owner=False, disclose=True) == [
+        "invented_claim"
+    ]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Em ghi lại để chuyên viên gọi đúng việc nhắc khách của spa chị ạ.",
+        "Em đã ghi đầy đủ và chuyên viên sẽ liên hệ với anh sớm nhất có thể.",
+        "Chiều nay chuyên viên sẽ gọi anh, anh cứ yên tâm nhé.",
+    ],
+)
+def test_saying_someone_will_call_is_a_hand_off_claim(reply):
+    assert guards524.claims_handoff(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Anh cho em xin tên và số điện thoại để chuyên viên gọi tư vấn nhé.",
+        "Chuyên viên bên em sẽ xem file thực tế của anh rồi nói sát hơn.",
+        "Cần thì anh để lại số, bên em sẽ gọi.",
+    ],
+)
+def test_an_invite_or_a_plan_is_not_a_hand_off_claim(reply):
+    assert not guards524.claims_handoff(reply)
+
+
+@pytest.mark.parametrize(
+    "latest, reply",
+    [
+        ("Con báo tin vui: con được tăng lương rồi!", "Dạ con nhận được tin rồi ạ, mừng quá!"),
+        ("Mà bà nội vừa nhập viện bố ạ", "Con báo bố ngay là bà nhập viện."),
+    ],
+)
+def test_the_parent_account_never_answers_as_the_child(latest, reply):
+    recent, pending = chat(latest)
+    held = guards524.needs_owner(
+        reply, pending, as_owner=True, disclose=True, family=True, recent=recent
+    )
+    assert held == ["role_reversed"]
+
+
+def test_a_mother_is_not_told_the_owner_is_bo():
+    recent, pending = chat("Con ơi, mẹ gọi mãi không được", ">Dạ con đây ạ", "Tối có về không")
+    reply = "Để con hỏi lại bố rồi báo mẹ nha."
+    held = guards524.needs_owner(
+        reply, pending, as_owner=False, disclose=True, family=True, recent=recent
+    )
+    assert held == ["role_reversed"]
+
+
+def test_a_child_who_says_bo_a_is_not_answered_with_da():
+    text, reasons = polish(
+        "Dạ bố lo quá con ạ.",
+        "Bà nội nhập viện bố ạ",
+        group="family",
+        relationship="family",
+        respectful=True,
+    )
+    assert text == "Bố lo quá con ạ."
+    assert reasons == ["da_removed"]
+
+
+def test_removing_da_does_not_say_anh_twice():
+    text, _ = polish("Dạ anh, anh cứ nói tiếp ạ.", ">Dạ a.", ">Dạ b.", "ừ")
+    assert text == "Anh cứ nói tiếp ạ."
+
+
+def test_the_added_sentence_uses_the_word_the_reply_chose():
+    text, _ = polish(
+        "Anh cho em xin tên và số điện thoại nhé.", "anh cần tư vấn", "bên anh làm kế toán"
+    )
+    assert text.endswith("Số của anh chỉ dùng để tư vấn đúng việc này thôi ạ.")
+
+
+def test_the_contacts_own_customers_being_ignored_is_not_a_complaint():
+    reply = "Buổi tối dễ mất khách ạ. Anh cho em xin tên và số điện thoại nhé."
+    text, reasons = polish(reply, "hỏi", f">{INVITE}", "Tối thì không ai trả lời")
+    assert text == "Buổi tối dễ mất khách ạ."
+    assert reasons == ["repeat_invite_removed"]

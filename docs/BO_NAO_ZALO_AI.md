@@ -3111,6 +3111,9 @@ HAI lần. Toàn văn mới nằm ở `apps/ai_engine/brain_v525.txt` (thay `bra
 | V5.25-4 | Bỏ câu "muốn xóa thì cứ nhắn em" (khách tự hỏi chuyện xóa thì vẫn trả lời). Không nhắc lại con số đã nhắc | code `guards524.polish`, `hints` |
 | V5.25-5 | Câu nói "đã chuyển" mà chưa có gì tới người thật (không ghi lead trong 24 giờ, không chờ chủ) thì tin bị giữ chờ chủ | code `guards524.claims_handoff`, `pipeline`, `crs.recently_captured` |
 | V5.25-6 | Khách cũ quay lại thì hỏi sâu đang vướng gì. Người nhà: nói rõ là trợ lý, không hứa "về phụ"; chủ là bố mẹ thì không mở bằng "Dạ" với con | prompt + code `guards524` |
+| V5.25-7 | Không kể thành tích không có thật ("bên em đã giúp nhiều nơi", "gặp nhiều rồi"): code cắt mệnh đề đó, không cắt được thì giữ chờ chủ | code `guards524.polish`, `needs_owner` |
+| V5.25-8 | "Chuyên viên sẽ gọi", "ghi lại để chuyên viên gọi" cũng là câu nói đã chuyển: chưa có gì tới người thật thì giữ chờ chủ | code `guards524.claims_handoff`, `pipeline` |
+| V5.25-9 | Đảo vai cha mẹ và con (bố mà trả lời như con; với mẹ mà gọi chủ là "bố") thì tin bị giữ chờ chủ | code `guards524.needs_owner` |
 
 ## Phụ lục A. Đối chiếu V5.0 với prompt và code (đã cài)
 

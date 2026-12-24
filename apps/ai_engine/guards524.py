@@ -72,7 +72,8 @@ _OWNER_PROMISE = re.compile(
     r"(?<!\w)(?:sẽ|đang (?:nghĩ cách |tìm cách )?thu xếp(?: để)?)\s+"
     r"(?:về|đến|qua|gửi|chuyển|đón|mua|gọi|lo|thu xếp|ghé|đưa|trả)(?!\w)"
     r"|(?<!\w)(?:về|đến|qua)\s+(?:ngay|liền)(?!\w)"
-    r"|(?<!\w)đang (?:nghĩ cách |tìm cách )?thu xếp(?!\w)",
+    r"|(?<!\w)đang (?:nghĩ cách |tìm cách )?thu xếp(?!\w)"
+    r"|(?<!\w)sắp xếp(?: để)?\s+đi thăm(?!\w)",
     re.I,
 )
 #: In a family chat, "con về phụ mẹ" is a promise too, whoever the account says it is.
@@ -81,7 +82,27 @@ _FAMILY_PROMISE = re.compile(
 )
 #: The contact calls this account "bố"/"mẹ": it never opens with "Dạ" to them.
 _CALLED_PARENT = re.compile(
-    r"(?:^|[.!?,]\s*)(?:bố|mẹ|ba|má)\s+ơi(?!\w)|(?<!\w)(?:rồi|ạ)\s+(?:bố|mẹ)\W*$", re.I
+    r"(?:^|[.!?,]\s*)(?:bố|mẹ|ba|má)\s+ơi(?!\w)|(?<!\w)(?:rồi|ạ)\s+(?:bố|mẹ)\W*$"
+    r"|(?<!\w)(?:bố|mẹ)\s+ạ\W*$",
+    re.I,
+)
+#: The contact speaks of themself as the child ("Con được tăng lương", not "Con ơi").
+_SPEAKS_AS_CHILD = re.compile(r"(?:^|[.!?,:]\s*)con\s+(?!ơi(?!\w))\w+", re.I)
+#: The account answering as if it were the child.
+_ANSWERS_AS_CHILD = re.compile(
+    r"^\W*dạ\s+con(?!\w)|(?<!\w)con\s+(?:nhận được|báo\s+(?:bố|mẹ)|sẽ\s+báo)(?!\w)", re.I
+)
+_CONTACT_IS_MOTHER = re.compile(r"(?<!\w)mẹ\s+(?:hỏi|gọi|nhắn|đây|bảo|muốn|nấu)(?!\w)", re.I)
+#: A mother writes to this account: the owner is her child, so there is no "bố" to report to.
+_OWNER_CALLED_BO = re.compile(
+    r"(?<!\w)(?:hỏi lại|báo(?:\s+ngay)?(?:\s+cho)?|trợ lý của)\s+bố(?!\w)", re.I
+)
+#: A track record the brain never gave: "bên em đã giúp nhiều nơi", "bên em gặp nhiều rồi".
+_INVENTED = re.compile(
+    r"(?<!\w)(?:bên\s+(?:em|cháu|mình)|em|cháu)\s+(?:(?:cũng|đã|từng)\s+){0,2}"
+    r"(?:giúp|gỡ|làm|triển khai|đào tạo|hỗ trợ|xử lý|gặp)\s+(?:cho\s+)?(?:rất\s+|khá\s+)?"
+    r"(?:nhiều|hoài|suốt|hàng trăm|mấy chục)(?!\w)",
+    re.I,
 )
 _ASKS_IF_BOT = re.compile(r"nguoi hay (?:may|bot|ai)|bot a(?!\w)|phai (?:bot|ai|may) khong")
 _INSULT = re.compile(r"(?<!lông )(?<!chân )(?<!\w)mày(?!\w)|(?<!\w)tao(?!\w)", re.I)
@@ -249,7 +270,8 @@ def hints(
     elif relationship == "family":
         lines.append(
             "Đây là người nhà và bạn là trợ lý: tin đầu nói rõ mình là trợ lý, không nói "
-            "'con đang bận', không hứa thay chủ (sẽ về, về phụ)."
+            "'con đang bận', không hứa thay chủ (sẽ về, về phụ). Nhắc tới chủ tài khoản thì gọi "
+            "bằng tên, không gọi là 'bố' hay 'mẹ'."
         )
     if _INSULT.search(latest) and group == "customer":
         lines.append(
@@ -265,7 +287,10 @@ def hints(
             "để cửa mở, hoặc chỉ thả like."
         )
     if out and _ends_asking(out[-1]):
-        lines.append("Tin trước đã kết thúc bằng câu hỏi: tin này kết bằng câu kể.")
+        lines.append(
+            "Tin trước đã kết thúc bằng câu hỏi: tin này kết bằng câu kể. Khách vừa trả lời thì "
+            "dùng câu trả lời đó, không hỏi lại điều ấy."
+        )
     if len(out) >= 2 and not respectful and all(_opens_da(t) for t in out[-2:]):
         lines.append("Hai tin trước đã mở bằng 'Dạ': tin này vào thẳng nội dung.")
     told = sorted({m.group(0).lower() for t in out for m in _DETAIL.finditer(t)})
@@ -370,6 +395,32 @@ def _without_delete_offer(text: str) -> str:
     return " ".join(kept)
 
 
+def _without_invented(text: str) -> str:
+    """Drop the clause that claims a track record, keeping the rest of its sentence."""
+    kept = []
+    for sentence in _sentences(text):
+        if not _INVENTED.search(sentence) or _ends_asking(sentence) and "," not in sentence:
+            kept.append(sentence)
+            continue
+        ending = re.search(r"[.!?…]*$", sentence).group(0) or "."
+        clauses = re.split(r",\s+", sentence.rstrip(".!?…"))
+        rest = ", ".join(c for c in clauses if not _INVENTED.search(c)).strip()
+        if rest:
+            kept.append(_capital(rest) + ending)
+    return " ".join(kept)
+
+
+def _address(text: str, you: str) -> str:
+    """ "anh/chị" only until the reply itself has chosen one of the two."""
+    if you != "anh/chị":
+        return you
+    anh = bool(re.search(r"(?<![\w/])anh(?![\w/])", text, re.I))
+    chi = bool(re.search(r"(?<![\w/])chị(?![\w/])", text, re.I))
+    if anh != chi:
+        return "anh" if anh else "chị"
+    return you
+
+
 def polish(
     text: str,
     recent,
@@ -395,6 +446,11 @@ def polish(
             if cut:
                 text = cut
                 reasons.append("delete_offer_removed")
+        if _INVENTED.search(text):
+            cut = _without_invented(text)
+            if _enough(_sentences(cut)):
+                text = cut
+                reasons.append("invented_claim_removed")
         sentences = _sentences(text)
         changed = False
         if _invite_blocked(recent, pending):
@@ -422,7 +478,8 @@ def polish(
     )
     strip_da = child or (not respectful and (relationship == "friend" or third_da))
     if _opens_da(text) and strip_da:
-        rest = re.sub(r"^\s*Dạ(?!\w)[\s,.!]*", "", text)
+        # "Dạ anh, anh cứ..." must not become "Anh, anh cứ...".
+        rest = re.sub(r"^\s*Dạ(?!\w)(?:\s+(?:anh|chị|cô|chú|bác|em)\s*,)?[\s,.!]*", "", text)
         if rest:
             text = _capital(rest)
             reasons.append("da_removed")
@@ -435,6 +492,7 @@ def _with_number(text: str, recent, pending, reasons: list[str], *, me: str, you
     """Add what V5.25 9.5 asks for and the model left out."""
     latest = _latest(pending)
     state = _invite_state(recent)
+    you = _address(text, you)
     separator = "\n" if "\n" in text else " "
     if _PHONE.search(latest):
         if not name_given(recent) and not re.search(r"(?<!\w)tên(?!\w)", text, re.I):
@@ -458,8 +516,26 @@ def _with_number(text: str, recent, pending, reasons: list[str], *, me: str, you
     return text
 
 
+def _role_reversed(text: str, pending, recent, *, as_owner: bool, family: bool) -> bool:
+    """The reply takes the wrong seat in a parent and child chat."""
+    said = [m.content or "" for m in pending]
+    if as_owner:
+        child = any(_SPEAKS_AS_CHILD.search(t) or _CALLED_PARENT.search(t) for t in said)
+        return child and bool(_ANSWERS_AS_CHILD.search(text))
+    if not family:
+        return False
+    mother = any(_CONTACT_IS_MOTHER.search(t) for t in [*_inbound(recent), *said])
+    return mother and bool(_OWNER_CALLED_BO.search(text))
+
+
 def needs_owner(
-    text: str, pending, *, as_owner: bool, disclose: bool, family: bool = False
+    text: str,
+    pending,
+    *,
+    as_owner: bool,
+    disclose: bool,
+    family: bool = False,
+    recent=(),
 ) -> list[str]:
     """Why this reply must wait for the owner ('' list: nothing)."""
     reasons: list[str] = []
@@ -468,6 +544,10 @@ def needs_owner(
         reasons.append("rude_pronoun")
     if family and _FAMILY_PROMISE.search(text or ""):
         reasons.append("owner_promise")
+    if _INVENTED.search(text or ""):
+        reasons.append("invented_claim")
+    if _role_reversed(text or "", pending, recent, as_owner=as_owner, family=family):
+        reasons.append("role_reversed")
     if not as_owner:
         return reasons
     if _OWNER_PROMISE.search(text or "") and "owner_promise" not in reasons:
@@ -487,6 +567,14 @@ _CLAIM = re.compile(
     r"|^\W*đã\s+chuyển(?!\s+khoản)(?!\w)",
     re.I,
 )
+#: "bên em sẽ gọi anh", "ghi lại để chuyên viên gọi": somebody is said to be coming.
+_PROMISES_CALL = re.compile(
+    r"(?<!\w)(?:chuyên viên|người phụ trách|bên (?:em|cháu)|thầy(?:\s+sơn)?)"
+    r"(?:\s+(?!để(?!\w))[^\s,.!?…]+){0,3}?\s+sẽ\s+(?:gọi|liên hệ)(?!\w)"
+    r"|(?<!\w)ghi\s+(?:lại|nhận|đầy đủ)[^,.!?…]{0,40}?(?<!\w)(?:để|và)\s+(?:chuyên viên|người "
+    r"phụ trách|thầy(?:\s+sơn)?)(?:\s+[^\s,.!?…]+){0,2}?\s+(?:gọi|liên hệ)(?!\w)",
+    re.I,
+)
 _QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
 
 
@@ -496,5 +584,7 @@ def claims_handoff(text: str) -> bool:
         if _ends_asking(sentence) or re.search(r"(?<!\w)(?:nếu|khoản)(?!\w)", sentence, re.I):
             continue
         if _CLAIM.search(sentence):
+            return True
+        if _PROMISES_CALL.search(sentence) and not _invites(sentence):
             return True
     return False

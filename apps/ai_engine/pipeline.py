@@ -410,6 +410,7 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
             as_owner=as_owner,
             disclose=control.disclose_ai_when_asked,
             family=contact_layer(conversation) == "family",
+            recent=context.recent,
         )
         decision.reasons += guard_reasons + held
     profile = OwnerProfile.objects.filter(tenant=conversation.tenant).first()
