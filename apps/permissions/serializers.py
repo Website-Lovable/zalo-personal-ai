@@ -17,7 +17,28 @@ def _staff_names(serializer, tenant_id) -> dict[str, str]:
     return cache[tenant_id]
 
 
+def _shadow_map(serializer, tenant_id) -> dict[int, str]:
+    """Cached per serializer instance: one query for a whole list, not one per row."""
+    from .checker import shadow_map
+
+    cache = getattr(serializer, "_shadow_cache", None)
+    if cache is None:
+        cache = serializer._shadow_cache = {}
+    if tenant_id not in cache:
+        cache[tenant_id] = shadow_map(
+            PermissionRule.objects.filter(tenant_id=tenant_id, is_active=True)
+        )
+    return cache[tenant_id]
+
+
 class PermissionRuleSerializer(TenantScopedSerializer):
+    # Name of the rule above this one that already answers every message, so this one never
+    # runs ("" = it can be reached). The UI shows it as a warning with a "move to top" button.
+    shadowed_by = serializers.SerializerMethodField()
+
+    def get_shadowed_by(self, obj) -> str:
+        return _shadow_map(self, obj.tenant_id).get(obj.pk, "")
+
     class Meta:
         model = PermissionRule
         fields = [
@@ -31,11 +52,12 @@ class PermissionRuleSerializer(TenantScopedSerializer):
             "time_range_end",
             "keyword_triggers",
             "action",
+            "shadowed_by",
             "data_origin",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "shadowed_by", "created_at", "updated_at"]
 
     def validate_keyword_triggers(self, value):
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):

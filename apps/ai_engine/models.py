@@ -218,7 +218,7 @@ class AISkill(models.TextChoices):
     WEB_SEARCH = "web_search", "Tra cứu trên mạng"
     DESIGN = "design", "Thiết kế ảnh, thiệp"
     MUSIC = "music", "Sáng tác bài hát (thu âm)"
-    CRS_LEADS = "crs_leads", "Gửi khách tiềm năng sang CRS"
+    CRS_LEADS = "crs_leads", "Gửi khách tiềm năng sang phần mềm quản lý khách"
 
 
 class AISkillSetting(TimestampMixin):
