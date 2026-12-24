@@ -47,7 +47,7 @@ function approvalCard(a) {
     h("div", {}, h("h3", { text: a.kind === "escalation" && !a.proposed_response ? "Câu trả lời (AI không soạn được, hãy tự viết)" : "Bản nháp" }), text),
     a.send_error ? h("div", { class: "banner danger small", text: "Lần gửi trước lỗi: " + a.send_error }) : null,
     h("div", { class: "row small muted" },
-      h("span", { class: "grow", text: (a.owner_staff_ref ? "Phụ trách: " + a.owner_staff_ref + " · " : "") + "Độ tin cậy AI " + Math.round((a.ai_confidence || 0) * 100) + "%" }),
+      h("span", { class: "grow", text: (a.owner_staff_ref ? "Phụ trách: " + (a.owner_staff_name || a.owner_staff_ref) + " · " : "") + "Độ tin cậy AI " + Math.round((a.ai_confidence || 0) * 100) + "%" }),
       h("span", { text: pending ? "Hết hạn " + fmtTime(a.expires_at) : label("approval_status", a.status) })),
     pending ? h("div", { class: "row" }, approveBtn, rejectBtn) : null,
     a.conversation ? h("a", { class: "small", href: "#/conversations/" + a.conversation, text: "Xem hội thoại →" }) : null);

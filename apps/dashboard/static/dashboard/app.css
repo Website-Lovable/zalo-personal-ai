@@ -102,6 +102,12 @@ main { padding: 16px; max-width: 1100px; margin: 0 auto; }
 .card.flat { box-shadow: none; }
 .list { display: flex; flex-direction: column; gap: 10px; }
 .list-item { display: block; color: inherit; text-decoration: none; }
+/* Đợt A: ".list-item" is declared after ".row", so a "list-item row" used to lose its flex
+   layout: the children stacked and an icon with no size filled the whole width (màn "Thêm"
+   vỡ), while labels and values ran into each other (tab Sức khỏe nền tảng). */
+.list-item.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* Every inline icon has a size of its own, whatever container it lands in. */
+.ico { width: 20px; height: 20px; flex: none; }
 .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 @media (min-width: 640px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
 .kpi { padding: 12px; }
@@ -467,4 +473,24 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
 /* Đợt 4: Settings mobile */
 @media (max-width: 640px) {
   .settings-row { gap: 8px; min-height: 48px; }
+}
+
+/* Đợt A: the plan column must read as a whole word, not a squeezed "E" / "P" / "B". */
+.tier-cell { white-space: nowrap; }
+.tier-cell .tier-select { min-width: 116px; }
+/* Đợt A: "Thao tác nguy hiểm" inside a table cell keeps the delete button out of reach
+   of an everyday click, exactly like the channel cards. */
+.data-table .danger-zone { margin-top: 6px; }
+.data-table .danger-zone > summary { cursor: pointer; color: var(--muted); }
+
+/* Đợt A: a wide table becomes one card per row on a phone, so no column (above all the
+   action buttons) can fall off the right edge. */
+@media (max-width: 640px) {
+  .stack-table, .stack-table tbody, .stack-table tr, .stack-table td { display: block; width: 100%; }
+  .stack-table thead { display: none; }
+  .stack-table tr { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+  .stack-table td { border: none; padding: 3px 0; }
+  .stack-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
+  .stack-table .row-title { font-size: 14px; padding-bottom: 6px; }
+  .table-wrap:has(.stack-table) { overflow-x: visible; }
 }

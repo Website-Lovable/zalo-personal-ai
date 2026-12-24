@@ -9,7 +9,7 @@ const L = {
   mode: { auto: "Tự động gửi", assist: "Soạn sẵn, chủ tự gửi" },
   reply_permission: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
   consent: { unknown: "Chưa rõ", granted: "Đồng ý liên hệ", withdrawn: "Đã rút đồng ý" },
-  consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ CRS", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },
+  consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ phần mềm quản lý khách", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },
   relationship: { family: "Gia đình", friend: "Bạn bè", colleague: "Đồng nghiệp", customer: "Khách hàng", partner: "Đối tác", acquaintance: "Người quen", unknown: "Chưa rõ" },
   segment: { b2b: "B2B", b2c: "B2C", unknown: "Chưa rõ" },
   approval_status: { pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Từ chối", modified: "Duyệt có sửa", expired: "Hết hạn" },
@@ -26,9 +26,10 @@ const L = {
   owner_gender: { "": "Chưa chọn", male: "Nam", female: "Nữ" },
   speak_as: { owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi (ví dụ: \"trợ lý của mẹ đây con\")", consultant: "Trợ lý tư vấn khách (ví dụ: \"Tôi là AI - Trợ lý Thầy Sơn\")" },
   channel_speak_as: { "": "Theo Cài đặt › Trợ lý AI", owner: "Như chính tôi đang nhắn", assistant: "Là trợ lý của tôi", consultant: "Trợ lý tư vấn khách (xưng tên trợ lý)" },
-  handoff_style: { natural: "Theo Quy chế v3: mặc định tự gửi, chỉ chờ duyệt danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ duyệt mỗi khi AI thấy nên hỏi chủ (cách cũ)" },
+  handoff_style: { natural: "Tự nhiên: AI tự gửi, chỉ chờ bạn duyệt những việc trong danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ bạn duyệt mỗi khi AI thấy nên hỏi chủ" },
   handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
   llm_error: { billing: "Hết tiền API Claude", auth: "Khóa API Claude sai", model: "Sai tên mô hình AI", bad_request: "AI từ chối yêu cầu", rate_limit: "AI quá tải (giới hạn)", overloaded: "AI quá tải", connection: "Mất kết nối tới AI", other: "Lỗi gọi AI" },
+  sensitive_topic: { gia: "hỏi giá", gia_chot: "chốt giá / giảm giá", hop_dong: "hợp đồng, cam kết", tien: "tiền, thanh toán" },
   reason: (r) => {
     const map = {
       handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
@@ -36,7 +37,9 @@ const L = {
       contact_default: "Theo cài đặt liên hệ", nothing_to_answer: "Không có gì để trả lời", model_refused: "AI từ chối trả lời",
     };
     if (map[r]) return map[r];
-    if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + r.split(":").pop();
+    // Đợt A: show the topic in words, not the internal code ("gia" -> "hỏi giá").
+    if (r.startsWith("sensitive:") || r.startsWith("output:sensitive:")) return "Chủ đề nhạy cảm: " + label("sensitive_topic", r.split(":").pop());
+    if (r.startsWith("avoid:")) return "Chủ đề chủ tài khoản dặn tránh";
     if (r.startsWith("llm_error:")) return label("llm_error", r.slice(10));
     if (r.startsWith("llm_retried:")) return "Đã thử gọi AI lại " + r.slice(12) + " lần";
     if (r.startsWith("rule:")) return "Quy tắc #" + r.split(":")[1];
@@ -95,7 +98,7 @@ const ICONS = {
   wallet: "M21 7H3a1 1 0 0 0-1 1v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a1 1 0 0 0-1-1zm-4 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM5 5h14a1 1 0 0 1 1 1H4a1 1 0 0 1 1-1z",
   help: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 16a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 12 18zm1-5.2V14h-2v-2.5a2 2 0 0 1 2-2 1.5 1.5 0 1 0-1.5-1.5H9.5a3.5 3.5 0 1 1 3.5 3.3z",
 };
-const icon = (name) => s("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
+const icon = (name) => s("svg", { class: "ico", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
 
 const fmtTime = (iso) => {
   if (!iso) return "—";
@@ -188,6 +191,10 @@ async function api(path, opts = {}, retried = false) {
 }
 const ROLES = { viewer: 1, staff: 2, team_lead: 3, admin: 4, owner: 5 };
 const can = (min) => (ROLES[state.me && state.me.role] || 0) >= (ROLES[min] || 0);
+// Platform staff (people running the service), not a renting customer. Đợt A: supplier names,
+// API keys and internal integrations are shown to them only — never on the customer's screens.
+// While viewing as a customer ("Xem với tư cách khách") the customer's screens are shown.
+const isPlatformStaff = () => !!(state.me && state.me.is_staff && !state.imp);
 
 function logout() {
   if (state.imp) return exitImpersonation();
@@ -275,7 +282,7 @@ function onEvent(ev) {
     "approval.created": () => (ev.kind === "escalation" ? "Cần người xử lý: " : ev.source === "aiva_outreach" ? "Sales AI gửi tin chăm sóc chờ duyệt: " : "Bản nháp chờ duyệt: ") + (ev.contact_name || ""),
     "owner_send.created": () => "Có nháp mới trong hộp Chờ chủ gửi",
     "ai.control": () => (ev.emergency_stop ? "AI đã dừng khẩn cấp" : "AI đã được bật lại"),
-    "aiva.outbox_dead": () => "Một sự kiện gửi AIVA bị lỗi: " + ev.event,
+    "aiva.outbox_dead": () => (isPlatformStaff() ? "Một sự kiện gửi AIVA bị lỗi: " + ev.event : null),
     "channel.updated": () => (ev.status === "restricted" ? "Kênh " + ev.name + " bị hạn chế" : null),
     // V6.0 GĐ4: urgent alerts also pop up as a system notification (health.js).
     "alert.urgent": () => { browserNotify(ev); return "⚠ " + ev.title; },
@@ -461,7 +468,7 @@ function askText(message, defaultValue = "", opts = {}) {
 const loading = () => h("div", { class: "stack" }, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
 const empty = (text) => h("div", { class: "empty card flat", text });
 const errorBox = (e) => h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message });
-const chip = (text, kind) => h("span", { class: "chip " + (kind || ""), text });
+const chip = (text, kind, attrs) => h("span", { class: "chip " + (kind || ""), text, ...(attrs || {}) });
 // Who is behind a channel: role chip ("Nick quản trị" / "Nick trợ lý (khách)") from the API's identity block.
 const roleChip = (id) => (id && id.role_label ? chip(id.role_label, id.role === "assistant" ? "warn" : "info") : null);
 const nickText = (id) => (id ? [id.nick_name, id.phone_masked].filter(Boolean).join(" · ") : "");

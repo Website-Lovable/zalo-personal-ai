@@ -177,12 +177,12 @@ async function viewSettingsAlerts() {
       box("on_hot_lead", "Khách tiềm năng nóng (nhắn cần gấp, muốn đặt, muốn mua)", cfg.on_hot_lead),
     ];
     const list = (channels.results || []).filter((c) => c.status === "active");
-    const sender = select("notify_channel", Object.fromEntries([["", "— Theo cài đặt báo lead CRS —"], ...list.map((c) => [String(c.id), c.name + " (" + label("channel_type", c.channel_type) + ")"])]), cfg.notify_channel ? String(cfg.notify_channel) : "", { disabled: ro ? true : null });
+    const sender = select("notify_channel", Object.fromEntries([["", "— Theo cài đặt báo khách tiềm năng —"], ...list.map((c) => [String(c.id), c.name + " (" + label("channel_type", c.channel_type) + ")"])]), cfg.notify_channel ? String(cfg.notify_channel) : "", { disabled: ro ? true : null });
     const zaloId = h("input", { id: "notify_zalo_user_id", value: cfg.notify_zalo_user_id || "", placeholder: "Mã Zalo của chủ, nhìn từ tài khoản gửi", disabled: ro ? true : null });
     const zaloOn = box("zalo_enabled", "Gửi cảnh báo qua Zalo", cfg.zalo_enabled);
     const cap = h("input", { id: "daily_zalo_cap", type: "number", min: "1", max: "100", value: cfg.daily_zalo_cap, disabled: ro ? true : null });
     const target = cfg.target.configured
-      ? h("div", { class: "banner ok", text: "Cảnh báo Zalo sẽ gửi từ kênh “" + cfg.target.channel_name + "”" + (cfg.target.from_crs ? " (đang dùng cài đặt báo lead CRS)." : ".") })
+      ? h("div", { class: "banner ok", text: "Cảnh báo Zalo sẽ gửi từ kênh “" + cfg.target.channel_name + "”" + (cfg.target.from_crs ? " (đang dùng cài đặt báo khách tiềm năng)." : ".") })
       : h("div", { class: "banner warn", text: "Chưa chọn tài khoản gửi cảnh báo Zalo. Cảnh báo vẫn hiện trong trang và trên trình duyệt." });
     const save = h("button", { class: "btn primary", text: "Lưu", disabled: ro ? true : null });
     save.addEventListener("click", async () => {

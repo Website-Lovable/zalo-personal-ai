@@ -30,7 +30,7 @@ async function contactPeopleList() {
         c.consent_status && c.consent_status !== "unknown" ? chip(label("consent", c.consent_status), c.has_consent ? "ok" : "danger") : null),
       contactNickLine(c));
   return searchableList({
-    placeholder: "Tìm theo tên, mã Zalo, mã CRS…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
+    placeholder: "Tìm theo tên, mã Zalo, mã khách…", query: () => contactQuery, setQuery: (q) => { contactQuery = q; },
     url: (q) => "/api/contacts/" + (q ? "?search=" + encodeURIComponent(q) : ""),
     row, emptyText: (q) => (q ? "Không tìm thấy liên hệ." : "Chưa có liên hệ."),
   });
@@ -62,14 +62,14 @@ async function viewContact(id) {
         contactNickLine(c),
         h("dl", { class: "kv" },
           h("dt", { text: "Phân khúc" }), h("dd", { text: label("segment", c.segment) }),
-          h("dt", { text: "Mã khách CRS" }), h("dd", { text: c.crs_customer_id || "—" }),
-          h("dt", { text: "NV phụ trách" }), h("dd", { text: c.owner_staff_ref || "—" }),
+          h("dt", { text: "Mã khách bên phần mềm quản lý khách" }), h("dd", { text: c.crs_customer_id || "—" }),
+          h("dt", { text: "NV phụ trách" }), h("dd", { text: c.owner_staff_name || c.owner_staff_ref || "—" }),
           h("dt", { text: "Đồng ý lúc" }), h("dd", { text: fmtTime(c.consent_at) + (c.consent_source ? " (" + label("consent_source", c.consent_source) + ")" : "") }),
           h("dt", { text: "Đã nhắn trước" }), h("dd", { text: c.has_messaged_first ? "Có" : "Chưa" }))),
       h("div", { class: "card" },
         field("Tên hiển thị", name), field("Quan hệ", rel), field("Quyền trả lời", perm), field("Ghi chú quan hệ", notes),
         h("h3", { class: "field", text: "Đồng ý liên hệ (consent)" }),
-        h("p", { class: "muted small", text: "Chỉ đánh dấu “Đồng ý” khi có bằng chứng; luôn ghi nguồn. CRS là nguồn chính, thay đổi ở đây được báo sang CRS khi bật tích hợp." }),
+        h("p", { class: "muted small", text: "Chỉ đánh dấu “Đồng ý” khi có bằng chứng; luôn ghi nguồn. Phần mềm quản lý khách là nguồn chính, thay đổi ở đây được báo sang CRS khi bật tích hợp." }),
         field("Trạng thái", consent), field("Nguồn", source),
         readOnly ? h("p", { class: "muted small", text: "Bạn chỉ có quyền xem." }) : h("div", { class: "field" }, save)),
       contactGroupsCard(Number(id), groups.results),

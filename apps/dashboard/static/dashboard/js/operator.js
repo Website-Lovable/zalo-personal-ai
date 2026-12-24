@@ -17,14 +17,21 @@ async function viewOperator() {
     const inEmail = h("input", { id: "op_email", type: "email", placeholder: "owner@example.com (tuỳ chọn)" });
     const inPass = h("input", { id: "op_password", type: "password", placeholder: "Tối thiểu 8 ký tự" });
     const selTier = select("op_tier", { basic: "Base (miễn phí)", pro: "Pro", enterprise: "Enterprise" }, "basic");
+    // Đợt A: a paying customer's plan is never changed by a stray click on a dropdown.
+    // Choosing only stages the change; it takes the "Lưu gói" button and a confirmation.
     const tierCell = (t) => {
-      const sel = select("tier_" + t.id, { basic: "Base", pro: "Pro", enterprise: "Enterprise" }, t.tier, { "aria-label": "Gói của " + t.name });
-      sel.addEventListener("change", async () => {
-        if (!await askConfirm(`Đổi gói của “${t.name}” sang ${sel.options[sel.selectedIndex].text}?\n\nChỉ đổi sau khi đã xác nhận thanh toán.`)) { sel.value = t.tier; return; }
+      const sel = select("tier_" + t.id, { basic: "Base", pro: "Pro", enterprise: "Enterprise" }, t.tier, { "aria-label": "Gói của " + t.name, class: "tier-select" });
+      const save = h("button", { class: "btn small primary hidden", id: "tier-save-" + t.id, text: "Lưu gói", "aria-label": "Lưu gói mới cho " + t.name });
+      const sync = () => save.classList.toggle("hidden", sel.value === t.tier);
+      sel.addEventListener("change", sync);
+      save.addEventListener("click", async () => {
+        const name = sel.options[sel.selectedIndex].text;
+        if (!await askConfirm(`Đổi gói của “${t.name}” từ ${TIER_NAME[t.tier] || t.tier} sang ${name}?\n\nViệc này đổi số tiền khách phải trả và hạn mức của họ. Chỉ đổi sau khi đã xác nhận thanh toán.`, { okText: "Đổi gói" })) { sel.value = t.tier; sync(); return; }
         try { await api(`/api/operator/tenants/${t.id}/`, { method: "PATCH", body: { tier: sel.value } }); toast("Đã đổi gói."); viewOperator(); }
-        catch (e) { toast(e.message, "error"); sel.value = t.tier; }
+        catch (e) { toast(e.message, "error"); sel.value = t.tier; sync(); }
       });
-      return h("td", {}, sel, t.requested_tier ? h("div", {}, chip("Yêu cầu: " + ({ pro: "Pro", enterprise: "Enterprise" }[t.requested_tier] || t.requested_tier), "warn")) : null,
+      return h("td", { "data-label": "Gói", class: "tier-cell" }, h("div", { class: "row" }, sel, save),
+        t.requested_tier ? h("div", {}, chip("Yêu cầu: " + ({ pro: "Pro", enterprise: "Enterprise" }[t.requested_tier] || t.requested_tier), "warn")) : null,
         t.self_signup ? h("div", { class: "muted small", text: "Tự đăng ký" }) : null);
     };
     // Disable = soft: users cannot log in and the AI stops replying, data and Zalo sessions are kept.
@@ -51,15 +58,19 @@ async function viewOperator() {
       try { await enterImpersonation(t); }
       catch (e) { toast(e.message, "error"); }
     };
+    // Đợt A: "Xóa" no longer stands next to the everyday buttons — it lives behind a fold.
     const actionsCell = (t) => t.protected
-      ? h("td", { class: "muted small", text: "Tài khoản quản trị" })
-      : h("td", {}, h("div", { class: "row" },
+      ? h("td", { class: "muted small", "data-label": "Thao tác", text: "Tài khoản quản trị" })
+      : h("td", { "data-label": "Thao tác" }, h("div", { class: "row" },
           t.is_active
             ? h("button", { class: "btn small ghost", text: "Vô hiệu hóa", "aria-label": "Vô hiệu hóa " + t.name, onclick: () => setActive(t, false) })
             : h("button", { class: "btn small", text: "Kích hoạt lại", "aria-label": "Kích hoạt lại " + t.name, onclick: () => setActive(t, true) }),
           h("button", { class: "btn small ghost", text: "Xem với tư cách khách", "aria-label": "Xem giao diện của " + t.name + " với tư cách khách", onclick: () => viewAs(t) }),
-          h("a", { class: "btn small ghost", href: `#/operator/tenants/${t.id}/skills`, text: "Kỹ năng AI", "aria-label": "Kỹ năng AI của " + t.name }),
-          h("button", { class: "btn small ghost danger-text", text: "Xóa", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) })));
+          h("a", { class: "btn small ghost", href: `#/operator/tenants/${t.id}/skills`, text: "Kỹ năng AI", "aria-label": "Kỹ năng AI của " + t.name })),
+        h("details", { class: "danger-zone small", id: "danger-" + t.id },
+          h("summary", { text: "Thao tác nguy hiểm" }),
+          h("div", { class: "row" },
+            h("button", { class: "btn small danger", text: "Xóa hẳn tài khoản này", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) }))));
     const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
     const createForm = h("form", { class: "stack" },
       field("Tên tổ chức / doanh nghiệp", inTenant),
@@ -95,16 +106,18 @@ async function viewOperator() {
       h("div", { class: "card" },
         h("h2", { text: "Danh sách tenants" }),
         h("p", { class: "muted small", text: "Hiển thị " + rows.length + "/" + data.count + " tenants." }),
+        // Đợt A: "stack-table" turns every row into a card on a phone, labels and all, so the
+        // action buttons can no longer fall off the right-hand edge of the screen.
         h("div", { class: "table-wrap" },
-          h("table", { class: "data-table" },
+          h("table", { class: "data-table stack-table", id: "tenants-table" },
             h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Liên hệ" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }), h("th", { text: "Thao tác" }))),
             h("tbody", {}, ...rows.map((t) => h("tr", {},
-              h("td", {}, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
-              h("td", {}, h("span", { text: t.owner_name || "—" }), t.owner_phone ? h("br", {}) : null, t.owner_phone ? h("span", { class: "muted small", text: t.owner_phone }) : null, t.owner_email ? h("br", {}) : null, t.owner_email ? h("span", { class: "muted small", text: t.owner_email }) : null),
+              h("td", { class: "row-title" }, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
+              h("td", { "data-label": "Liên hệ" }, h("span", { text: t.owner_name || "—" }), t.owner_phone ? h("br", {}) : null, t.owner_phone ? h("span", { class: "muted small", text: t.owner_phone }) : null, t.owner_email ? h("br", {}) : null, t.owner_email ? h("span", { class: "muted small", text: t.owner_email }) : null),
               tierCell(t),
-              h("td", { text: t.channels }), h("td", { text: t.users }),
-              h("td", { class: "muted small", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
-              h("td", {}, t.is_active ? chip("Active", "ok") : chip("Đã vô hiệu hóa", "danger")),
+              h("td", { "data-label": "Kênh", text: t.channels }), h("td", { "data-label": "Người dùng", text: t.users }),
+              h("td", { class: "muted small", "data-label": "Ngày tạo", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
+              h("td", { "data-label": "Trạng thái" }, t.is_active ? chip("Đang dùng", "ok") : chip("Đã vô hiệu hóa", "danger")),
               actionsCell(t)))))),
       payments));
   });
@@ -171,18 +184,25 @@ async function viewOperatorHealth() {
     const m = d.machines, b = d.backup, sc = d.sidecar;
     const line = (title, lv, text) => h("div", { class: "list-item row", "data-level": lv },
       h("strong", { class: "grow", text: title }), h("span", { class: "small", text }), levelChip(lv));
+    // Đợt A: an incident card is a way in, not a dead end — it opens that customer on
+    // Theo dõi and offers to read the health numbers again.
     const tenants = d.tenants.length
-      ? h("div", { class: "list" }, d.tenants.map((t) => h("div", { class: "list-item" },
+      ? h("div", { class: "list" }, d.tenants.map((t) => h("div", { class: "card list-item", "data-level": "bad" },
           h("div", { class: "row spread" }, h("strong", { text: t.name }), t.failed_24h ? chip(t.failed_24h + " tin lỗi 24h", "warn") : null),
-          ...t.channels_down.map((c) => h("p", { class: "small", text: "• " + c.name + ": " + c.problem })))))
+          ...t.channels_down.map((c) => h("p", { class: "small", text: "• " + c.name + ": " + c.problem + (c.since ? " (từ " + fmtTime(c.since) + ")" : "") })),
+          h("div", { class: "row" },
+            h("a", { class: "btn small", href: "#/operator/monitor?q=" + encodeURIComponent(t.slug || t.name), text: "Mở khách này" }),
+            h("button", { class: "btn small ghost", text: "Kiểm tra lại", onclick: () => viewOperatorHealth() })))))
       : empty("Không có tài khoản nào đang có kênh hỏng hoặc tin lỗi.");
+    const machineName = m.node_named ? (m.leader || "không có") : (m.leader ? "Máy này (chưa đặt tên trong cấu hình)" : "không có");
     return h("div", { class: "stack" },
       operatorTabs("health"),
       h("div", { class: "card stack" },
-        h("h2", { text: "Dịch vụ chung" }),
+        h("div", { class: "row spread" }, h("h2", { text: "Dịch vụ chung" }),
+          h("button", { class: "btn small ghost", id: "op-health-refresh", text: "Kiểm tra lại", onclick: () => viewOperatorHealth() })),
         h("div", { class: "list" },
-          line("Máy đang phục vụ", m.level, (m.leader || "không có") + (m.cluster ? " · chế độ hai máy" : " · một máy")),
-          line("Bộ xử lý nền (worker/beat)", m.worker_level, m.worker_seconds === null ? "chưa thấy hoạt động" : "báo cách đây " + m.worker_seconds + " giây"),
+          line("Máy đang phục vụ", m.level, machineName + (m.cluster ? " · chế độ hai máy" : " · một máy")),
+          line("Bộ xử lý nền (chạy việc theo lịch)", m.worker_level, m.worker_seconds === null ? "chưa thấy hoạt động" : "báo cách đây " + m.worker_seconds + " giây"),
           line("Bộ kết nối Zalo cá nhân", sc.level, sc.level === "off" ? "không dùng" : sc.reachable ? sc.sessions + " phiên" + (sc.active === false ? " · dự phòng" : "") : "không liên lạc được"),
           line("Sao lưu gần nhất", b.level, b.at ? ago(b.at) : "chưa ghi nhận")),
         h("p", { class: "muted small", text: m.standby_note })),
@@ -192,13 +212,15 @@ async function viewOperatorHealth() {
 
 // --- Operator Console › Theo dõi khách thuê (tenant monitoring) --------------------------
 const MON_LEVEL = { bad: ["Sự cố", "danger"], warn: ["Chú ý", "warn"], idle: ["Không hoạt động", ""], ok: ["Tốt", "ok"], off: ["Đã tắt", ""] };
-async function viewOperatorMonitor() {
+async function viewOperatorMonitor(q) {
   current = null;
   await page("Quản trị nền tảng", async () => {
     const data = await api("/api/ops/tenants/");
     const sm = data.summary;
     const filterSel = select("mon_filter", { "": "Tất cả (" + sm.total + ")", bad: "Sự cố (" + (sm.bad || 0) + ")", warn: "Chú ý (" + (sm.warn || 0) + ")", idle: "Không hoạt động (" + (sm.idle || 0) + ")", ok: "Tốt (" + (sm.ok || 0) + ")", off: "Đã tắt (" + (sm.off || 0) + ")" }, "", { "aria-label": "Lọc theo trạng thái" });
-    const search = h("input", { type: "search", placeholder: "Tìm tên / slug", "aria-label": "Tìm khách thuê" });
+    // Đợt A: "#/operator/monitor?q=..." opens straight on one customer, so the incident
+    // card on the Sức khỏe tab leads somewhere.
+    const search = h("input", { type: "search", value: q ? decodeURIComponent(q) : "", placeholder: "Tìm tên / mã", "aria-label": "Tìm khách thuê" });
     const body = h("div", {});
     const renderList = () => {
       let rows = data.results;
