@@ -1,0 +1,26 @@
+{% extends "dashboard/legal_base.html" %}
+{% block title %}Chính sách bảo mật{% endblock %}
+{% block heading %}Chính sách bảo mật{% endblock %}
+{% block body %}
+<h2>1. Dữ liệu chúng tôi lưu</h2>
+<ul>
+  <li>Thông tin tài khoản: họ tên, email, số điện thoại, tên doanh nghiệp, tên đăng nhập. Mật khẩu chỉ lưu dạng mã hóa một chiều.</li>
+  <li>Dữ liệu Zalo của các kênh bạn kết nối: tên hiển thị của người nhắn, nội dung tin nhắn, ảnh và tệp khách gửi, ghi chú nội bộ của bạn.</li>
+  <li>Mã kết nối Zalo, được mã hóa trước khi lưu.</li>
+  <li>Nhật ký thao tác trong ứng dụng, gồm thời điểm và địa chỉ IP.</li>
+</ul>
+<h2>2. Dùng để làm gì</h2>
+<p>Để soạn và gửi trả lời theo cài đặt của bạn, hiện thống kê cho bạn, gửi email về tài khoản và giữ an toàn hệ thống. Chúng tôi không bán dữ liệu của bạn hoặc của khách hàng bạn.</p>
+<h2>3. Bên xử lý dữ liệu thay chúng tôi</h2>
+<ul>
+  <li>Nội dung hội thoại cần để soạn câu trả lời được gửi tới nhà cung cấp mô hình AI Claude (Anthropic), máy chủ đặt ngoài Việt Nam.</li>
+  <li>Khi bật kỹ năng chuyển giọng nói thành chữ, tạo ảnh hoặc tạo nhạc, nội dung tương ứng được gửi tới nhà cung cấp của kỹ năng đó.</li>
+  <li>Thanh toán trực tuyến do cổng OnePay xử lý. Chúng tôi không nhận và không lưu số thẻ.</li>
+</ul>
+<h2>4. Tách biệt và an toàn</h2>
+<p>Dữ liệu của mỗi khách hàng được tách riêng, khách hàng này không xem được dữ liệu của khách hàng khác. Người vận hành có thể xem giao diện của bạn ở chế độ chỉ đọc để hỗ trợ, và mỗi lần xem đều được ghi nhật ký.</p>
+<h2>5. Trách nhiệm của bạn với khách của mình</h2>
+<p>Bạn là bên quyết định việc dùng dữ liệu khách nhắn cho bạn. Bạn cần cho khách biết tin nhắn có thể do trợ lý AI trả lời, và ngừng liên hệ khi khách rút lại đồng ý.</p>
+<h2>6. Quyền của bạn</h2>
+<p>Bạn được xem và sửa thông tin của mình trong Cài đặt. Bạn có thể yêu cầu nhận bản sao dữ liệu hoặc xóa toàn bộ tài khoản bằng cách liên hệ theo thông tin bên dưới. Yêu cầu xóa không thể hoàn tác.</p>
+{% endblock %}

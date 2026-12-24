@@ -146,7 +146,10 @@ def approve(
             raise ApprovalError("Liên hệ này không được phép nhận tin.") from exc
         except (SendFailed, FeatureDisabledError) as exc:
             error = str(exc)[:500]
-            _back_to_pending(item, error)
+            reason, shown = error, f"Zalo không nhận tin: {error}"
+            if isinstance(exc, SendFailed):
+                reason, shown = exc.reason, exc.for_person
+            _back_to_pending(item, reason[:500])
             log_action(
                 "approval.send_failed",
                 obj=item,
@@ -154,7 +157,7 @@ def approve(
                 request=request,
                 changes={"error": error, "retry_after": getattr(exc, "retry_after", None)},
             )
-            raise ApprovalError(f"Zalo không nhận tin: {error}", status=502) from exc
+            raise ApprovalError(shown, status=502) from exc
         if result.message is not None:
             Message.objects.filter(pk=result.message.pk).update(
                 was_approved=True, approved_by=user, ai_confidence=item.ai_confidence

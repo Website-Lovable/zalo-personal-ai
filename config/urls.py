@@ -46,6 +46,8 @@ from apps.dashboard.views import (
     StatsView,
     app_shell,
     landing,
+    privacy,
+    terms,
 )
 from apps.gifts.views import GiftProgrammeView, weekly_approval
 from apps.groups.views import GroupReplyDraftViewSet, ZaloGroupViewSet
@@ -147,6 +149,8 @@ urlpatterns = [
         name="operator-tenant-skills",
     ),
     path("landing/", landing, name="landing"),
+    path("dieu-khoan/", terms, name="terms"),
+    path("bao-mat/", privacy, name="privacy"),
     path("api/dashboard/onboarding/", OnboardingView.as_view(), name="dashboard-onboarding"),
     path("api/dashboard/preferences/", PreferencesView.as_view(), name="dashboard-preferences"),
     path("api/dashboard/stats/", StatsView.as_view(), name="dashboard-stats"),

@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.billing.views import OperatorPaymentsView
 
-from . import password_reset, signup, views
+from . import password_reset, profile, signup, views
 
 router = DefaultRouter()
 router.register("users", views.UserViewSet, basename="user")
@@ -19,6 +19,7 @@ auth_urlpatterns = [
     path("refresh-token/", views.RefreshTokenView.as_view(), name="auth-refresh"),
     path("logout/", views.LogoutView.as_view(), name="auth-logout"),
     path("me/", views.MeView.as_view(), name="auth-me"),
+    path("change-password/", profile.ChangePasswordView.as_view(), name="auth-change-password"),
     path("invite/<uuid:token>/", views.AcceptInviteView.as_view(), name="auth-accept-invite"),
     path(
         "password-reset/",

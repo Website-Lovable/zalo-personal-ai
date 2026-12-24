@@ -11,11 +11,12 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission
+from common.api_input import int_param
 from common.audit import client_ip
 from common.limits import PAID_TIERS
 from common.tenancy import get_request_tenant
 
-from . import services
+from . import services, trial
 from .models import PaymentOrder
 from .onepay import IPN_BAD, IPN_OK
 
@@ -86,10 +87,29 @@ class BillingStatusView(APIView):
                 "provider": "onepay",
                 "month_options": list(settings.BILLING_MONTH_OPTIONS),
                 "tier": tenant.subscription_tier,
-                "paid_until": info.get("paid_until") if info.get("auto_expire") else None,
+                "paid_until": info.get("paid_until")
+                if info.get("auto_expire") and not info.get("trial")
+                else None,
                 "grace_days": settings.BILLING_GRACE_DAYS,
+                "trial": trial.state(tenant),
             }
         )
+
+
+class StartTrialView(APIView):
+    """Owner starts the free trial (once per tenant, only from the free plan)."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    read_role = "owner"
+    write_role = "owner"
+
+    @extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+    def post(self, request):
+        try:
+            tenant = trial.start(get_request_tenant(request), user=request.user, request=request)
+        except trial.TrialNotAvailable as exc:
+            raise ValidationError({"detail": str(exc)}) from None
+        return Response(trial.state(tenant))
 
 
 class CheckoutView(APIView):
@@ -207,11 +227,8 @@ class OperatorPaymentsView(APIView):
                 | Q(tenant__name__icontains=q)
                 | Q(tenant__slug__icontains=q)
             )
-        try:
-            limit = max(1, min(int(request.query_params.get("page_size", 50)), 200))
-            offset = max(0, int(request.query_params.get("offset", 0)))
-        except ValueError:
-            raise ValidationError({"detail": "Tham số phân trang không hợp lệ."}) from None
+        limit = int_param(request, "page_size", 50, low=1, high=200)
+        offset = int_param(request, "offset", 0)
         summary = PaymentOrder.objects.aggregate(
             total=Count("id"),
             paid=Count("id", filter=Q(status="paid")),

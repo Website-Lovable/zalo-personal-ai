@@ -345,7 +345,12 @@ def report(tenant, *, staff: bool) -> dict:
         side = {**side, "level": "ok" if side["level"] == "ok" else "warn"}
     mach = machines()
     back = backup()
-    platform_level = worst([side["level"] if has_personal else "ok", mach["level"], back["level"]])
+    platform = [side["level"] if has_personal else "ok", mach["level"]]
+    if staff:
+        # A late backup is the platform's own job; a customer can do nothing about it and their
+        # service still works, so it must not turn their page yellow or red.
+        platform.append(back["level"])
+    platform_level = worst(platform)
     blocks = {
         "channels": {
             "level": worst(r["level"] for r in channels) if channels else "warn",

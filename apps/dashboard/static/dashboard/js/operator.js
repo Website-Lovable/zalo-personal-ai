@@ -21,16 +21,18 @@ async function viewOperator() {
     // Choosing only stages the change; it takes the "Lưu gói" button and a confirmation.
     const tierCell = (t) => {
       const sel = select("tier_" + t.id, { basic: "Base", pro: "Pro", enterprise: "Enterprise" }, t.tier, { "aria-label": "Gói của " + t.name, class: "tier-select" });
-      const save = h("button", { class: "btn small primary hidden", id: "tier-save-" + t.id, text: "Lưu gói", "aria-label": "Lưu gói mới cho " + t.name });
-      const sync = () => save.classList.toggle("hidden", sel.value === t.tier);
+      const save = h("button", { class: "btn small primary hidden", id: "tier-save-" + t.id, text: t.trial && t.trial.active ? "Chốt gói đã mua" : "Lưu gói", "aria-label": "Lưu gói mới cho " + t.name });
+      const sync = () => save.classList.toggle("hidden", sel.value === t.tier && !(t.trial && t.trial.active));
       sel.addEventListener("change", sync);
       save.addEventListener("click", async () => {
         const name = sel.options[sel.selectedIndex].text;
-        if (!await askConfirm(`Đổi gói của “${t.name}” từ ${TIER_NAME[t.tier] || t.tier} sang ${name}?\n\nViệc này đổi số tiền khách phải trả và hạn mức của họ. Chỉ đổi sau khi đã xác nhận thanh toán.`, { okText: "Đổi gói" })) { sel.value = t.tier; sync(); return; }
+        if (!await askConfirm((sel.value === t.tier ? `Chốt gói ${name} cho “${t.name}”, không còn là dùng thử?` : `Đổi gói của “${t.name}” từ ${TIER_NAME[t.tier] || t.tier} sang ${name}?`) + `\n\nViệc này đổi số tiền khách phải trả và hạn mức của họ. Chỉ đổi sau khi đã xác nhận thanh toán.`, { okText: "Đổi gói" })) { sel.value = t.tier; sync(); return; }
         try { await api(`/api/operator/tenants/${t.id}/`, { method: "PATCH", body: { tier: sel.value } }); toast("Đã đổi gói."); viewOperator(); }
         catch (e) { toast(e.message, "error"); sel.value = t.tier; sync(); }
       });
+      sync();
       return h("td", { "data-label": "Gói", class: "tier-cell" }, h("div", { class: "row" }, sel, save),
+        t.trial && t.trial.active ? h("div", {}, chip("Dùng thử, còn " + t.trial.days_left + " ngày", "info")) : null,
         t.requested_tier ? h("div", {}, chip("Yêu cầu: " + ({ pro: "Pro", enterprise: "Enterprise" }[t.requested_tier] || t.requested_tier), "warn")) : null,
         t.self_signup ? h("div", { class: "muted small", text: "Tự đăng ký" }) : null);
     };

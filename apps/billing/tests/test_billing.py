@@ -97,7 +97,10 @@ def test_plans_have_vnd_prices(settings):
         "pro": (499000, "499.000đ/tháng"),
         "enterprise": (1199000, "1.199.000đ/tháng"),
     }
-    assert data["online_payment"] is True
+    # The public page must not promise card payment while the gateway is only the sandbox.
+    assert data["online_payment"] is False
+    settings.ONEPAY_MODE = "live"
+    assert APIClient().get("/api/auth/plans/").json()["online_payment"] is True
 
 
 # --- Checkout ----------------------------------------------------------------------------

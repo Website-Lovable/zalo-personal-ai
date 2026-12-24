@@ -116,7 +116,7 @@ class ConversationViewSet(TenantScopedViewSet):
                 changes={"error_code": exc.code, "error": str(exc)[:200]},
                 request=request,
             )
-            return Response({"detail": f"Zalo không nhận tin: {exc}"}, status=502)
+            return Response({"detail": exc.for_person}, status=502)
         if result.pending is not None:
             log_action("message.reply_queued", obj=result.pending, request=request)
             return Response({"detail": "Đã đưa vào hộp 'Chờ chủ gửi'."}, status=202)

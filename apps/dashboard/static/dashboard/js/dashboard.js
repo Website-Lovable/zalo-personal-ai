@@ -6,10 +6,11 @@
 async function viewDashboard() {
   current = { live: () => viewDashboard() };
   await page("Hôm nay", async () => {
-    const [stats, data, activity, onboarding, healthBanner, quota] = await Promise.all([
+    const [stats, data, activity, onboarding, healthBanner, quota, billing] = await Promise.all([
       api("/api/dashboard/stats/"), api("/api/dashboard/analytics/?days=7"), api("/api/dashboard/activity/?limit=15"),
       api("/api/ops/onboarding/").catch(() => null), healthStrip(),
       can("admin") ? api("/api/ops/quota/").catch(() => null) : Promise.resolve(null),
+      can("admin") ? api("/api/billing/status/").catch(() => null) : Promise.resolve(null),
     ]);
     setStats(stats);
     // `help` says in one line what the number counts and where it is counted from.
@@ -34,10 +35,12 @@ async function viewDashboard() {
              (stats.pending_approvals - stats.pending_escalations) ? (stats.pending_approvals - stats.pending_escalations) + " tin chờ duyệt" : null,
              stats.pending_owner_sends ? stats.pending_owner_sends + " tin chủ tự gửi" : null,
              stats.pending_group_drafts ? stats.pending_group_drafts + " tin nhóm" : null].filter(Boolean).join(" · ")
-          : "AI đang tự trả lời. Việc mới sẽ hiện ở đây." })),
+          : stats.emergency_stop ? "AI đang dừng, không tự trả lời khách."
+            : stats.channels_active ? "AI đang trực trên " + stats.channels_active + " kênh Zalo. Việc mới sẽ hiện ở đây."
+              : "Chưa có kênh Zalo nào đang chạy nên AI chưa trả lời ai." })),
       h("span", { class: "muted", text: "›" }));
     // "Cần làm ngay" comes first: waiting work, then anything that stops the AI answering.
-    const urgent = [workCard, healthBanner || restricted, healthBanner ? null : idle, quota ? quotaCard(quota, { compact: true }) : null].filter(Boolean);
+    const urgent = [workCard, trialBanner(billing), healthBanner || restricted, healthBanner ? null : idle, quota ? quotaCard(quota, { compact: true }) : null].filter(Boolean);
     return h("div", { class: "stack" },
       h("section", { class: "stack today-now", id: "today-now", "aria-label": "Cần làm ngay" },
         h("h2", { class: "today-now-title", text: work || urgent.length > 1 ? "Cần làm ngay" : "Cần làm ngay: không có việc nào" }), ...urgent),
@@ -80,6 +83,10 @@ function demoSwitch(stats) {
   return h("label", { class: "card demo-toggle small muted", for: "show-demo", title: "Dữ liệu demo là dữ liệu mẫu chạy thử, luôn tách khỏi khách thật." }, box, h("span", { text: "Hiện dữ liệu demo (mặc định ẩn)" }));
 }
 
+// Half of an odd maximum is not a whole number of messages: leave that line unlabelled instead
+// of printing a rounded value twice ("1 1 0").
+const axisLabel = (max, i) => { const v = max * (1 - i / 2); return Number.isInteger(v) || max >= 10 ? String(Math.round(v)) : ""; };
+
 function messageChart(data) {
   const W = 320, H = 150, pad = 22, n = data.days.length;
   const series = [["inbound", "var(--muted)", "Tin đến"], ["ai_sent", "var(--primary)", "AI tự gửi"], ["approved_sent", "var(--ok)", "Đã duyệt gửi"]];
@@ -89,7 +96,7 @@ function messageChart(data) {
   for (let i = 0; i <= 2; i++) {
     const y = 8 + ((H - 30) * i) / 2;
     svg.append(s("line", { x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border)" }));
-    svg.append(s("text", { x: 0, y: y + 3 }, String(Math.round(max * (1 - i / 2)))));
+    svg.append(s("text", { x: 0, y: y + 3 }, axisLabel(max, i)));
   }
   data.days.forEach((day, i) => {
     series.forEach(([key, color], j) => {
@@ -114,7 +121,7 @@ function lineChart(days, series) {
   for (let i = 0; i <= 2; i++) {
     const y = 8 + ((H - 25) * i) / 2;
     svg.append(s("line", { x1: pad, x2: W, y1: y, y2: y, stroke: "var(--border)" }));
-    svg.append(s("text", { x: 0, y: y + 3 }, String(Math.round(max * (1 - i / 2)))));
+    svg.append(s("text", { x: 0, y: y + 3 }, axisLabel(max, i)));
   }
   const xOf = (i) => pad + (i + 0.5) * (W - pad) / n;
   const yOf = (v) => 8 + (H - 25) * (1 - v / max);

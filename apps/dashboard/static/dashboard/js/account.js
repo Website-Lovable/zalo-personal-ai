@@ -11,6 +11,53 @@ const deleteUserButton = (u, after) => canDeleteUser(u) ? h("button", { class: "
   catch (e) { toast(e.message, "error"); }
 } }) : null;
 
+// "Thông tin của bạn": every signed-in person, whatever the role, manages the own account here.
+function myProfileCard() {
+  const me = state.me;
+  // One box, stored like at signup: the first word, then the rest, so the name reads in order.
+  const full = h("input", { id: "me_name", value: [me.first_name, me.last_name].filter(Boolean).join(" "), maxlength: "150", autocomplete: "name" });
+  const phone = h("input", { id: "me_phone", type: "tel", value: me.phone || "", autocomplete: "tel" });
+  const email = h("input", { id: "me_email", type: "email", value: me.email || "", autocomplete: "email" });
+  const pass = h("input", { id: "me_email_password", type: "password", autocomplete: "current-password" });
+  const passBox = h("div", { class: "hidden" }, pwField("Mật khẩu hiện tại (cần khi đổi email)", pass));
+  const changed = () => email.value.trim().toLowerCase() !== (me.email || "").toLowerCase();
+  email.addEventListener("input", () => passBox.classList.toggle("hidden", !changed()));
+  const save = h("button", { class: "btn primary", type: "submit", text: "Lưu thông tin" });
+  const form = h("form", { class: "stack" },
+    field("Họ và tên", full), field("Số điện thoại", phone), field("Email (nhận liên kết khi quên mật khẩu)", email), passBox, h("div", { class: "row" }, save));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); save.disabled = true;
+    const [first, ...rest] = full.value.trim().split(/\s+/);
+    const body = { first_name: first || "", last_name: rest.join(" "), phone: phone.value.trim() };
+    if (changed()) { body.email = email.value.trim(); body.current_password = pass.value; }
+    try { state.me = { ...state.me, ...await api("/api/auth/me/", { method: "PATCH", body }) }; toast("Đã lưu thông tin của bạn."); viewSettingsAccount(); }
+    catch (e) { toast(e.message, "error"); save.disabled = false; }
+  });
+  return h("div", { class: "card stack", id: "my-profile" }, h("h2", { text: "Thông tin của bạn" }),
+    h("p", { class: "muted small", text: "Tên đăng nhập: " + me.username + " · " + label("role", me.role) }), form);
+}
+function changePasswordCard() {
+  const old = h("input", { id: "cp_old", type: "password", autocomplete: "current-password", required: true });
+  const pass = h("input", { id: "cp_new", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const again = h("input", { id: "cp_again", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
+  const err = h("div", { class: "banner danger small hidden", role: "alert" });
+  const btn = h("button", { class: "btn primary", type: "submit", text: "Đổi mật khẩu" });
+  const form = h("form", { class: "stack" }, pwField("Mật khẩu hiện tại", old), pwField("Mật khẩu mới (tối thiểu 8 ký tự)", pass), pwField("Nhập lại mật khẩu mới", again), err, h("div", { class: "row" }, btn));
+  const fail = (text) => { err.textContent = text; err.classList.remove("hidden"); btn.disabled = false; };
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); err.classList.add("hidden");
+    if (pass.value !== again.value) return fail("Hai mật khẩu mới không khớp.");
+    btn.disabled = true;
+    try {
+      const r = await api("/api/auth/change-password/", { method: "POST", body: { current_password: old.value, new_password: pass.value } });
+      state.access = r.access; state.refresh = r.refresh; store.set("zai.refresh", r.refresh);
+      toast(r.detail); form.reset(); btn.disabled = false; state.dirty = false;
+    } catch (e) { fail(e.message); }
+    return undefined;
+  });
+  return h("details", { class: "card", id: "change-password" }, h("summary", { text: "Đổi mật khẩu" }), form);
+}
+
 async function viewSettingsAccount() {
   current = null;
   await page("Tài khoản & người dùng", async () => {
@@ -25,7 +72,7 @@ async function viewSettingsAccount() {
     const ref = h("input", { id: "external_ref", value: tenant.external_ref || "", disabled: can("owner") ? null : true });
     const save = h("button", { class: "btn primary block", text: "Lưu" });
     save.addEventListener("click", async () => {
-      try { state.tenant = await api("/api/tenant/", { method: "PATCH", body: { name: name.value, external_ref: ref.value } }); toast("Đã lưu."); } catch (e) { toast(e.message, "error"); }
+      try { state.tenant = await api("/api/tenant/", { method: "PATCH", body: ref.isConnected ? { name: name.value, external_ref: ref.value } : { name: name.value } }); toast("Đã lưu."); } catch (e) { toast(e.message, "error"); }
     });
     const tierLabel = TIER_NAME;
     const online = !!billing.online_payment;
@@ -37,7 +84,10 @@ async function viewSettingsAccount() {
       return h("div", { class: "bar-row" }, h("span", { class: "ellipsis", text: label }), bar, h("span", { class: "num", text: used + "/" + (max || "∞") }));
     };
     return h("div", { class: "stack" },
-      h("div", { class: "card" }, h("h2", { text: "Tài khoản" }), field("Tên", name), field("Mã tổ chức bên phần mềm quản lý khách", ref),
+      myProfileCard(), changePasswordCard(),
+      h("div", { class: "card" }, h("h2", { text: "Tổ chức" }), field("Tên doanh nghiệp / cửa hàng", name),
+        // The CRS code only means something once the platform connected this customer to one.
+        tenant.external_ref || isPlatformStaff() ? field("Mã tổ chức bên phần mềm quản lý khách", ref) : null,
         can("owner") ? save : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được sửa." })),
       h("div", { class: "card" }, h("h2", { text: "Gói dịch vụ" }),
         h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(((catalog.plans.find((p) => p.code === plan.tier) || {}).price_label) || (plan.tier === "basic" ? "Miễn phí" : ""), plan.tier === "basic" ? "" : "ok"),
@@ -46,7 +96,7 @@ async function viewSettingsAccount() {
           online && can("owner") && plan.tier !== "basic" ? h("a", { class: "btn small", style: "margin-left:8px", href: "#/checkout/" + plan.tier, text: "Gia hạn" }) : null) : null,
         h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
       h("a", { class: "btn block primary", id: "plan-link", href: "#/plan", text: "Xem gói, nâng cấp và lịch sử thanh toán" }),
-      users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small" },
+      users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small user-row" },
         h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"), deleteUserButton(u, viewSettingsAccount))))) : null);
   });
 }

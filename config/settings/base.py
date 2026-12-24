@@ -72,6 +72,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "common.api_input.RejectNulMiddleware",  # %00 in a query string -> 400, not a DB crash
     "whitenoise.middleware.WhiteNoiseMiddleware",  # serves the admin UI's static files
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -146,6 +147,12 @@ MEDIA_ROOT = Path(env("MEDIA_ROOT", str(BASE_DIR / "media")))
 
 # --- REST framework / JWT / OpenAPI -------------------------------------------------
 REST_FRAMEWORK = {
+    # Every JSON body of this API is an object; anything else is a 400 (common/api_input.py).
+    "DEFAULT_PARSER_CLASSES": [
+        "common.api_input.ObjectJSONParser",
+        "rest_framework.parsers.FormParser",
+        "rest_framework.parsers.MultiPartParser",
+    ],
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
@@ -169,6 +176,8 @@ REST_FRAMEWORK = {
         "auth_signup_verify": env("THROTTLE_SIGNUP_VERIFY", "20/hour"),
         "plan_upgrade_request": env("THROTTLE_PLAN_UPGRADE_REQUEST", "5/hour"),
         "billing_checkout": env("THROTTLE_BILLING_CHECKOUT", "10/hour"),
+        "auth_change_password": env("THROTTLE_CHANGE_PASSWORD", "10/hour"),
+        "auth_invite": env("THROTTLE_INVITE_ACCEPT", "30/hour"),
         "auth_refresh": env("THROTTLE_AUTH_REFRESH", "30/min"),
         # Forgot password: per client IP, per target e-mail, and for the set-new-password step
         "auth_password_reset": env("THROTTLE_PASSWORD_RESET_IP", "10/hour"),
@@ -200,6 +209,23 @@ SIGNUP_EMAIL_VERIFICATION = env_bool("SIGNUP_EMAIL_VERIFICATION", True)
 SIGNUP_VERIFY_TIMEOUT = int(env("SIGNUP_VERIFY_TIMEOUT_SECONDS", str(3 * 24 * 3600)))
 # Who is told about new signups and Pro/Enterprise upgrade requests (empty = ERROR_EMAIL_TO).
 SIGNUP_NOTIFY_EMAILS = env_list("SIGNUP_NOTIFY_EMAILS") or env_list("ERROR_EMAIL_TO")
+
+# --- Free trial of a paid plan (apps/billing/trial.py) -------------------------------------
+# Every new self-signup gets this many days of SIGNUP_TRIAL_TIER, once per tenant, no card and
+# no automatic charge: when it ends the tenant goes back to the free Base plan. 0 = no trial.
+SIGNUP_TRIAL_DAYS = int(env("SIGNUP_TRIAL_DAYS", "14"))
+SIGNUP_TRIAL_TIER = env("SIGNUP_TRIAL_TIER", "pro")
+if SIGNUP_TRIAL_DAYS < 0 or SIGNUP_TRIAL_TIER not in {"pro", "enterprise"}:
+    raise ImproperlyConfigured("SIGNUP_TRIAL_DAYS must be >= 0, SIGNUP_TRIAL_TIER pro|enterprise")
+
+# --- What customers see about the company behind the service --------------------------------
+# Shown on the landing page, price list, help and legal pages. Empty values are simply not shown.
+SUPPORT_EMAIL = env("SUPPORT_EMAIL", "")
+SUPPORT_PHONE = env("SUPPORT_PHONE", "")
+COMPANY_NAME = env("COMPANY_NAME", "")
+COMPANY_ADDRESS = env("COMPANY_ADDRESS", "")
+# The terms / privacy pages carry a "draft" banner until the owner of the service approved them.
+LEGAL_PAGES_APPROVED = env_bool("LEGAL_PAGES_APPROVED", False)
 
 # --- Online payment (apps/billing, OnePay) ------------------------------------------------
 # Off by default: Pro / Enterprise stay "request an upgrade, operator switches the tier".
@@ -234,7 +260,7 @@ BILLING_ORDER_TTL_MINUTES = int(env("BILLING_ORDER_TTL_MINUTES", "60"))
 SPECTACULAR_SETTINGS = {
     "TITLE": "Zalo Personal AI Assistant API",
     "DESCRIPTION": "Multi-tenant API (Phase 3: AI engine).",
-    "VERSION": "0.2.0",
+    "VERSION": "1.0.0-rc1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {

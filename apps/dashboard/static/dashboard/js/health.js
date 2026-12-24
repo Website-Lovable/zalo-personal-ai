@@ -77,12 +77,14 @@ async function healthStrip() {
   if (!can("admin")) return null;
   let data;
   try { data = await api("/api/ops/health/"); } catch (e) { return null; }
+  // A brand new account has nothing connected yet: the setup card already says what to do.
+  if (!data.channels.items.length && !data.failures.failed) return null;
   const bad = data.channels.items.filter((r) => r.level === "bad");
   if (data.level === "ok" || (data.level === "warn" && !bad.length && !data.failures.failed)) return null;
   const parts = [];
   if (bad.length) parts.push(bad.length + " kênh Zalo không hoạt động (" + bad.map((r) => r.name).join(", ") + ")");
   if (data.failures.failed) parts.push(data.failures.failed + " tin lỗi trong 24 giờ");
-  if (data.platform_level === "bad") parts.push("hệ thống chung có sự cố");
+  if (data.platform_level === "bad") parts.push("dịch vụ chung đang gián đoạn, đội kỹ thuật đang xử lý");
   if (!parts.length) parts.push("có mục cần xem");
   return h("a", { class: "banner " + (data.level === "bad" ? "danger" : "warn"), href: "#/health", id: "health-strip" },
     h("strong", { text: "Sức khỏe hệ thống: " }), h("span", { class: "grow", text: parts.join(" · ") + ". Xem cách khắc phục →" }));
@@ -141,6 +143,10 @@ async function viewHealth() {
       data.staff && b.detail && Object.keys(b.detail).length ? h("p", { class: "muted", text: Object.entries(b.detail).map(([k, v]) => k + ": " + v).join(" · ") }) : null,
       b.note ? h("p", { class: "muted", text: b.note }) : null);
 
+    const serviceBody = h("div", { class: "stack-tight small" },
+      h("p", { text: data.platform_level === "bad" ? "Dịch vụ đang gián đoạn. Đội kỹ thuật đang xử lý, bạn không cần làm gì. Tin khách nhắn vẫn nằm trong Zalo của bạn." : "Dịch vụ đang hoạt động bình thường." }),
+      b.at ? h("p", { class: "muted", text: "Dữ liệu của bạn được sao lưu gần nhất: " + ago(b.at) + "." }) : null);
+
     const alerts = data.alerts.length
       ? h("div", { class: "list health-list" }, data.alerts.map((a) => h("a", { class: "list-item row", href: a.href || "#/health" },
           chip(ALERT_KIND[a.kind] || a.kind, a.kind === "channel_down" ? "danger" : a.kind === "hot_lead" ? "warn" : "info"),
@@ -152,10 +158,12 @@ async function viewHealth() {
       summary,
       block("channels", "Kênh Zalo", data.channels.level, channels),
       block("failures", "Tin lỗi 24 giờ qua", f.level, failures),
-      h("div", { class: "grid-2" },
+      // Servers, connector and backups are run by the platform. A customer only needs to know
+      // whether the service is up and that there is nothing for them to repair.
+      data.staff ? h("div", { class: "grid-2" },
         block("sidecar", "Bộ kết nối Zalo cá nhân", side.level, sidecarBody),
-        block("machines", "Máy chủ", m.level, machineBody)),
-      block("backup", "Sao lưu dữ liệu", b.level, backupBody),
+        block("machines", "Máy chủ", m.level, machineBody)) : block("service", "Dịch vụ chung", data.platform_level, serviceBody),
+      data.staff ? block("backup", "Sao lưu dữ liệu", b.level, backupBody) : null,
       quotaCard(quota),
       h("section", { class: "card stack", id: "health-alerts" },
         h("div", { class: "row spread" }, h("h2", { text: "Cảnh báo khẩn gần đây" }), can("admin") ? h("a", { class: "small", href: "#/settings/alerts", text: "Cài đặt cảnh báo" }) : null),

@@ -63,6 +63,8 @@ function h(tag, attrs, ...children) {
     else if (k === "text") el.textContent = v;
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "value") el.value = v;
+    // The CSP forbids style="" attributes; setting it through the DOM object is allowed.
+    else if (k === "style") el.style.cssText = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
   for (const child of children.flat()) {
@@ -135,6 +137,15 @@ class ApiError extends Error {
     this.data = data;
   }
 }
+// Field names of the API in words, so a form error never starts with "tenant_name: …".
+const FIELD_NAME = {
+  username: "Tên đăng nhập", password: "Mật khẩu", current_password: "Mật khẩu hiện tại", new_password: "Mật khẩu mới",
+  email: "Email", phone: "Số điện thoại", tenant_name: "Tên doanh nghiệp", full_name: "Họ và tên", first_name: "Tên", last_name: "Họ",
+  name: "Tên", title: "Tiêu đề", text: "Nội dung", role: "Vai", tier: "Gói", plan: "Gói", accept_terms: "Điều khoản", url: "Đường dẫn",
+  bot_token: "Mã kết nối bot", channel: "Kênh Zalo", priority: "Độ ưu tiên", keyword_triggers: "Từ khóa", contact_group: "Nhóm liên hệ",
+  time_range_start: "Giờ bắt đầu", time_range_end: "Giờ kết thúc", note: "Ghi chú", industry: "Ngành", months: "Số tháng",
+};
+const NO_FIELD = new Set(["non_field_errors", "status", "is_active", "settings"]);
 function apiMessage(data) {
   if (!data) return "";
   if (typeof data === "string") return data;
@@ -142,7 +153,8 @@ function apiMessage(data) {
   const first = Object.entries(data)[0];
   if (!first) return "";
   const [field, value] = first;
-  return field + ": " + (Array.isArray(value) ? value.join(" ") : typeof value === "object" ? JSON.stringify(value) : value);
+  const text = Array.isArray(value) ? value.map((v) => (typeof v === "object" ? JSON.stringify(v) : v)).join(" ") : typeof value === "object" ? JSON.stringify(value) : String(value);
+  return NO_FIELD.has(field) ? text : (FIELD_NAME[field] || field) + ": " + text;
 }
 
 async function refreshAccess() {
@@ -356,7 +368,7 @@ function shell(title, body) {
     h("a", { class: "btn ghost small search-btn", href: "#/search", title: "Tìm kiếm (phím /)", "aria-label": "Tìm kiếm" }, icon("search")),
     planBar(),
     h("span", { id: "live-dot", class: "live-dot" + (state.live ? " on" : ""), title: "Thông báo trực tiếp" }),
-    h("button", { class: "btn ghost small", onclick: logout, text: state.imp ? "Thoát xem khách" : "Đăng xuất" }));
+    h("button", { class: "btn ghost small" + (state.imp ? "" : " top-logout"), onclick: logout, text: state.imp ? "Thoát xem khách" : "Đăng xuất" }));
   const stop = state.stats && state.stats.emergency_stop
     ? h("div", { class: "banner danger" }, h("strong", { text: "AI đang dừng khẩn cấp." }), h("span", { class: "grow", text: "Không có tin nào được AI tự gửi." }), can("admin") ? h("button", { class: "btn small", onclick: resumeAI, text: "Bật lại AI" }) : null)
     : null;
@@ -382,6 +394,24 @@ function planBar() {
     h("strong", { text: q.tier_name }),
     top ? h("span", { class: "plan-use", text: top.name + " " + fmtNum(top.used) + "/" + fmtNum(top.limit) }) : null,
     level === "ok" ? null : h("span", { class: "plan-up", text: "Nâng cấp" }));
+}
+// Download a file from the API. A plain <a href> cannot be used: the browser would ask for it
+// without the login token and get "401" instead of the file.
+async function downloadFile(path, filename) {
+  const get = () => fetch(path, { headers: { Authorization: "Bearer " + (state.imp ? state.imp.access : state.access) } });
+  let res = await get();
+  if (res.status === 401 && !state.imp && (await refreshAccess())) res = await get();
+  if (!res.ok) {
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    throw new ApiError(res.status, data);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = h("a", { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 async function loadQuota(force) {
   if (!force && Date.now() - quotaLoadedAt < 60000) return;
@@ -470,7 +500,11 @@ function askText(message, defaultValue = "", opts = {}) {
 // --- Generic pieces ----------------------------------------------------------------
 const loading = () => h("div", { class: "stack" }, h("div", { class: "skeleton" }), h("div", { class: "skeleton" }));
 const empty = (text) => h("div", { class: "empty card flat", text });
-const errorBox = (e) => h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message });
+const errorBox = (e) => (e.status === 403 && !e.data?.code
+  ? h("div", { class: "card stack", id: "no-access" }, h("strong", { text: "Trang này không dành cho vai của bạn." }),
+      h("p", { class: "muted small", text: "Vai hiện tại: " + label("role", state.me && state.me.role) + ". Nếu bạn cần dùng trang này, hãy nhờ chủ tài khoản đổi vai." }),
+      h("a", { class: "btn", href: "#/", text: "Về trang Hôm nay" }))
+  : h("div", { class: "banner danger", text: "Không tải được dữ liệu: " + e.message }));
 const chip = (text, kind, attrs) => h("span", { class: "chip " + (kind || ""), text, ...(attrs || {}) });
 // Who is behind a channel: role chip ("Nick quản trị" / "Nick trợ lý (khách)") from the API's identity block.
 const roleChip = (id) => (id && id.role_label ? chip(id.role_label, id.role === "assistant" ? "warn" : "info") : null);

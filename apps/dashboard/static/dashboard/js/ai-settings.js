@@ -228,7 +228,7 @@ async function aiTabTry() {
         h("div", { class: "messages try-preview" }, h("div", { class: "bubble in", text: text.value.trim() }), h("div", { class: "bubble out", text: r.draft || "(không nhắn chữ)" })),
         extras.length ? h("div", { class: "small", text: "Kèm theo: " + extras.join(", ") }) : null,
         r.reasons_text && r.reasons_text.length ? h("div", {}, h("div", { class: "muted small", text: "Vì sao:" }), h("ul", { class: "small" }, r.reasons_text.map((t) => h("li", { text: t })))) : null,
-        h("p", { class: "muted small", text: "Thử nghiệm: không lưu, không gửi cho ai." + (r.model ? " Mô hình: " + r.model : "") })));
+        h("p", { class: "muted small", text: "Thử nghiệm: không lưu, không gửi cho ai." + (r.model && isPlatformStaff() ? " Mô hình: " + r.model : "") })));
     } catch (e) { out.replaceChildren(errorBox(e)); }
     ask.disabled = false;
   };

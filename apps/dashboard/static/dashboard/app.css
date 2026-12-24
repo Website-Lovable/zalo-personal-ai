@@ -596,3 +596,19 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
 #plan-is-the-bill { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 #value-empty { align-items: flex-start; }
 #value-empty .btn { margin-top: 4px; align-self: flex-start; }
+
+/* === Tổng kiểm thử trước thương mại 24/12 — chỉ thêm, không sửa luật dùng chung === */
+.demo-toggle input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; flex: none; }
+.today-now { padding-left: 12px; }
+#change-password > summary { cursor: pointer; font-weight: 600; }
+#change-password[open] > summary { margin-bottom: 12px; }
+.banner a.btn, .check a { flex: none; }
+.check a { display: inline; }
+.user-row { flex-wrap: wrap; }
+.user-row strong { flex-basis: 180px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .topbar .top-logout { display: none; }
+  .topbar h1 { font-size: 17px; line-height: 1.25; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .today-now .banner { flex-direction: column; align-items: flex-start; }
+}
+@media (min-width: 900px) { #more-logout { display: none; } }

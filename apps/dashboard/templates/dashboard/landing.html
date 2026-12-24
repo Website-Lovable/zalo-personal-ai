@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b6bcb">
   <title>Trợ lý Zalo AI — Tự động hóa chăm sóc khách hàng Zalo</title>
-  <meta name="description" content="Trợ lý AI trả lời Zalo 24/7, phân loại lead, chuyển nhân viên khi cần. Dùng thử miễn phí.">
+  <meta name="description" content="Trợ lý AI soạn và trả lời tin nhắn Zalo theo quy tắc của bạn, nhận ra khách muốn mua, chuyển cho người khi cần. Dùng thử miễn phí.">
   <link rel="icon" href="{% static 'dashboard/icon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v={{ asset_version }}">
   <style>
@@ -37,6 +37,8 @@
     .landing-nav { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .landing-nav .logo-text { font-size: 18px; font-weight: 800; color: var(--text); text-decoration: none; }
     .landing-nav .nav-links { display: flex; gap: 8px; align-items: center; }
+    .trial-line { text-align: center; max-width: 620px; margin: -16px auto 24px; color: var(--muted); }
+    .cta .contact { margin: 20px 0 0; }
     .landing-footer { border-top: 1px solid var(--border); padding: 24px 16px; text-align: center; color: var(--muted); font-size: 13px; }
   </style>
 </head>
@@ -52,9 +54,9 @@
 
 <section class="landing-hero">
   <h1>Tự động hóa chăm sóc<br>khách hàng Zalo</h1>
-  <p>Trợ lý AI trả lời 24/7, phân loại lead, giao việc cho nhân viên — không để khách đợi, không bỏ lỡ cơ hội.</p>
+  <p>Trợ lý AI trả lời khách theo quy tắc của bạn, nhận ra khách muốn mua và chuyển cho người khi cần.</p>
   <div class="hero-actions">
-    <a href="/app/#/register" class="btn primary">Dùng thử miễn phí</a>
+    {% if signup_enabled %}<a href="/app/#/register" class="btn primary">Dùng thử miễn phí</a>{% endif %}
     <a href="#features" class="btn">Xem tính năng</a>
   </div>
 </section>
@@ -63,69 +65,50 @@
   <div class="card feature-card">
     <div class="feature-icon">🤖</div>
     <h3>AI trả lời tự động</h3>
-    <p>Phân tích tin nhắn, trả lời theo kịch bản, leo thang khi cần nhân viên thật.</p>
+    <p>Trả lời theo hồ sơ và quy tắc của bạn. Việc chốt giá, hợp đồng và cam kết chờ bạn duyệt.</p>
   </div>
   <div class="card feature-card">
     <div class="feature-icon">🔥</div>
-    <h3>Phân loại hot lead</h3>
-    <p>Nhận diện khách có nhu cầu cao, ưu tiên xử lý, không để nguội.</p>
+    <h3>Nhận ra khách muốn mua</h3>
+    <p>Đánh dấu khách đang quan tâm và báo ngay cho bạn để xử lý trước.</p>
   </div>
   <div class="card feature-card">
     <div class="feature-icon">📊</div>
-    <h3>Analytics thời gian thực</h3>
-    <p>Theo dõi hiệu suất nhân viên, kênh Zalo, và xu hướng hội thoại mỗi ngày.</p>
+    <h3>Thống kê mỗi ngày</h3>
+    <p>Theo dõi tin nhắn, kênh Zalo và công việc của nhân viên trên một trang.</p>
   </div>
 </section>
 
 <section id="pricing" class="pricing">
   <h2>Bảng giá</h2>
+  {% if trial_days %}<p class="trial-line">Tài khoản mới được dùng thử gói {{ trial_tier_name }} {{ trial_days }} ngày. Không cần thẻ, không tự trừ tiền, hết hạn tự về gói Base miễn phí.</p>{% endif %}
+  {# Prices and limits come from the same catalogue the app and OnePay use (common/limits.py). #}
   <div class="plans">
-    <div class="plan-card">
-      <div class="tier">Basic</div>
-      <div class="price">Miễn phí <small>/ tháng</small></div>
+    {% for plan in plans %}
+    <div class="plan-card{% if plan.code == "pro" %} featured{% endif %}" data-plan="{{ plan.code }}">
+      <div class="tier">{{ plan.name }}</div>
+      <div class="price">{% if plan.price_vnd %}{{ plan.price_text }} <small>/ tháng</small>{% else %}Miễn phí{% endif %}</div>
       <ul>
-        <li>2 kênh Zalo</li>
-        <li>5 người dùng</li>
-        <li>500 liên hệ</li>
-        <li>AI trả lời tự động</li>
+        {% for line in plan.lines %}<li>{{ line }}</li>
+        {% endfor %}
       </ul>
-      <a href="/app/#/register" class="btn block">Bắt đầu ngay</a>
+      {% if signup_enabled %}<a href="/app/#/register?plan={{ plan.code }}" class="btn block{% if plan.code == "pro" %} primary{% endif %}">{% if trial_days and plan.code == trial_tier %}Dùng thử {{ trial_days }} ngày{% elif plan.price_vnd %}Đăng ký {{ plan.name }}{% else %}Bắt đầu miễn phí{% endif %}</a>{% endif %}
     </div>
-    <div class="plan-card featured">
-      <div class="tier">Pro</div>
-      <div class="price">1.200.000 <small>VNĐ / tháng</small></div>
-      <ul>
-        <li>10 kênh Zalo</li>
-        <li>20 người dùng</li>
-        <li>5.000 liên hệ</li>
-        <li>Analytics nâng cao</li>
-        <li>Xuất báo cáo CSV</li>
-      </ul>
-      <a href="/app/#/register" class="btn primary block">Dùng thử 14 ngày</a>
-    </div>
-    <div class="plan-card">
-      <div class="tier">Enterprise</div>
-      <div class="price">Liên hệ</div>
-      <ul>
-        <li>Không giới hạn kênh</li>
-        <li>200 người dùng</li>
-        <li>50.000 liên hệ</li>
-        <li>Tích hợp CRM riêng</li>
-        <li>Hỗ trợ ưu tiên 24/7</li>
-      </ul>
-      <a href="mailto:sales@example.com" class="btn block">Liên hệ tư vấn</a>
-    </div>
+    {% endfor %}
   </div>
 </section>
 
 <section class="cta">
   <h2>Sẵn sàng bắt đầu?</h2>
-  <p>Thiết lập trong 5 phút, không cần kỹ thuật.</p>
-  <a href="/app/#/register" class="btn primary">Tạo tài khoản miễn phí</a>
+  <p>Cài đặt theo 5 bước có hướng dẫn, không cần kỹ thuật.</p>
+  {% if signup_enabled %}<a href="/app/#/register" class="btn primary">Tạo tài khoản miễn phí</a>{% endif %}
+  {% if support_email %}<p class="contact">Cần tư vấn? Viết cho chúng tôi: <a href="mailto:{{ support_email }}">{{ support_email }}</a>{% if support_phone %} · {{ support_phone }}{% endif %}</p>
+  {% elif support_phone %}<p class="contact">Cần tư vấn? Gọi {{ support_phone }}</p>{% endif %}
 </section>
 
 <footer class="landing-footer">
-  <p>&copy; {% now "Y" %} Trợ lý Zalo AI. Mọi quyền được bảo lưu.</p>
+  <p>&copy; {% now "Y" %} {% if company_name %}{{ company_name }}{% else %}Trợ lý Zalo AI{% endif %}</p>
+  <p><a href="/dieu-khoan/">Điều khoản sử dụng</a> · <a href="/bao-mat/">Chính sách bảo mật</a></p>
 </footer>
 
 </body>

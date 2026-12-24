@@ -42,11 +42,13 @@ ROLE_SEES = {
         "Vẫn thêm/sửa được kênh Zalo, liên hệ, quy chế trả lời, người dùng."
     ),
     "team_lead": (
-        "Hôm nay, Việc cần làm, Hội thoại, Liên hệ, Khách để lại số, Thư viện AI, Nhóm Zalo, "
-        "Thống kê, Cài đặt. Không thấy Kênh Zalo và Sức khỏe hệ thống."
+        "Các kênh được cấp: Hôm nay, Việc cần làm, Hội thoại, Liên hệ, Khách để lại số, "
+        "Thư viện AI, Nhóm Zalo (duyệt và gửi), Thống kê, Cài đặt. "
+        "Không thấy Kênh Zalo và Sức khỏe hệ thống."
     ),
     "staff": (
-        "Hôm nay, Việc cần làm, Hội thoại, Liên hệ, Khách để lại số, Thư viện AI, Cài đặt. "
+        "Các kênh được cấp: Hôm nay, Việc cần làm, Hội thoại, Liên hệ, Khách để lại số, "
+        "Thư viện AI, Cài đặt. "
         "Không thấy Nhóm Zalo, Thống kê, Kênh Zalo, Sức khỏe hệ thống."
     ),
     "viewer": (

@@ -211,6 +211,35 @@ def _epoch_ms(moment) -> int:
     return int(moment.timestamp() * 1000) if moment else 0
 
 
+def _claim_draft(draft: GroupReplyDraft, user) -> None:
+    """Take the draft for sending, atomically: PENDING -> APPROVED. Two people pressing "Gửi"
+    at once, a double click, or a click racing the auto-send task can then only win once, so
+    the group never gets the same message twice."""
+    claimed = GroupReplyDraft.objects.filter(
+        pk=draft.pk, status=GroupReplyDraft.Status.PENDING
+    ).update(status=GroupReplyDraft.Status.APPROVED, handled_by=user, handled_at=timezone.now())
+    if not claimed:
+        raise SendNotAllowed("Bản nháp này đã được xử lý.")
+
+
+def _release_draft(draft: GroupReplyDraft) -> None:
+    """The send did not happen: back to the queue so a person can try again."""
+    GroupReplyDraft.objects.filter(pk=draft.pk, status=GroupReplyDraft.Status.APPROVED).update(
+        status=GroupReplyDraft.Status.PENDING, handled_by=None, handled_at=None
+    )
+    draft.refresh_from_db()
+
+
+def reject_draft(draft: GroupReplyDraft, *, user) -> GroupReplyDraft:
+    rejected = GroupReplyDraft.objects.filter(
+        pk=draft.pk, status=GroupReplyDraft.Status.PENDING
+    ).update(status=GroupReplyDraft.Status.REJECTED, handled_by=user, handled_at=timezone.now())
+    if not rejected:
+        raise SendNotAllowed("Bản nháp này đã được xử lý.")
+    draft.refresh_from_db()
+    return draft
+
+
 def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
     """Send an approved (or edited) draft now. Re-checks the speech budget at send time,
     since time has passed since the draft was written and another draft may have used it up.
@@ -232,6 +261,7 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
     decision = decide(group, draft.trigger_message)
     if not decision.should_reply and decision.reason in RATE_REASONS:
         raise SendNotAllowed("Đã đạt hạn mức số lần trả lời của nhóm, thử lại sau.")
+    _claim_draft(draft, user)
     try:
         result = get_adapter().send_group_text(
             group.channel,
@@ -246,10 +276,13 @@ def send_draft(draft: GroupReplyDraft, *, text: str, user) -> GroupReplyDraft:
             quote_ts_ms=_epoch_ms(draft.trigger_message.zalo_timestamp),
         )
     except RestrictionDetected as exc:
+        _release_draft(draft)
         raise SendNotAllowed(f"Zalo có dấu hiệu hạn chế: {exc}") from exc
     except SidecarError as exc:
+        _release_draft(draft)
         raise SendNotAllowed(f"Không gửi được: {exc}") from exc
     if not result.ok:
+        _release_draft(draft)
         raise SendNotAllowed(result.error or "Gửi thất bại.")
     with transaction.atomic():
         draft.status = GroupReplyDraft.Status.SENT

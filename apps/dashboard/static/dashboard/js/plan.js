@@ -6,6 +6,34 @@
 const PLAN_ORDER = ["basic", "pro", "enterprise"];
 const planCell = (v) => (v === true ? "✓" : v === false ? "—" : v === null ? "Không giới hạn" : fmtNum(v));
 // Rows of the comparison table, read from the price list the server sends.
+// Free trial: what is left of it, or the offer to start it. `billing` = /api/billing/status/.
+const trialEnd = (t) => new Date(t.ends_at).toLocaleDateString("vi-VN");
+const TRIAL_PROMISE = "Không cần thẻ, không tự trừ tiền. Hết hạn tài khoản tự về gói Base miễn phí, dữ liệu được giữ nguyên.";
+function trialBanner(billing) {
+  const t = billing && billing.trial;
+  if (!t || !t.active) return null;
+  return h("a", { class: "banner " + (t.days_left <= 3 ? "warn" : "info"), href: "#/plan", id: "trial-banner" },
+    h("strong", { text: "Đang dùng thử gói " + t.tier_name + ": " }),
+    h("span", { class: "grow", text: "còn " + t.days_left + " ngày, đến " + trialEnd(t) + ". Hết hạn tự về gói Base, không trừ tiền. Xem gói →" }));
+}
+function trialCard(billing, after) {
+  const t = billing && billing.trial;
+  if (!t || (!t.active && !t.available) || (!t.active && !can("owner"))) return null;
+  if (t.active) return h("div", { class: "card stack", id: "trial-card" },
+    h("h2", { text: "Bạn đang dùng thử gói " + t.tier_name }),
+    h("p", {}, "Còn ", h("strong", { text: t.days_left + " ngày" }), ", đến hết ngày " + trialEnd(t) + "."),
+    h("p", { class: "muted small", text: TRIAL_PROMISE + " Mua gói trong lúc dùng thử thì những ngày còn lại được cộng thêm." }));
+  const btn = h("button", { class: "btn primary", id: "trial-start", text: "Dùng thử " + t.tier_name + " " + t.days + " ngày miễn phí" });
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try { await api("/api/billing/trial/", { method: "POST" }); toast("Đã bật dùng thử gói " + t.tier_name + "."); await loadQuota(true); if (location.hash.startsWith("#/plan")) after(); }
+    catch (e) { toast(e.message, "error"); btn.disabled = false; }
+  });
+  return h("div", { class: "card stack", id: "trial-card" }, h("h2", { text: "Dùng thử trước, trả phí sau" }),
+    h("p", { text: "Dùng đủ tính năng gói " + t.tier_name + " trong " + t.days + " ngày rồi mới quyết định." }),
+    h("p", { class: "muted small", text: TRIAL_PROMISE }), h("div", { class: "row" }, btn));
+}
+
 const planCompareRows = (plans) => [
   ["Kênh Zalo", (p) => p.limits.max_channels],
   ["Người dùng (nhân viên)", (p) => p.limits.max_users],
@@ -35,16 +63,18 @@ async function viewPlan() {
     if (quota) state.quota = quota;
     const online = !!billing.online_payment;
     const owner = can("owner");
-    const myIdx = PLAN_ORDER.indexOf(plan.tier);
+    const onTrial = !!(billing.trial && billing.trial.active);
+    // A trial is not a bought plan: the plan being tried is still something to buy.
+    const myIdx = onTrial ? 0 : PLAN_ORDER.indexOf(plan.tier);
     const mine = catalog.plans.find((p) => p.code === plan.tier);
     const cards = catalog.plans.map((p) => {
       const idx = PLAN_ORDER.indexOf(p.code);
       let action = null;
       if (idx > myIdx && owner) {
-        if (online) action = h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: "Nâng cấp lên " + p.name });
+        if (online) action = h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: (onTrial && p.code === plan.tier ? "Mua gói " : "Nâng cấp lên ") + p.name });
         else {
           const requested = plan.requested_tier === p.code;
-          action = h("button", { class: "btn block" + (requested ? "" : " primary"), text: requested ? "Đã gửi yêu cầu, gửi lại" : "Yêu cầu nâng cấp lên " + p.name });
+          action = h("button", { class: "btn block" + (requested ? "" : " primary"), text: requested ? "Đã gửi yêu cầu, gửi lại" : (onTrial && p.code === plan.tier ? "Đăng ký mua gói " : "Yêu cầu nâng cấp lên ") + p.name });
           action.addEventListener("click", async () => {
             action.disabled = true;
             try { const r = await api("/api/plan/upgrade-request/", { method: "POST", body: { tier: p.code } }); toast(r.detail); viewPlan(); }
@@ -54,24 +84,26 @@ async function viewPlan() {
       } else if (idx === myIdx && idx > 0 && owner && online) {
         action = h("a", { class: "btn block", href: "#/checkout/" + p.code, text: "Gia hạn" });
       }
-      return planCard(p, { badge: p.code === plan.tier ? "Gói hiện tại" : p.code === "pro" ? "Phổ biến" : null, badgeKind: p.code === plan.tier ? "ok" : "info", action });
+      return planCard(p, { badge: p.code === plan.tier ? (onTrial ? "Đang dùng thử" : "Gói hiện tại") : p.code === "pro" ? "Phổ biến" : null, badgeKind: p.code === plan.tier ? "ok" : "info", action });
     });
     const usage = state.quota ? quotaCard(state.quota) : null;
     return h("div", { class: "stack" },
       h("div", { class: "card stack", id: "plan-current" },
         h("h2", { text: "Gói của bạn" }),
         h("div", { class: "row" }, h("strong", { class: "plan-name", text: TIER_NAME[plan.tier] || plan.tier }),
-          chip(mine ? (mine.price_vnd ? mine.price_label : "Miễn phí") : "", plan.tier === "basic" ? "" : "ok"),
+          billing.trial && billing.trial.active ? chip("Đang dùng thử miễn phí", "ok") : chip(mine ? (mine.price_vnd ? mine.price_label : "Miễn phí") : "", plan.tier === "basic" ? "" : "ok"),
           plan.requested_tier && !online ? chip("Đã yêu cầu nâng cấp: " + (TIER_NAME[plan.requested_tier] || plan.requested_tier), "warn") : null),
         billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") })) : null,
         // Said once, plainly: the plan is the whole bill. Cost per AI call is the platform's
         // own supplier cost and is not charged on (UI review 23/12, "hai cách tính tiền").
         h("p", { class: "small", id: "plan-is-all-you-pay", text: "Giá gói là toàn bộ số tiền bạn trả hằng tháng. Không tính thêm theo số tin nhắn, số lượt AI trả lời hay số lượt dùng kỹ năng." }),
         owner ? null : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được nâng cấp hoặc thanh toán." })),
+      trialCard(billing, viewPlan),
       usage,
       h("div", { class: "card stack" }, h("h2", { text: "So sánh các gói" }), planCompareTable(catalog.plans, plan.tier)),
       h("div", { class: "plan-grid", id: "plan-cards" }, cards),
       paymentNote(online),
+      supportLine(catalog.support),
       !online && billing.reason && billing.reason.indexOf("chạy thử") >= 0 ? h("p", { class: "muted small", text: billing.reason }) : null,
       orders.results.length ? h("div", { class: "card stack" }, h("h2", { text: "Lịch sử thanh toán" }), paymentTable(orders.results)) : h("div", { class: "card flat muted small", text: can("admin") ? "Chưa có giao dịch thanh toán nào." : "Lịch sử thanh toán chỉ hiện cho quản trị viên." }));
   });

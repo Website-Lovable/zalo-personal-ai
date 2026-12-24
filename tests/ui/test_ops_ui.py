@@ -58,7 +58,9 @@ def test_health_page_shows_the_broken_channel_with_a_fix(ui, owner):
     expect(row).to_have_count(1)
     assert "Zalo phụ rớt" in row.inner_text()
     expect(row.get_by_role("link", name="quét lại mã QR")).to_be_visible()
-    expect(page.locator("#health-backup")).to_have_attribute("data-level", "ok")
+    # Servers and backups are the platform's job: a customer gets one plain line about them.
+    expect(page.locator("#health-service")).to_be_visible()
+    expect(page.locator("#health-backup, #health-machines, #health-sidecar")).to_have_count(0)
     assert "Có sự cố" in page.locator("#health-summary").inner_text()
 
 

@@ -1,0 +1,31 @@
+{% extends "dashboard/legal_base.html" %}
+{% block title %}Điều khoản sử dụng{% endblock %}
+{% block heading %}Điều khoản sử dụng{% endblock %}
+{% block body %}
+<h2>1. Dịch vụ</h2>
+<p>Trợ lý Zalo AI giúp bạn đọc và soạn trả lời tin nhắn Zalo bằng trí tuệ nhân tạo. Bạn chọn tin nào AI được tự gửi và tin nào phải chờ bạn duyệt, và có thể dừng AI bất cứ lúc nào.</p>
+<h2>2. Tài khoản của bạn</h2>
+<ul>
+  <li>Bạn giữ kín mật khẩu và chịu trách nhiệm về thao tác của người bạn mời vào tài khoản.</li>
+  <li>Bạn chỉ kết nối tài khoản Zalo của chính bạn hoặc của tổ chức đã cho phép bạn.</li>
+</ul>
+<h2>3. Dùng thử, gói dịch vụ và thanh toán</h2>
+<ul>
+  <li>Gói Base miễn phí.{% if trial_days %} Tài khoản tự đăng ký mới được dùng thử gói {{ trial_tier_name }} {{ trial_days }} ngày, mỗi tài khoản một lần.{% endif %}</li>
+  <li>Không cần thẻ khi dùng thử và không có khoản nào tự động bị trừ. Hết hạn dùng thử, tài khoản về gói Base và dữ liệu được giữ lại.</li>
+  <li>Giá các gói trả phí là giá niêm yết trên trang <a href="/app/#/pricing">Bảng giá</a> tại thời điểm bạn thanh toán. Gói đã mua có hiệu lực đến ngày ghi trên trang Gói và thanh toán, không tự gia hạn.</li>
+</ul>
+<h2>4. Điều cần biết về AI và về Zalo</h2>
+<ul>
+  <li>AI có thể trả lời sai. Bạn nên bật chế độ chờ duyệt với nội dung về giá, hợp đồng và cam kết, và chịu trách nhiệm về nội dung gửi từ tài khoản của mình.</li>
+  <li>Kết nối Zalo Official Account và Zalo Bot dùng cổng chính thức của Zalo. Kết nối tài khoản Zalo cá nhân không phải cổng chính thức: Zalo có thể hạn chế hoặc khóa tài khoản. Bạn chỉ bật được kết nối này sau khi đọc và xác nhận rủi ro.</li>
+</ul>
+<h2>5. Việc không được làm</h2>
+<ul>
+  <li>Gửi tin hàng loạt, tin rác, nội dung lừa đảo hoặc trái pháp luật.</li>
+  <li>Nhắn cho người chưa đồng ý nhận tin.</li>
+  <li>Dò tìm lỗ hổng, truy cập dữ liệu của khách hàng khác hoặc làm gián đoạn dịch vụ.</li>
+</ul>
+<h2>6. Tạm ngừng và chấm dứt</h2>
+<p>Bạn có thể ngừng dùng bất cứ lúc nào. Chúng tôi có thể tạm khóa tài khoản vi phạm mục 5 và sẽ báo lý do cho bạn.</p>
+{% endblock %}
