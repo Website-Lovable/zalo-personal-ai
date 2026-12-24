@@ -146,6 +146,15 @@ class StaffInviteSerializer(serializers.ModelSerializer):
     def get_is_valid(self, obj) -> bool:
         return obj.is_valid()
 
+    def validate_role(self, value):
+        """An invite must never hand out more power than its sender has: admins can create
+        invites, so without this an admin could invite an owner and take the account over."""
+        if value == User.Role.OWNER:
+            raise serializers.ValidationError("Không thể mời thêm Chủ tài khoản.")
+        if value == User.Role.ADMIN and not self.context["request"].user.has_role("owner"):
+            raise serializers.ValidationError("Chỉ chủ tài khoản được mời vai Quản trị.")
+        return value
+
     def create(self, validated_data):
         validated_data["tenant"] = self.context["tenant"]
         validated_data["invited_by"] = self.context["request"].user

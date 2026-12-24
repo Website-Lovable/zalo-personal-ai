@@ -527,6 +527,45 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
   .group-row > summary > .grow { flex: 1 0 calc(100% - 26px); }
 }
 
+/* === Đợt C (24/12/2026): Nhân viên, Nhật ký hệ thống, Cảnh báo khẩn ===================
+ * Chỉ thêm luật mới ở cuối tệp; không sửa luật dùng chung phía trên. */
+
+/* Khu "Thao tác nguy hiểm": một khối có viền và nền riêng, không còn là dòng chữ đỏ trần. */
+.staff-card .danger-zone {
+  border: 1px dashed var(--danger);
+  border-top: 1px dashed var(--danger);
+  border-radius: 10px;
+  padding: 0 10px;
+  margin-top: 4px;
+  background: none;
+}
+.staff-card .danger-zone[open] { padding-bottom: 10px; border-style: solid; background: var(--danger-soft); }
+.staff-card .danger-zone > summary { gap: 8px; font-weight: 600; }
+.staff-card .danger-zone[open] > summary { margin-bottom: 6px; }
+.staff-card .danger-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; flex: none; border-radius: 50%;
+  background: var(--danger); color: #fff; font-weight: 700; font-size: 13px; line-height: 1;
+}
+
+/* Trang Nhân viên: vai nằm cạnh tên, mô tả quyền xuống dòng dưới. */
+.staff-card .role-field { margin: 0; flex: none; min-width: 140px; }
+.staff-card .role-field label { font-size: 12px; color: var(--muted); }
+.staff-card .role-can { margin: 0; }
+.invite-row { flex-wrap: wrap; gap: 6px; }
+
+/* Nhật ký và Cảnh báo: thẻ gọn, chi tiết gấp lại được. */
+.audit-card code { word-break: break-all; }
+.audit-card .kv, .alert-card .kv { margin: 4px 0 0; }
+.check-row .block-note { display: block; font-weight: 400; }
+/* Lỗi cũ trên trang Cảnh báo khẩn: ô tích thừa hưởng `input { width: 100% }` nên nở hết
+ * chiều ngang và nhảy lên một dòng riêng, to như một tấm biển. */
+.check-row input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; flex: none; }
+@media (max-width: 640px) {
+  .staff-card .role-field { min-width: 0; width: 100%; }
+  .staff-card > .row.spread { flex-wrap: wrap; }
+}
+
 /* === Đợt B (quy tắc trả lời + cách hiện tiền) — chỉ thêm, không sửa luật dùng chung === */
 /* The order a rule is checked in, shown as a number so the list reads as a sequence. */
 .rule-order { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 26px; }

@@ -165,42 +165,116 @@ async function viewHealth() {
 }
 
 // --- Page: Cài đặt › Cảnh báo khẩn ---------------------------------------------------
+// Lịch sử cảnh báo: cùng dữ liệu với khối trên trang Sức khỏe, nhưng đầy đủ, lọc được
+// theo loại và có nút "Tải thêm" (API /api/ops/alerts/ đã có sẵn, trước đây UI chưa dùng).
+let alertKindFilter = "";
+const ALERT_ZALO = {
+  "zalo:ok": "Đã nhắn Zalo cho bạn",
+  "zalo:off": "Chưa nhắn Zalo: đang tắt gửi qua Zalo",
+  "zalo:not_configured": "Chưa nhắn Zalo: chưa chọn tài khoản gửi",
+  "zalo:channel_not_active": "Chưa nhắn Zalo: kênh gửi không hoạt động",
+  "zalo:daily_cap": "Chưa nhắn Zalo: đã chạm hạn mức tin mỗi ngày",
+};
+const alertZaloText = (status) => {
+  if (!status) return "Chỉ hiện trong ứng dụng";
+  return ALERT_ZALO[status] || "Chưa nhắn được qua Zalo";
+};
+function alertHistoryRow(a) {
+  return h("article", { class: "card stack-tight alert-card", "data-kind": a.kind },
+    h("div", { class: "row spread" },
+      chip(ALERT_KIND[a.kind] || a.kind, a.kind === "channel_down" ? "danger" : a.kind === "hot_lead" ? "warn" : "info"),
+      h("span", { class: "muted small", text: fmtTime(a.at) })),
+    h("strong", { text: a.title }),
+    a.body ? h("p", { class: "small", text: a.body }) : null,
+    h("div", { class: "row small" },
+      h("span", { class: "muted grow", text: alertZaloText(a.zalo_status) }),
+      a.href ? h("a", { class: "btn small", href: a.href, text: "Mở việc này" }) : null));
+}
+
 async function viewSettingsAlerts() {
   current = null;
   await page("Cảnh báo khẩn", async () => {
     const [cfg, channels] = await Promise.all([api("/api/ops/alerts/settings/"), api("/api/channels/?page_size=100").catch(() => ({ results: [] }))]);
     const ro = !can("owner");
-    const box = (id, text, checked) => h("label", { class: "row check-row" }, h("input", { type: "checkbox", id, checked: checked ? true : null, disabled: ro ? true : null }), h("span", { text }));
-    const kinds = [
-      box("on_human_needed", "Khách cần người xử lý (đòi gặp người, AI không chắc)", cfg.on_human_needed),
-      box("on_channel_down", "Kênh Zalo ngừng hoạt động (mất kết nối, bị hạn chế)", cfg.on_channel_down),
-      box("on_hot_lead", "Khách tiềm năng nóng (nhắn cần gấp, muốn đặt, muốn mua)", cfg.on_hot_lead),
+    const box = (id, text, checked, note) => h("label", { class: "row check-row" },
+      h("input", { type: "checkbox", id, checked: checked ? true : null, disabled: ro ? true : null }),
+      h("span", { class: "grow" }, h("span", { text }), note ? h("span", { class: "muted small block-note", text: note }) : null));
+    const kindBoxes = [
+      box("on_human_needed", "Khách cần người xử lý", cfg.on_human_needed, "Khách đòi gặp người, khách bực, hoặc AI không chắc nên dừng lại."),
+      box("on_channel_down", "Kênh Zalo ngừng hoạt động", cfg.on_channel_down, "Mất kết nối hoặc bị Zalo hạn chế — khách nhắn vào sẽ không ai trả lời."),
+      box("on_hot_lead", "Khách tiềm năng nóng", cfg.on_hot_lead, "Khách nhắn muốn mua, muốn đặt, hoặc hỏi gấp."),
     ];
     const list = (channels.results || []).filter((c) => c.status === "active");
     const sender = select("notify_channel", Object.fromEntries([["", "— Theo cài đặt báo khách tiềm năng —"], ...list.map((c) => [String(c.id), c.name + " (" + label("channel_type", c.channel_type) + ")"])]), cfg.notify_channel ? String(cfg.notify_channel) : "", { disabled: ro ? true : null });
-    const zaloId = h("input", { id: "notify_zalo_user_id", value: cfg.notify_zalo_user_id || "", placeholder: "Mã Zalo của chủ, nhìn từ tài khoản gửi", disabled: ro ? true : null });
-    const zaloOn = box("zalo_enabled", "Gửi cảnh báo qua Zalo", cfg.zalo_enabled);
+    const zaloId = h("input", { id: "notify_zalo_user_id", value: cfg.notify_zalo_user_id || "", placeholder: "Ví dụ: 1234567890123456789", disabled: ro ? true : null });
+    // Mã Zalo không hiện ở đâu trong ứng dụng, nên cho chọn người nhận theo tên thay vì bắt gõ.
+    const found = h("div", { class: "row", id: "zalo-id-results" });
+    const finder = h("div", { class: "stack-tight" },
+      h("input", { type: "search", id: "zalo-id-search", placeholder: "Hoặc tìm người nhận theo tên…", "aria-label": "Tìm người nhận cảnh báo theo tên" }), found);
+    finder.querySelector("input").addEventListener("input", debounce(async (ev) => {
+      const q = ev.target.value.trim();
+      if (!q) return found.replaceChildren();
+      if (!sender.value) return found.replaceChildren(h("span", { class: "muted small", text: "Chọn “Tài khoản gửi” trước đã." }));
+      try {
+        const res = await api("/api/contacts/?page_size=5&channel=" + sender.value + "&search=" + encodeURIComponent(q));
+        if (ev.target.value.trim() !== q) return; // đã gõ tiếp
+        found.replaceChildren(...(res.results.length
+          ? res.results.map((c) => h("button", { class: "btn small", text: c.display_name || c.zalo_user_id, onclick: () => { zaloId.value = c.zalo_user_id; found.replaceChildren(h("span", { class: "small", text: "Đã chọn " + (c.display_name || c.zalo_user_id) + ". Bấm Lưu cài đặt để áp dụng." })); } }))
+          : [h("span", { class: "muted small", text: "Không thấy ai tên “" + q + "” trên tài khoản gửi này." })]));
+      } catch (e) { found.replaceChildren(errorBox(e)); }
+    }, 300));
+    const zaloOn = box("zalo_enabled", "Gửi cảnh báo qua Zalo", cfg.zalo_enabled, "Tắt thì cảnh báo vẫn được ghi lại và vẫn hiện trên trình duyệt, chỉ không nhắn Zalo.");
     const cap = h("input", { id: "daily_zalo_cap", type: "number", min: "1", max: "100", value: cfg.daily_zalo_cap, disabled: ro ? true : null });
     const target = cfg.target.configured
       ? h("div", { class: "banner ok", text: "Cảnh báo Zalo sẽ gửi từ kênh “" + cfg.target.channel_name + "”" + (cfg.target.from_crs ? " (đang dùng cài đặt báo khách tiềm năng)." : ".") })
       : h("div", { class: "banner warn", text: "Chưa chọn tài khoản gửi cảnh báo Zalo. Cảnh báo vẫn hiện trong trang và trên trình duyệt." });
-    const save = h("button", { class: "btn primary", text: "Lưu", disabled: ro ? true : null });
+    const save = h("button", { class: "btn primary", text: "Lưu cài đặt", disabled: ro ? true : null });
     save.addEventListener("click", async () => {
       const body = { notify_channel: sender.value ? Number(sender.value) : null, notify_zalo_user_id: zaloId.value.trim(), daily_zalo_cap: Number(cap.value) };
       for (const id of ["zalo_enabled", "on_human_needed", "on_channel_down", "on_hot_lead"]) body[id] = document.getElementById(id).checked;
+      if (!body.on_human_needed && !body.on_channel_down && !body.on_hot_lead
+        && !await askConfirm("Tắt hết cả ba loại cảnh báo?\n\nSẽ không còn tin nào báo cho bạn khi kênh Zalo chết hoặc khách cần người xử lý.", { okText: "Tắt hết", danger: true })) return;
       try { await api("/api/ops/alerts/settings/", { method: "PATCH", body }); toast("Đã lưu cài đặt cảnh báo."); viewSettingsAlerts(); }
       catch (e) { toast(e.message, "error"); }
     });
+    // Gửi thử là tin thật đi ra Zalo, nên hỏi lại một lần trước khi gửi.
     const test = h("button", { class: "btn", text: "Gửi thử một cảnh báo", disabled: ro ? true : null });
     test.addEventListener("click", async () => {
-      try { const r = await api("/api/ops/alerts/test/", { method: "POST" }); toast(r.detail); } catch (e) { toast(e.message, "error"); }
+      if (!await askConfirm("Gửi một cảnh báo thử ngay bây giờ?\n\n" + (cfg.target.configured && cfg.zalo_enabled
+        ? "Một tin Zalo thật sẽ được gửi từ kênh “" + cfg.target.channel_name + "” và tính vào hạn mức mỗi ngày."
+        : "Chưa gửi được qua Zalo với cài đặt đang lưu, nên cảnh báo thử chỉ hiện trong ứng dụng.") + " Thay đổi chưa bấm Lưu sẽ không được áp dụng.", { okText: "Gửi thử", danger: false })) return;
+      test.disabled = true;
+      try { const r = await api("/api/ops/alerts/test/", { method: "POST" }); toast(r.detail); viewSettingsAlerts(); }
+      catch (e) { toast(e.message, "error"); test.disabled = false; }
     });
+
+    const kindTabs = h("div", { class: "tabs", id: "alert-kind-tabs", role: "group", "aria-label": "Lọc cảnh báo theo loại" },
+      Object.entries({ "": "Tất cả", ...ALERT_KIND }).map(([key, name]) =>
+        h("button", { class: "btn small", "aria-pressed": key === alertKindFilter ? "true" : "false", "data-kind": key, text: name, onclick: () => { alertKindFilter = key; viewSettingsAlerts(); } })));
+    const history = h("div", { class: "stack", id: "alert-history" });
+    try {
+      const data = await api("/api/ops/alerts/" + (alertKindFilter ? "?kind=" + alertKindFilter : ""));
+      const rows = h("div", { class: "list" }, data.results.map(alertHistoryRow));
+      history.replaceChildren(
+        data.results.length ? rows : empty(alertKindFilter ? "Chưa có cảnh báo loại này." : "Chưa có cảnh báo khẩn nào — hệ thống chưa gặp sự cố nào đáng báo."),
+        moreButton(rows, data.next, alertHistoryRow) || "");
+    } catch (e) { history.replaceChildren(errorBox(e)); }
+
     return h("div", { class: "stack" },
-      h("div", { class: "card stack" }, h("h2", { text: "Báo cho tôi khi" }), ...kinds),
+      h("div", { class: "card stack" },
+        h("h2", { text: "Cảnh báo khẩn là gì" }),
+        h("p", { class: "muted small", text: "Khi có việc mà trợ lý AI không tự xử lý được, hệ thống báo bạn ngay theo ba đường: hiện trong trang Sức khỏe hệ thống, bật thông báo trên trình duyệt, và nhắn Zalo cho bạn. Mỗi khách chỉ báo một lần cho cùng một việc; kênh Zalo còn ngừng thì mỗi ngày nhắc lại một lần." })),
+      h("div", { class: "card stack" }, h("h2", { text: "Báo cho tôi khi" }), ...kindBoxes),
       h("div", { class: "card stack" }, h("h2", { text: "Trên trình duyệt" }), notifyToggle()),
       h("div", { class: "card stack" }, h("h2", { text: "Qua Zalo" }),
         h("p", { class: "muted small", text: "Zalo không cho một tài khoản tự nhắn cho chính nó, nên cảnh báo được gửi từ một tài khoản Zalo khác của bạn đã kết nối ở đây (ví dụ tài khoản trợ lý) tới tài khoản chính của bạn." }),
-        target, zaloOn, field("Tài khoản gửi", sender), field("Mã Zalo nhận cảnh báo", zaloId), field("Tối đa tin Zalo mỗi ngày", cap)),
-      ro ? h("p", { class: "muted small", text: "Chỉ chủ tài khoản được đổi cài đặt này." }) : h("div", { class: "row" }, save, test));
+        target, zaloOn, field("Tài khoản gửi", sender), field("Mã Zalo nhận cảnh báo", zaloId), ro ? null : finder,
+        h("p", { class: "muted small", text: "Mã Zalo là dãy số định danh người nhận, mỗi tài khoản gửi nhìn thấy một mã khác nhau. Không cần gõ tay: dùng tài khoản nhận nhắn cho tài khoản gửi một tin, rồi tìm tên ở ô trên và bấm chọn." }),
+        field("Tối đa tin Zalo mỗi ngày", cap),
+        h("p", { class: "muted small", text: "Tính trong 24 giờ gần nhất. Quá số này hệ thống ngừng nhắn Zalo để không làm phiền; cảnh báo vẫn được ghi lại ở mục dưới." })),
+      ro ? h("p", { class: "muted small", text: "Chỉ chủ tài khoản được đổi cài đặt này." }) : h("div", { class: "row" }, save, test),
+      h("div", { class: "card stack" },
+        h("div", { class: "row spread" }, h("h2", { text: "Lịch sử cảnh báo" }), h("a", { class: "small", href: "#/health", text: "Xem sức khỏe hệ thống" })),
+        kindTabs, history));
   });
 }

@@ -34,7 +34,9 @@ function viewSettings() {
     ["#/settings/account", "Tài khoản & người dùng", "Thông tin tổ chức, người dùng và vai trò", "people"],
     ["#/plan", "Gói và thanh toán", "Gói hiện tại, so sánh gói, nâng cấp", "wallet"],
     can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần", "chart"] : null,
-    can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, phân quyền, kênh phụ trách", "people"] : null,
+    // Đợt C: mô tả đúng việc trang này làm được. Giao kênh cho từng nhân viên chưa có trong
+    // ứng dụng (dữ liệu có, nhưng chưa khóa quyền theo kênh), nên không hứa ở đây.
+    can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, đổi vai, khóa đăng nhập hoặc xóa tài khoản", "people"] : null,
   ].filter(Boolean);
   const techGroup = [
     // Đợt A: AIVA is the platform's own back office, not something a renting customer sets up.
