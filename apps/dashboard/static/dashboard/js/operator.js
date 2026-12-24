@@ -76,7 +76,7 @@ async function viewOperator() {
       field("Tên tổ chức / doanh nghiệp", inTenant),
       field("Tên đăng nhập chủ tài khoản", inUser),
       field("Email (tuỳ chọn)", inEmail),
-      field("Mật khẩu tạm thời", inPass),
+      pwField("Mật khẩu tạm thời", inPass),
       field("Gói dịch vụ", selTier),
       createBtn);
     createForm.addEventListener("submit", async (e) => {

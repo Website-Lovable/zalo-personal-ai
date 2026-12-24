@@ -13,7 +13,7 @@ async function viewAcceptInvite(token) {
   const pass = h("input", { id: "inv_password", type: "password", autocomplete: "new-password", required: true, placeholder: "Mật khẩu" });
   const btn = h("button", { class: "btn primary block", type: "submit", text: "Tạo tài khoản" });
   const err = h("div", { class: "banner danger small hidden" });
-  const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Tên hiển thị", name), field("Mật khẩu (tối thiểu 8 ký tự)", pass), err, btn);
+  const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Tên hiển thị", name), pwField("Mật khẩu (tối thiểu 8 ký tự)", pass), err, btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault(); btn.disabled = true; err.classList.add("hidden");
     try {
@@ -37,7 +37,7 @@ function viewLogin(errorText) {
   const pass = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
   const btn = h("button", { class: "btn primary block", type: "submit", text: "Đăng nhập" });
   const err = h("div", { class: "banner danger small" + (errorText ? "" : " hidden"), text: errorText || "" });
-  const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), field("Mật khẩu", pass), err, btn);
+  const form = h("form", { class: "stack" }, field("Tên đăng nhập", user), pwField("Mật khẩu", pass), err, btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     btn.disabled = true;
@@ -110,7 +110,7 @@ function viewResetPassword(uid, token) {
   const pass2 = h("input", { id: "rp_password2", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
   const btn = h("button", { class: "btn primary block", type: "submit", text: "Đặt mật khẩu mới" });
   const msg = h("div", { class: "banner danger small hidden" });
-  const form = h("form", { class: "stack" }, field("Mật khẩu mới (tối thiểu 8 ký tự)", pass), field("Nhập lại mật khẩu mới", pass2), msg, btn);
+  const form = h("form", { class: "stack" }, pwField("Mật khẩu mới (tối thiểu 8 ký tự)", pass), pwField("Nhập lại mật khẩu mới", pass2), msg, btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault(); msg.classList.add("hidden");
     if (pass.value !== pass2.value) { msg.textContent = "Hai mật khẩu không khớp."; msg.classList.remove("hidden"); return; }
@@ -216,7 +216,7 @@ async function viewRegister(planCode) {
     h("h2", { text: "2. Thông tin của bạn" }),
     field("Họ và tên", fullName), field("Email (để kích hoạt tài khoản)", email), field("Số điện thoại", phone),
     field("Tên doanh nghiệp / cửa hàng", company), field("Tên đăng nhập", user),
-    field("Mật khẩu (tối thiểu 8 ký tự)", pass), field("Nhập lại mật khẩu", pass2),
+    pwField("Mật khẩu (tối thiểu 8 ký tự)", pass), pwField("Nhập lại mật khẩu", pass2),
     h("label", { class: "check" }, terms, h("span", { text: "Tôi đồng ý với điều khoản sử dụng và cho phép lưu thông tin để quản lý tài khoản." })),
     err, btn);
   form.addEventListener("input", () => { state.dirty = true; });

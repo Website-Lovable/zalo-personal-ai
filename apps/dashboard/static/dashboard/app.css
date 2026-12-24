@@ -140,6 +140,15 @@ input, textarea, select {
 }
 textarea { min-height: 96px; resize: vertical; }
 .field + .field { margin-top: 12px; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 44px; }
+.pw-wrap .pw-toggle {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer; padding: 8px;
+  color: var(--muted); display: flex; align-items: center; justify-content: center;
+}
+.pw-wrap .pw-toggle:hover { color: var(--text); }
+.pw-wrap .pw-toggle svg { width: 20px; height: 20px; }
 .check { display: flex; gap: 10px; align-items: center; font-size: 15px; color: var(--text); font-weight: 400; }
 .check input { width: 20px; height: 20px; min-height: 0; }
 
@@ -274,11 +283,6 @@ details.card[open] > summary { margin-bottom: 12px; }
 }
 
 /* Nhóm Zalo */
-.group-strip { display: flex; gap: 20px; padding: 10px 14px; flex-wrap: wrap; }
-.strip-stat { display: flex; align-items: baseline; gap: 6px; }
-.strip-stat strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.strip-stat span { font-size: 13px; color: var(--muted); }
-.strip-stat.alert strong { color: var(--warn); }
 /* Thẻ thu gọn: một dòng tóm tắt, bấm để mở chi tiết (nhóm, bài quà, lượt xin quà). */
 .fold { padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .fold > :not(summary) { margin: 0 14px; }
@@ -302,7 +306,6 @@ details.card[open] > summary { margin-bottom: 12px; }
 .pending-pill { background: var(--warn-soft); color: var(--warn); border-color: transparent; font-weight: 600; }
 @media (max-width: 640px) {
   .group-filter { width: 100%; }
-  .group-strip { gap: 14px; }
   .fold > summary { flex-wrap: wrap; }
 }
 
@@ -495,6 +498,33 @@ table.plan-compare td:not(:first-child), table.plan-compare th:not(:first-child)
   .stack-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 12px; }
   .stack-table .row-title { font-size: 14px; padding-bottom: 6px; }
   .table-wrap:has(.stack-table) { overflow-x: visible; }
+}
+
+/* === Dọn trang Nhóm Zalo & Quà tặng (24/12) ===
+   Nhãn trạng thái phải nhìn ra ngay là KHÔNG bấm được: chấm tròn + chữ có màu, không viền,
+   không nền viên thuốc. ".chip" cũ cùng hình viên thuốc bo tròn như ".btn small" nên người
+   dùng bấm mãi không ra gì (báo cáo chấm điểm 23/12). ".chip" dùng chung cả app nên giữ
+   nguyên; trang này dùng lớp riêng ".state-dot". */
+.state-dot {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 2px;
+  font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; cursor: default;
+}
+.state-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.state-dot.ok { color: var(--ok); }
+.state-dot.warn { color: var(--warn); }
+.state-dot.danger { color: var(--danger); }
+.state-dot.info { color: var(--primary); }
+/* Ngược lại, "Xem N tin chờ duyệt →" là nút thật nên phải có viền như mọi cái nút khác. */
+.group-row .pending-pill { border-color: var(--warn); }
+/* Nhãn mục "Tin trả lời" mang badge đỏ đếm tin đang chờ (số này không in ở đâu khác nữa). */
+.tabs button .badge { margin-left: 2px; }
+.tabs button[aria-pressed="true"] .badge { background: var(--primary-ink); color: var(--primary); }
+/* Ô chọn số quà mỗi lượt có nhãn chữ, không còn đứng lẫn giữa hàng nút như một cái nút. */
+.gift-per-slot .group-filter { min-width: 150px; }
+/* Trên điện thoại, tên nhóm được trọn một dòng: trước đây nó bị nén thành "Nhó…" để nhường
+   chỗ cho cái nút bên phải, mà tên nhóm mới là thứ người dùng tìm. */
+@media (max-width: 640px) {
+  .group-row > summary > .grow { flex: 1 0 calc(100% - 26px); }
 }
 
 /* === Đợt B (quy tắc trả lời + cách hiện tiền) — chỉ thêm, không sửa luật dùng chung === */

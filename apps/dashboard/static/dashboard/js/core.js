@@ -97,6 +97,8 @@ const ICONS = {
   brain: "M12 2a5 5 0 0 0-4.8 3.6A4 4 0 0 0 4 9.5a4 4 0 0 0 1.3 3A5 5 0 0 0 7 17v3a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-3a5 5 0 0 0 1.7-4.5 4 4 0 0 0 1.3-3 4 4 0 0 0-3.2-3.9A5 5 0 0 0 12 2z",
   wallet: "M21 7H3a1 1 0 0 0-1 1v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a1 1 0 0 0-1-1zm-4 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM5 5h14a1 1 0 0 1 1 1H4a1 1 0 0 1 1-1z",
   help: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 16a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 12 18zm1-5.2V14h-2v-2.5a2 2 0 0 1 2-2 1.5 1.5 0 1 0-1.5-1.5H9.5a3.5 3.5 0 1 1 3.5 3.3z",
+  eye: "M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  eyeOff: "M12 7a5 5 0 0 1 5 5c0 .7-.1 1.4-.4 2l2.9 2.9c1.5-1.3 2.7-3 3.4-4.9-1.7-4.4-6-7.5-11-7.5-1.4 0-2.7.3-4 .7l2.2 2.2c.6-.3 1.2-.4 1.9-.4zM2 4.3l2.3 2.2.4.4A11.8 11.8 0 0 0 1 12c1.7 4.4 6 7.5 11 7.5 1.5 0 3-.3 4.4-.8l.4.4 2.9 2.9 1.3-1.3L3.3 3zm5.5 5.5 1.6 1.5A3 3 0 0 0 9 12a3 3 0 0 0 3 3c.3 0 .5 0 .7-.1l1.6 1.5c-.7.4-1.5.6-2.3.6a5 5 0 0 1-5-5c0-.8.2-1.6.5-2.2z",
 };
 const icon = (name) => s("svg", { class: "ico", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor" }, s("path", { d: ICONS[name] }));
 
@@ -567,5 +569,16 @@ function select(name, options, value, attrs) {
   return h("select", { name, id: name, ...(attrs || {}) }, Object.entries(options).map(([v, t]) => h("option", { value: v, selected: v === value ? true : null, text: t })));
 }
 const field = (labelText, control) => h("div", { class: "field" }, h("label", { for: control.id || null, text: labelText }), control);
+function pwField(labelText, input) {
+  const toggle = h("button", { type: "button", class: "pw-toggle", "aria-label": "Hiện mật khẩu", tabindex: "-1" }, icon("eye"));
+  toggle.addEventListener("click", () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    toggle.replaceChildren(icon(show ? "eyeOff" : "eye"));
+    toggle.setAttribute("aria-label", show ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+  });
+  const wrap = h("div", { class: "pw-wrap" }, input, toggle);
+  return h("div", { class: "field" }, h("label", { for: input.id || null, text: labelText }), wrap);
+}
 
 // --- Pages --------------------------------------------------------------------------
