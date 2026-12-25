@@ -173,8 +173,11 @@ def test_sub_resources_of_a_hidden_customer_are_404(tenant_a, mine, other, owner
     )
     assert client.delete(f"{url}{note.pk}/").status_code == 404
     draft = other["group-drafts"]
-    assert client.post(f"/api/group-drafts/{draft.pk}/reject/").status_code == 404
-    assert client.post(f"/api/group-drafts/{draft.pk}/send/", {"text": "x"}).status_code == 404
+    # Acting on a group draft starts at team lead; a lead of another channel cannot see it.
+    assert client.post(f"/api/group-drafts/{draft.pk}/reject/").status_code == 403
+    lead = auth_client(_member(tenant_a, "team_lead", mine["channel"]))
+    assert lead.post(f"/api/group-drafts/{draft.pk}/reject/").status_code == 404
+    assert lead.post(f"/api/group-drafts/{draft.pk}/send/", {"text": "x"}).status_code == 404
 
 
 def test_search_counts_and_group_members_hide_the_other_channel(tenant_a, mine, other):

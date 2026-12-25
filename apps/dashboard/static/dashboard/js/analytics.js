@@ -33,7 +33,13 @@ async function viewAnalytics() {
     const lock = featureLock("analytics_export");
     const exportBtn = lock
       ? lockedFeatureButton("Xuất CSV", lock)
-      : h("a", { class: "btn small ghost", href: "/api/dashboard/analytics/export/?days=" + analyticsDays, download: "analytics.csv", text: "⬇ Xuất CSV" });
+      : can("admin") ? h("button", { class: "btn small ghost", id: "export-csv", text: "⬇ Xuất CSV", onclick: async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          try { await downloadFile("/api/dashboard/analytics/export/?days=" + analyticsDays, "thong-ke-" + analyticsDays + "-ngay.csv"); toast("Đã tải file CSV."); }
+          catch (e) { toast(e.message, "error"); }
+          btn.disabled = false;
+        } }) : null;
     const staffRows = (data.staff_stats || []).length
       ? h("table", { class: "data-table" },
           h("thead", {}, h("tr", {}, h("th", { text: "Nhân viên" }), h("th", { text: "Phụ trách" }), h("th", { text: "Đang xử lý" }), h("th", { text: "Đã lưu trữ" }), h("th", { text: "Lead nóng" }))),

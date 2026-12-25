@@ -21,7 +21,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Tenant, User
+from apps.accounts.models import ChannelMember, Tenant, User
 from apps.ai_engine.models import CommunicationStyle, OwnerProfile
 from apps.billing.models import PaymentOrder
 from apps.channels.models import (
@@ -129,6 +129,7 @@ class Command(BaseCommand):
             users = self._users(tenant, spec, options["password"])
             if not Channel.objects.for_tenant(tenant).exists():
                 self._seed(tenant, spec, users["owner"][0])
+            self._channel_access(tenant, users)
             for role in ROLE_LOGIN:
                 user, password = users[role]
                 rows.append(
@@ -192,6 +193,13 @@ class Command(BaseCommand):
             user.save()
             out[role] = (user, password)
         return out
+
+    def _channel_access(self, tenant, users) -> None:
+        """Roles below admin only see the channels they were given (accounts/visibility.py);
+        without this the team lead, staff and viewer screens of the demo are empty."""
+        for role in ("team_lead", "staff", "viewer"):
+            for channel in Channel.objects.for_tenant(tenant):
+                ChannelMember.objects.get_or_create(channel=channel, user=users[role][0])
 
     # --- demo data ------------------------------------------------------
 

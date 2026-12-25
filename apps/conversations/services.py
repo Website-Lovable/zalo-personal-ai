@@ -31,6 +31,21 @@ class SendFailed(RuntimeError):
         self.code = code
         self.retry_after = retry_after  # set when a send guard asks to try again later
 
+    @property
+    def reason(self) -> str:
+        """The error without the machine code: our own pacing guard answers
+        ``guard:<code>: <Vietnamese reason>`` and the code is for the pipeline, not people."""
+        text = str(self)
+        if text.startswith("guard:"):
+            return text.partition(": ")[2] or "Kênh đang giới hạn tốc độ gửi."
+        return text
+
+    @property
+    def for_person(self) -> str:
+        """What to tell the person who pressed "Gửi"."""
+        guarded = str(self).startswith("guard:")
+        return f"{'Chưa gửi được' if guarded else 'Zalo không nhận tin'}: {self.reason}"
+
 
 @dataclass
 class DispatchResult:

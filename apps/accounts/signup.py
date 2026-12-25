@@ -33,6 +33,7 @@ from rest_framework.throttling import ScopedRateThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.billing.trial import start_for_new_signup
 from common.audit import log_action
 from common.limits import PAID_TIERS, TIER_DISPLAY, plan_catalog
 from common.tenancy import get_request_tenant
@@ -243,6 +244,8 @@ class RegisterSerializer(serializers.Serializer):
                 changes={"tier": plan, "origin": "signup"},
                 request=request,
             )
+        if not verify:
+            start_for_new_signup(tenant, user=user, request=request)
         # E-mails only after the transaction commits, so a rollback never sends a dead link.
         transaction.on_commit(lambda: self._after_commit(request, user, plan, verify))
         return user
@@ -264,7 +267,7 @@ class RegisterSerializer(serializers.Serializer):
                 f"Doanh nghiệp: {user.tenant.name} (tenant #{user.tenant_id})",
                 f"Tên đăng nhập: {user.username}",
                 f"Email: {user.email}  Điện thoại: {user.phone or '-'}",
-                f"Gói chọn khi đăng ký: {TIER_DISPLAY[plan]} (đang dùng Base miễn phí)",
+                f"Gói chọn khi đăng ký: {TIER_DISPLAY[plan]} (chưa trả phí)",
             ],
         )
         if plan in PAID_TIERS:
@@ -320,8 +323,16 @@ class PlansView(APIView):
             {
                 "signup_enabled": settings.SELF_SIGNUP_ENABLED,
                 "email_verification": settings.SIGNUP_EMAIL_VERIFICATION,
-                "online_payment": settings.BILLING_ENABLED,
+                # True only when a real customer can really pay: while the gateway runs on the
+                # OnePay sandbox, only the test tenants can check out.
+                "online_payment": settings.BILLING_ENABLED and settings.ONEPAY_MODE == "live",
                 "plans": plan_catalog(),
+                "trial": {
+                    "days": settings.SIGNUP_TRIAL_DAYS,
+                    "tier": settings.SIGNUP_TRIAL_TIER,
+                    "tier_name": TIER_DISPLAY[settings.SIGNUP_TRIAL_TIER],
+                },
+                "support": {"email": settings.SUPPORT_EMAIL, "phone": settings.SUPPORT_PHONE},
             }
         )
 
@@ -386,6 +397,8 @@ class VerifyEmailView(APIView):
             user.is_active = True
             user.save(update_fields=["is_active"])
         log_action("auth.signup_verified", tenant=tenant, user=user, obj=user, request=request)
+        # The trial clock starts when the account becomes usable, not when the form was sent.
+        start_for_new_signup(tenant, user=user, request=request)
         refresh = RefreshToken.for_user(user)
         return Response(
             {

@@ -9,8 +9,31 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from common.audit import log_action
+from common.limits import check_limit
 
 from .models import ChannelMember, StaffInvite, Tenant, User
+
+
+def ensure_username_free(value: str, exclude_pk=None) -> None:
+    """Names that differ only in upper/lower case would be two accounts people mix up."""
+    qs = User.objects.filter(username__iexact=value)
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    if qs.exists():
+        raise serializers.ValidationError("Tên đăng nhập đã tồn tại.")
+
+
+def ensure_seat_free(tenant, *, count_invites: bool) -> None:
+    """Raise when the plan has no room for one more user. Open invites hold a seat too, so an
+    owner is told while sending the invite instead of the colleague when opening it."""
+    used = User.objects.filter(tenant=tenant).count()
+    if count_invites:
+        used += StaffInvite.objects.filter(
+            tenant=tenant, used_at__isnull=True, expires_at__gt=timezone.now()
+        ).count()
+    ok, msg = check_limit(tenant, "users", used)
+    if not ok:
+        raise serializers.ValidationError({"non_field_errors": [msg]})
 
 
 class TenantSerializer(serializers.ModelSerializer):
@@ -36,9 +59,10 @@ class TenantSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-    # Keys the owner must not write through PATCH /api/tenant/: plan limits, signup state and
-    # paid-period bookkeeping decide what the tenant pays for (apps/billing).
-    PROTECTED_SETTINGS = ("limits", "signup", "billing")
+    # Keys the owner must not write through PATCH /api/tenant/: plan limits, features opened by
+    # the operator, signup state and paid-period bookkeeping decide what the tenant pays for
+    # (apps/billing); demo_account marks a throw-away tenant (common/demo_accounts.py).
+    PROTECTED_SETTINGS = ("limits", "features", "signup", "billing", "demo_account")
 
     def validate_settings(self, value):
         if not isinstance(value, dict):
@@ -71,6 +95,32 @@ class UserSerializer(serializers.ModelSerializer):
             "tenant",
         ]
         read_only_fields = ["id", "tenant", "is_staff"]
+
+    def validate_username(self, value):
+        if not self.instance or value != self.instance.username:
+            ensure_username_free(value, exclude_pk=getattr(self.instance, "pk", None))
+        return value
+
+    def validate_role(self, value):
+        """The owner role is never handed out through the user form: a second owner could lock
+        the first one out, and nobody could undo it."""
+        if value == User.Role.OWNER and getattr(self.instance, "role", None) != User.Role.OWNER:
+            raise serializers.ValidationError("Không thể đặt thêm Chủ tài khoản.")
+        return value
+
+    def validate(self, attrs):
+        if self.instance is not None and self.instance.role == User.Role.OWNER:
+            # Without this an owner could demote or lock itself and the company would be left
+            # with nobody able to pay, manage users or undo the change.
+            if attrs.get("role", User.Role.OWNER) != User.Role.OWNER:
+                raise serializers.ValidationError(
+                    {"role": ["Không thể đổi vai của Chủ tài khoản."]}
+                )
+            if attrs.get("is_active", True) is False:
+                raise serializers.ValidationError(
+                    {"is_active": ["Không thể khóa đăng nhập của Chủ tài khoản."]}
+                )
+        return attrs
 
     def validate_password(self, value):
         password_validation.validate_password(value)
@@ -156,6 +206,7 @@ class StaffInviteSerializer(serializers.ModelSerializer):
         return value
 
     def create(self, validated_data):
+        ensure_seat_free(self.context["tenant"], count_invites=True)
         validated_data["tenant"] = self.context["tenant"]
         validated_data["invited_by"] = self.context["request"].user
         validated_data["expires_at"] = timezone.now() + timedelta(days=7)
@@ -168,8 +219,7 @@ class AcceptInviteSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
 
     def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
-            raise serializers.ValidationError("Tên đăng nhập đã tồn tại.")
+        ensure_username_free(value)
         return value
 
     def validate_password(self, value):
@@ -178,7 +228,13 @@ class AcceptInviteSerializer(serializers.Serializer):
 
     @transaction.atomic
     def create(self, validated_data):
-        invite = self.context["invite"]
+        # Lock the tenant, then the invite: two people opening the same link at once must not
+        # both get in, and two invites must not both take the last seat.
+        tenant = Tenant.objects.select_for_update().get(pk=self.context["invite"].tenant_id)
+        invite = StaffInvite.objects.select_for_update().get(pk=self.context["invite"].pk)
+        if not invite.is_valid():
+            raise exceptions.NotFound("Liên kết mời không hợp lệ hoặc đã hết hạn.")
+        ensure_seat_free(tenant, count_invites=False)
         user = User(
             username=validated_data["username"],
             first_name=validated_data.get("first_name", ""),
@@ -209,6 +265,20 @@ class AcceptInviteSerializer(serializers.Serializer):
         }
 
 
+def resolve_login(typed: str) -> str:
+    """The username meant by what the person typed: the exact name, the same name in another
+    case (phones capitalise the first letter), or the account's e-mail. An ambiguous match is
+    left as typed, so the login simply fails."""
+    typed = str(typed or "").strip()
+    if not typed or User.objects.filter(username=typed).exists():
+        return typed
+    for lookup in ("username__iexact", "email__iexact"):
+        names = list(User.objects.filter(**{lookup: typed}).values_list("username", flat=True)[:2])
+        if len(names) == 1:
+            return names[0]
+    return typed
+
+
 class TenantTokenObtainPairSerializer(TokenObtainPairSerializer):
     """JWT login; adds tenant + role claims (informational, server re-checks on each call)."""
 
@@ -220,6 +290,7 @@ class TenantTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
+        attrs[self.username_field] = resolve_login(attrs[self.username_field])
         data = super().validate(attrs)
         tenant = self.user.tenant
         if tenant is not None and not tenant.is_active and not self.user.is_staff:

@@ -163,7 +163,12 @@ class DesignImageSerializer(serializers.ModelSerializer):
 
 
 class DesignImageViewSet(TenantReadOnlyViewSet):
-    queryset = DesignImage.objects.select_related("conversation__contact").defer("image")
+    queryset = (
+        DesignImage.objects.select_related("conversation__contact")
+        .defer("image")
+        .order_by("-created_at", "-pk")
+    )
+    lookup_value_regex = r"\d+"
     serializer_class = DesignImageSerializer
     filterset_fields = ["kind", "status", "data_origin"]
     search_fields = ["title", "text", "conversation__contact__display_name"]
@@ -218,7 +223,12 @@ class SongSerializer(serializers.ModelSerializer):
 
 
 class SongViewSet(TenantReadOnlyViewSet):
-    queryset = Song.objects.select_related("conversation__contact").defer("audio")
+    queryset = (
+        Song.objects.select_related("conversation__contact")
+        .defer("audio")
+        .order_by("-created_at", "-pk")
+    )
+    lookup_value_regex = r"\d+"
     serializer_class = SongSerializer
     filterset_fields = ["status", "data_origin"]
     search_fields = ["title", "lyrics", "conversation__contact__display_name"]

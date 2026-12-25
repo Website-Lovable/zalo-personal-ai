@@ -67,9 +67,20 @@ function publicRoute() {
   }
   return false;
 }
+// Pages a role may not open even by typing the address (the menu already hides them).
+const ROUTE_MIN = [
+  [/^#\/(channels\/|health|start)/, "admin"], [/^#\/settings\/(staff|audit|alerts)/, "admin"], [/^#\/settings\/kpi/, "owner"],
+  [/^#\/(groups|analytics)/, "team_lead"], [/^#\/leads/, "staff"],
+];
 function route() {
   if (!state.me) return publicRoute() || viewLogin();
   const hash = location.hash || "#/";
+  const min = ROUTE_MIN.find(([re]) => re.test(hash));
+  if ((min && !can(min[1])) || (/^#\/operator/.test(hash) && !state.me.is_staff)) {
+    current = null;
+    mount(shell("Không có quyền", errorBox({ status: 403, data: null })));
+    return undefined;
+  }
   for (const [re, view] of ROUTES) {
     const m = hash.match(re);
     if (m) { window.scrollTo(0, 0); return view(...m.slice(1)); }

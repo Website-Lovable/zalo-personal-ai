@@ -206,7 +206,7 @@ def test_reason_codes_read_as_vietnamese():
     from apps.ai_engine.explain import reasons_text
 
     assert reasons_text(["sensitive:gia", "emergency_stop", "new_code"]) == [
-        "Có nội dung nhạy cảm (gia), cần bạn duyệt.",
+        "Có nội dung nhạy cảm (giá), cần bạn duyệt.",
         "Đang bật Dừng khẩn cấp, AI không trả lời ai.",
         "new_code",
     ]

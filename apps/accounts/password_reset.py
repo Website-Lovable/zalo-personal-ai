@@ -172,7 +172,7 @@ class PasswordResetConfirmView(APIView):
         with transaction.atomic():
             user.set_password(data["new_password"])
             user.save(update_fields=["password"])
-            revoked = _revoke_refresh_tokens(user)
+            revoked = revoke_refresh_tokens(user)
         log_action(
             "auth.password_reset_done",
             tenant=user.tenant,
@@ -184,7 +184,7 @@ class PasswordResetConfirmView(APIView):
         return Response({"detail": "Đã đặt mật khẩu mới. Bạn có thể đăng nhập."})
 
 
-def _revoke_refresh_tokens(user) -> int:
+def revoke_refresh_tokens(user) -> int:
     """Log the account out everywhere: old sessions must not survive a password reset."""
     from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 

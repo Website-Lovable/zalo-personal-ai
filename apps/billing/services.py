@@ -9,6 +9,7 @@ Plan period state lives in tenant.settings["billing"]:
     last_order    order_code of the last paid order
     sandbox       the last payment came from the OnePay test gateway
     reminded_for  paid_until value the renewal reminder was already sent for
+    trial, trial_started_at   the running period is a free trial (see trial.py)
 """
 
 from __future__ import annotations
@@ -100,7 +101,8 @@ def create_checkout(*, tenant, user, tier: str, months: int, client_ip: str | No
         raise CheckoutError("Số tháng không hợp lệ.")
     current = tenant.subscription_tier
     until = paid_until(tenant)
-    active_paid = until is not None and until > timezone.now()
+    on_trial = bool(billing_info(tenant).get("trial"))  # a trial never blocks buying any plan
+    active_paid = until is not None and until > timezone.now() and not on_trial
     if TIER_RANK.get(tier, 0) < TIER_RANK.get(current, 0) and (
         active_paid or not billing_info(tenant).get("auto_expire")
     ):
@@ -229,6 +231,7 @@ def _activate_plan(order: PaymentOrder) -> None:
         plan=order.tier,
         paid_until=end.isoformat(),
         auto_expire=True,
+        trial=False,
         last_order=order.order_code,
         sandbox=order.sandbox,
         reminded_for=None,
@@ -332,28 +335,34 @@ def expire_paid_plans(now=None) -> dict:
         until = _parse(info.get("paid_until"))
         if not (info.get("auto_expire") and until) or tenant.subscription_tier != info.get("plan"):
             continue  # tier set by the operator by hand: never touch it
-        if now >= until + grace:
+        trial = bool(info.get("trial"))
+        # Grace days are for customers who paid; a trial ends on the day it said it would.
+        if now >= until + (timedelta(0) if trial else grace):
             with transaction.atomic():
                 locked = Tenant.objects.select_for_update().get(pk=tenant.pk)
                 info = billing_info(locked)
                 old = locked.subscription_tier
                 locked.subscription_tier = Tenant.Tier.BASIC
-                info.update(auto_expire=False, expired_at=now.isoformat())
+                info.update(auto_expire=False, trial=False, expired_at=now.isoformat())
                 locked.settings = {**(locked.settings or {}), "billing": info}
                 locked.save(update_fields=["subscription_tier", "settings", "updated_at"])
                 log_action(
-                    "tenant.plan_expired",
+                    "tenant.trial_ended" if trial else "tenant.plan_expired",
                     tenant=locked,
                     obj=locked,
                     changes={"from": old, "to": "basic", "paid_until": until.isoformat()},
                 )
             _send(
-                "Gói dịch vụ đã hết hạn",
+                "Đã hết thời gian dùng thử" if trial else "Gói dịch vụ đã hết hạn",
                 [
-                    f"Gói {TIER_DISPLAY.get(old, old)} của {tenant.name} đã hết hạn và được "
+                    f"Thời gian dùng thử gói {TIER_DISPLAY.get(old, old)} của {tenant.name} đã "
+                    "kết thúc. Bạn không bị trừ tiền và đang ở gói Base miễn phí."
+                    if trial
+                    else f"Gói {TIER_DISPLAY.get(old, old)} của {tenant.name} đã hết hạn và được "
                     "chuyển về gói Base miễn phí.",
-                    "Các kênh và dữ liệu vẫn được giữ. Gia hạn tại trang Tài khoản > Nâng cấp gói.",
-                    public_url("/app/#/settings/account"),
+                    "Các kênh và dữ liệu vẫn được giữ. Nếu thấy cần dùng tiếp, hãy chọn gói tại "
+                    "trang Cài đặt > Gói và thanh toán:",
+                    public_url("/app/#/plan"),
                 ],
                 _owner_emails(tenant) + list(settings.SIGNUP_NOTIFY_EMAILS),
             )
@@ -362,13 +371,20 @@ def expire_paid_plans(now=None) -> dict:
             info["reminded_for"] = info.get("paid_until")
             tenant.settings = {**(tenant.settings or {}), "billing": info}
             tenant.save(update_fields=["settings", "updated_at"])
+            tier_name = TIER_DISPLAY.get(tenant.subscription_tier, "")
+            day = timezone.localtime(until).strftime("%d/%m/%Y")
             _send(
-                "Gói dịch vụ sắp hết hạn",
+                "Sắp hết thời gian dùng thử" if trial else "Gói dịch vụ sắp hết hạn",
                 [
-                    f"Gói {TIER_DISPLAY.get(tenant.subscription_tier, '')} của {tenant.name} "
-                    f"hết hạn ngày {timezone.localtime(until).strftime('%d/%m/%Y')}.",
-                    "Gia hạn tại trang Tài khoản > Nâng cấp gói:",
-                    public_url("/app/#/settings/account"),
+                    f"Thời gian dùng thử gói {tier_name} của {tenant.name} kết thúc ngày {day}. "
+                    "Sau ngày đó tài khoản tự về gói Base miễn phí, không trừ tiền, không mất "
+                    "dữ liệu."
+                    if trial
+                    else f"Gói {tier_name} của {tenant.name} hết hạn ngày {day}.",
+                    "Muốn dùng tiếp, hãy chọn gói tại trang Cài đặt > Gói và thanh toán:"
+                    if trial
+                    else "Gia hạn tại trang Cài đặt > Gói và thanh toán:",
+                    public_url("/app/#/plan"),
                 ],
                 _owner_emails(tenant),
             )

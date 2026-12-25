@@ -1,5 +1,8 @@
 from urllib.parse import urlencode
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import models, transaction
 from django.db.models import ProtectedError
 from drf_spectacular.openapi import OpenApiTypes
@@ -13,6 +16,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from common.api_input import int_param
 from common.audit import log_action
 from common.limits import check_limit, get_limits
 from common.models import AuditLog
@@ -20,6 +24,7 @@ from common.tenancy import get_request_tenant
 
 from . import impersonation
 from .models import ChannelMember, StaffInvite, Tenant, User
+from .profile import ProfileSerializer
 from .rbac import ROLE_LEVELS, IsTenantMember, RolePermission
 from .serializers import (
     AcceptInviteSerializer,
@@ -28,6 +33,8 @@ from .serializers import (
     TenantSerializer,
     TenantTokenObtainPairSerializer,
     UserSerializer,
+    ensure_username_free,
+    resolve_login,
 )
 from .signup import is_pending_verification
 
@@ -41,7 +48,7 @@ class LoginView(TokenObtainPairView):
         try:
             return super().post(request, *args, **kwargs)
         except (AuthenticationFailed, InvalidToken):
-            username = str(request.data.get("username", ""))[:150]
+            username = resolve_login(str(request.data.get("username", ""))[:150])
             user = User.objects.filter(username=username).select_related("tenant").first()
             log_action(
                 "auth.login_failed",
@@ -117,6 +124,21 @@ class MeView(APIView):
                 "read_only": True,
             }
         return Response(data)
+
+    @extend_schema(request=ProfileSerializer, responses=UserSerializer)
+    def patch(self, request):
+        """Own name, phone and e-mail (the e-mail needs the current password)."""
+        serializer = ProfileSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        log_action(
+            "user.profile_updated",
+            obj=user,
+            tenant=user.tenant,
+            changes={"fields": sorted(serializer.validated_data)},
+            request=request,
+        )
+        return Response(UserSerializer(user).data)
 
 
 class TenantView(APIView):
@@ -252,6 +274,8 @@ class AcceptInviteView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes: list = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth_invite"
 
     @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request, token):
@@ -368,8 +392,8 @@ class AuditLogView(APIView):
                 | models.Q(user__first_name__icontains=search)
                 | models.Q(user__last_name__icontains=search)
             )
-        limit = min(int(request.query_params.get("page_size", 50)), 200)
-        offset = int(request.query_params.get("offset", 0))
+        limit = int_param(request, "page_size", 50, low=1, high=200)
+        offset = int_param(request, "offset", 0)
         total = qs.count()
         entries = qs[offset : offset + limit]
         results = [
@@ -444,11 +468,12 @@ class OperatorTenantsView(APIView):
     serializer_class = None  # suppresses drf_spectacular.W002
 
     def get(self, request):
+        from apps.billing.trial import state as trial_state
         from apps.channels.models import Channel
 
         qs = Tenant.objects.all().order_by("-created_at")
-        limit = min(int(request.query_params.get("page_size", 50)), 200)
-        offset = int(request.query_params.get("offset", 0))
+        limit = int_param(request, "page_size", 50, low=1, high=200)
+        offset = int_param(request, "offset", 0)
         total = qs.count()
         # Tenants the console may not disable / delete: the operator's own and any holding a
         # platform admin account (same rule as _guard_operator_target).
@@ -483,6 +508,7 @@ class OperatorTenantsView(APIView):
                     "channels": Channel.objects.filter(tenant=t).alive().count(),
                     "created_at": t.created_at.isoformat(),
                     "protected": t.id in protected,
+                    "trial": trial_state(t),
                     "owner_name": owner.get_full_name() if owner else "",
                     "owner_email": owner.email if owner else "",
                     "owner_phone": owner.phone if owner else "",
@@ -505,17 +531,33 @@ class OperatorTenantsView(APIView):
             errors["tenant_name"] = ["Bắt buộc."]
         if not username:
             errors["username"] = ["Bắt buộc."]
-        if User.objects.filter(username=username).exists():
-            errors["username"] = ["Tên đăng nhập đã tồn tại."]
-        if len(password) < 8:
-            errors["password"] = ["Mật khẩu tối thiểu 8 ký tự."]
+        else:
+            try:
+                User._meta.get_field("username").run_validators(username)
+                ensure_username_free(username)
+            except DjangoValidationError as exc:
+                errors["username"] = list(exc.messages)
+            except ValidationError as exc:
+                errors["username"] = exc.detail
+        if len(tenant_name) > 255:
+            errors["tenant_name"] = ["Tối đa 255 ký tự."]
+        if email:
+            try:
+                validate_email(email)
+            except DjangoValidationError:
+                errors["email"] = ["Email không hợp lệ."]
+        try:
+            # The operator types a first password for a customer: same rules as signup.
+            validate_password(password)
+        except DjangoValidationError as exc:
+            errors["password"] = list(exc.messages)
         if tier not in ("basic", "pro", "enterprise"):
             tier = "basic"
         if errors:
             raise ValidationError(errors)
 
         with transaction.atomic():
-            base = slugify(tenant_name) or "tenant"
+            base = slugify(tenant_name)[:40] or "tenant"
             slug, n = base, 1
             while Tenant.objects.filter(slug=slug).exists():
                 n += 1
@@ -586,6 +628,12 @@ class OperatorTenantDetailView(APIView):
                 raise NotFound()
             old = tenant.subscription_tier
             tenant.subscription_tier = tier
+            billing = dict((tenant.settings or {}).get("billing") or {})
+            if billing.get("auto_expire"):
+                # Set by hand = no longer the trial / online period that ends by itself, even
+                # when the tier stays the same (customer paid by bank transfer during a trial).
+                billing.update(auto_expire=False, trial=False)
+                tenant.settings = {**(tenant.settings or {}), "billing": billing}
             signup = dict((tenant.settings or {}).get("signup") or {})
             if signup.get("requested_tier"):
                 signup["requested_tier"] = None

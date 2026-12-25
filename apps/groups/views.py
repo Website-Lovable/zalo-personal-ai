@@ -21,6 +21,7 @@ from apps.accounts.visibility import visible_to
 from apps.channels.models import Channel, ChannelType
 from apps.dashboard.prefs import hide_demo_in_lists
 from common.audit import log_action
+from common.limits import TIER_DISPLAY
 from common.tenancy import get_request_tenant
 from common.text import fold
 
@@ -177,8 +178,8 @@ class ZaloGroupViewSet(
             raise ValidationError(
                 {
                     "detail": (
-                        f"Gói {tenant.subscription_tier} chỉ cho phép chạy tối đa {limit} nhóm "
-                        "cùng lúc. Hãy tắt một nhóm khác hoặc nâng cấp gói."
+                        f"Gói {TIER_DISPLAY.get(tenant.subscription_tier, '')} chỉ cho phép chạy "
+                        f"tối đa {limit} nhóm cùng lúc. Hãy tắt một nhóm khác hoặc nâng cấp gói."
                     )
                 }
             )
@@ -241,7 +242,8 @@ class GroupReplyDraftViewSet(
     permission_classes = [IsTenantMember, RolePermission]
     queryset = GroupReplyDraft.objects.select_related("group", "trigger_message", "handled_by")
     filterset_fields = ["status", "group"]
-    action_roles = {"reject": "viewer", "send": "viewer", "counts": "viewer"}
+    # Sending into a customer group is never a "chỉ xem" action (ROLE_CAN in staff.js).
+    action_roles = {"reject": "team_lead", "send": "team_lead", "counts": "viewer"}
 
     def get_queryset(self):
         tenant = get_request_tenant(self.request)
@@ -271,10 +273,11 @@ class GroupReplyDraftViewSet(
     def reject(self, request, pk=None):
         draft = self.get_object()
         self._require_pending(draft)
-        draft.status = GroupReplyDraft.Status.REJECTED
-        draft.handled_by = request.user
-        draft.handled_at = timezone.now()
-        draft.save(update_fields=["status", "handled_by", "handled_at"])
+        try:
+            draft = services.reject_draft(draft, user=request.user)
+        except services.SendNotAllowed as exc:
+            raise PermissionDenied(str(exc)) from exc
+        self._audit_draft("rejected", draft)
         return Response(self.get_serializer(draft).data)
 
     @extend_schema(request=SendDraftRequestSerializer, responses=GroupReplyDraftSerializer)
@@ -291,4 +294,14 @@ class GroupReplyDraftViewSet(
             )
         except services.SendNotAllowed as exc:
             raise ValidationError({"detail": str(exc)}) from exc
+        self._audit_draft("sent", draft)
         return Response(self.get_serializer(draft).data)
+
+    def _audit_draft(self, verb: str, draft) -> None:
+        log_action(
+            f"zalo_group.draft_{verb}",
+            tenant=draft.tenant,
+            obj=draft,
+            changes={"group": draft.group.name, "group_id": draft.group_id},
+            request=self.request,
+        )

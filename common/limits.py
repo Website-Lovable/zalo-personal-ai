@@ -20,6 +20,9 @@ TIER_ORDER = ("basic", "pro", "enterprise")
 FEATURE_MIN_TIER: dict[str, str] = {"analytics_export": "pro"}
 FEATURE_INFO: dict[str, str] = {"analytics_export": "Xuất báo cáo CSV"}
 
+# How a limit is named in a message a customer reads.
+RESOURCE_DISPLAY = {"channels": "kênh Zalo", "users": "người dùng", "contacts": "liên hệ"}
+
 TIER_DISPLAY = {
     "basic": "Base",
     "pro": "Pro",
@@ -117,7 +120,8 @@ def check_limit(tenant, resource: str, current_count: int) -> tuple[bool, str]:
         return True, ""
     if current_count >= limit:
         tier = TIER_DISPLAY.get(tenant.subscription_tier, tenant.subscription_tier)
-        msg = f"Gói {tier} chỉ cho phép tối đa {limit} {resource}. Hãy nâng cấp gói để thêm."
+        name = RESOURCE_DISPLAY.get(resource, resource)
+        msg = f"Gói {tier} chỉ cho phép tối đa {limit} {name}. Hãy nâng cấp gói để thêm."
         return False, msg
     return True, ""
 

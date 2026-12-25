@@ -47,6 +47,7 @@ REASONS = {
     "web_search_cached": "AI dùng kết quả tra cứu đã lưu gần đây.",
     "web_search_failed": "Tra cứu trên mạng không ra kết quả.",
     "stt": "Đã chuyển tin thoại thành chữ.",
+    "model_fast": "Câu hỏi đơn giản, AI trả lời nhanh.",
 }
 
 PREFIXES = {
@@ -54,9 +55,18 @@ PREFIXES = {
     "price_range": "Hỏi về {}: AI trả lời theo khung giá trong hồ sơ.",
     "output": "Câu trả lời có điểm cần kiểm tra ({}).",
     "non_text": "Khách gửi loại tin {}.",
-    "rule": "Khớp quy tắc trả lời #{}.",
+    "rule": "Khớp một quy tắc trả lời của bạn.",
+    "model_main": "AI đọc kỹ rồi mới trả lời vì câu hỏi cần cân nhắc.",
     "poem": "Kiểm tra thơ: {}.",
     "format": "Chỉnh định dạng tin: {}.",
+}
+
+# Internal topic codes in words a shop owner uses (same wording as L.sensitive_topic in core.js).
+TOPICS = {
+    "gia": "giá",
+    "gia_chot": "chốt giá, giảm giá",
+    "hop_dong": "hợp đồng, cam kết",
+    "tien": "tiền, thanh toán",
 }
 
 DECISIONS = {
@@ -73,7 +83,7 @@ def reason_text(code: str) -> str:
         return REASONS[code]
     head, sep, rest = code.partition(":")
     if sep and head in PREFIXES:
-        return PREFIXES[head].format(rest)
+        return PREFIXES[head].format(TOPICS.get(rest, rest))
     return code
 
 

@@ -8,14 +8,17 @@ function viewMore() {
   current = null;
   const items = navItems().filter((item) => item.desktop);
   // One line per item, same shape as Cài đặt: the icon is boxed so it can never grow.
-  mount(shell("Thêm", h("div", { class: "list" }, items.map((item) => h("a", { class: "card list-item row settings-row", href: item.href },
+  mount(shell("Thêm", h("div", { class: "list" }, ...items.map((item) => h("a", { class: "card list-item row settings-row", href: item.href },
     h("span", { class: "settings-icon" }, icon(item.icon)), h("span", { class: "grow", text: item.name }),
     item.badge && state.stats && state.stats[item.badge] ? h("span", { class: "badge", text: state.stats[item.badge] }) : null,
-    h("span", { class: "muted", text: "›" }))))));
+    h("span", { class: "muted", text: "›" }))),
+  // On a phone the top bar has no room for it, or the page title is cut to a few letters.
+  state.imp ? null : h("button", { class: "btn block", id: "more-logout", onclick: logout, text: "Đăng xuất" }))));
 }
 
 // Settings --------------------------------------------------------------------------
 function settingsGroup(title, items) {
+  if (!items.length) return null;
   return h("div", { class: "settings-group" },
     h("h3", { class: "settings-group-title", text: title }),
     h("div", { class: "list" }, items.map(([href, t, d, ic]) => h("a", { class: "card list-item row settings-row", href },
@@ -31,7 +34,7 @@ function viewSettings() {
     ["#/settings/rules", "Quy tắc trả lời", "Khi nào AI tự trả lời, khi nào cần duyệt", "check"],
   ];
   const bizGroup = [
-    ["#/settings/account", "Tài khoản & người dùng", "Thông tin tổ chức, người dùng và vai trò", "people"],
+    ["#/settings/account", "Tài khoản & người dùng", "Thông tin của bạn, đổi mật khẩu, tổ chức và người dùng", "people"],
     ["#/plan", "Gói và thanh toán", "Gói hiện tại, so sánh gói, nâng cấp", "wallet"],
     can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần", "chart"] : null,
     // Đợt C: mô tả đúng việc trang này làm được. Giao kênh cho từng nhân viên chưa có trong

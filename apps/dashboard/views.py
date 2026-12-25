@@ -3,6 +3,7 @@ import hashlib
 import io
 from functools import lru_cache
 
+from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.http import HttpResponse
 from django.shortcuts import render
@@ -13,9 +14,9 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.rbac import IsTenantMember, RolePermission
+from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
 from common.audit import log_action
-from common.limits import feature_state, has_feature
+from common.limits import TIER_DISPLAY, feature_state, format_vnd, has_feature, plan_catalog
 from common.tenancy import get_request_tenant
 
 from . import analytics, prefs
@@ -96,7 +97,13 @@ class AnalyticsView(APIView):
             days = int(request.query_params.get("days", 7))
         except ValueError:
             days = 7
-        return Response(analytics.analytics(get_request_tenant(request), days))
+        data = analytics.analytics(get_request_tenant(request), days)
+        if not role_at_least(request.user.role, "team_lead"):
+            # "Hôm nay" needs the 7-day chart for everyone; colleagues' performance and the
+            # per-channel detail belong to "Thống kê", which starts at team lead.
+            data["staff_stats"] = []
+            data["channel_stats"] = []
+        return Response(data)
 
 
 class ActivityView(APIView):
@@ -258,13 +265,58 @@ LANDING_CSP = (
 )
 
 
-@never_cache
-def landing(request):
-    response = render(request, "dashboard/landing.html", {"asset_version": asset_version()})
+def _public_page(request, template: str, **extra):
+    """A page without login or script: landing, terms, privacy."""
+    context = {
+        "asset_version": asset_version(),
+        "company_name": settings.COMPANY_NAME,
+        "company_address": settings.COMPANY_ADDRESS,
+        "support_email": settings.SUPPORT_EMAIL,
+        "support_phone": settings.SUPPORT_PHONE,
+        "trial_days": settings.SIGNUP_TRIAL_DAYS,
+        "trial_tier": settings.SIGNUP_TRIAL_TIER,
+        "trial_tier_name": TIER_DISPLAY[settings.SIGNUP_TRIAL_TIER],
+        **extra,
+    }
+    response = render(request, f"dashboard/{template}", context)
     response["Content-Security-Policy"] = LANDING_CSP
     response["X-Content-Type-Options"] = "nosniff"
     response["Referrer-Policy"] = "same-origin"
     return response
+
+
+def _plan_lines(plan: dict) -> list[str]:
+    limits, groups = plan["limits"], plan["compare"]["max_groups"]
+    lines = [
+        f"{limits['max_channels']} kênh Zalo",
+        f"{limits['max_users']} người dùng",
+        f"{limits['max_contacts']:,} liên hệ".replace(",", "."),
+        "Không giới hạn nhóm Zalo" if groups is None else f"{groups} nhóm Zalo bật trợ lý",
+    ]
+    if plan["compare"]["analytics_export"]:
+        lines.append("Xuất báo cáo CSV")
+    return lines + plan["features"]
+
+
+@never_cache
+def landing(request):
+    plans = [
+        {**plan, "price_text": format_vnd(plan["price_vnd"]), "lines": _plan_lines(plan)}
+        for plan in plan_catalog()
+    ]
+    return _public_page(
+        request, "landing.html", plans=plans, signup_enabled=settings.SELF_SIGNUP_ENABLED
+    )
+
+
+@never_cache
+def terms(request):
+    return _public_page(request, "terms.html", approved=settings.LEGAL_PAGES_APPROVED)
+
+
+@never_cache
+def privacy(request):
+    return _public_page(request, "privacy.html", approved=settings.LEGAL_PAGES_APPROVED)
 
 
 class OnboardingView(APIView):
