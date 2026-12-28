@@ -41,6 +41,14 @@ def test_generate_group_reply_draft_leaves_it_pending_by_default():
     assert draft.status == GroupReplyDraft.Status.PENDING
 
 
+def test_generate_group_reply_draft_skips_when_ai_turn_limit_reached():
+    message = _message()
+    message.tenant.settings = {"limits": {"max_ai_turns_month": 0}}
+    message.tenant.save(update_fields=["settings"])
+    generate_group_reply_draft(message.pk)
+    assert not GroupReplyDraft.objects.filter(trigger_message=message).exists()
+
+
 def test_generate_group_reply_draft_auto_sends_when_the_group_has_it_on():
     FakePersonalAdapter.reset()
     message = _message(auto_send=True)

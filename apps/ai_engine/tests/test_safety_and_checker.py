@@ -100,6 +100,14 @@ def test_auto_reply_for_contact_default(conversation, inbound):
             "emergency_stop",
         ),
         (
+            lambda c: (
+                type(c.tenant)
+                .objects.filter(pk=c.tenant_id)
+                .update(settings={"limits": {"max_ai_turns_month": 0}})
+            ),
+            "ai_turn_limit_reached",
+        ),
+        (
             lambda c: type(c.channel).objects.filter(pk=c.channel_id).update(status="paused"),
             "channel_not_active",
         ),
