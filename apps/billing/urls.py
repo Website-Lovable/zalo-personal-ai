@@ -10,4 +10,5 @@ urlpatterns = [
     path("orders/<str:order_code>/", views.OrderDetailView.as_view(), name="billing-order"),
     path("onepay/return/", views.OnePayReturnView.as_view(), name="billing-onepay-return"),
     path("onepay/ipn/", views.OnePayIPNView.as_view(), name="billing-onepay-ipn"),
+    path("sepay/webhook/", views.SePayWebhookView.as_view(), name="billing-sepay-webhook"),
 ]

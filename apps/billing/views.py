@@ -1,4 +1,8 @@
-"""Billing API: status, checkout (redirect to OnePay), OnePay return + IPN, order history."""
+"""Billing API: status, checkout (OnePay redirect or SePay bank transfer), settlement (OnePay
+return/IPN, SePay webhook), order history."""
+
+import json
+import logging
 
 from django.conf import settings
 from django.http import HttpResponse, HttpResponseRedirect
@@ -16,10 +20,13 @@ from common.audit import client_ip
 from common.limits import PAID_TIERS
 from common.tenancy import get_request_tenant
 
+from . import sepay as sepay_gateway
 from . import services, trial
 from . import usage as ai_usage
 from .models import PaymentOrder
 from .onepay import IPN_BAD, IPN_OK
+
+logger = logging.getLogger(__name__)
 
 
 class PaymentOrderSerializer(serializers.ModelSerializer):
@@ -27,6 +34,7 @@ class PaymentOrderSerializer(serializers.ModelSerializer):
         model = PaymentOrder
         fields = [
             "order_code",
+            "provider",
             "tier",
             "months",
             "amount_vnd",
@@ -68,6 +76,9 @@ class OperatorPaymentOrderSerializer(PaymentOrderSerializer):
 class CheckoutSerializer(serializers.Serializer):
     tier = serializers.ChoiceField(choices=PAID_TIERS)
     months = serializers.IntegerField(default=1, min_value=1, max_value=36)
+    provider = serializers.ChoiceField(
+        choices=PaymentOrder.Provider.choices, default=PaymentOrder.Provider.ONEPAY
+    )
 
 
 class BillingStatusView(APIView):
@@ -79,6 +90,7 @@ class BillingStatusView(APIView):
     def get(self, request):
         tenant = get_request_tenant(request)
         available, reason = services.online_payment_available(tenant)
+        sepay_available, sepay_reason = services.sepay_available(tenant)
         info = services.billing_info(tenant)
         return Response(
             {
@@ -86,6 +98,8 @@ class BillingStatusView(APIView):
                 "reason": reason,
                 "sandbox": settings.ONEPAY_MODE != "live",
                 "provider": "onepay",
+                "sepay_online_payment": sepay_available,
+                "sepay_reason": sepay_reason,
                 "month_options": list(settings.BILLING_MONTH_OPTIONS),
                 "tier": tenant.subscription_tier,
                 "paid_until": info.get("paid_until")
@@ -127,15 +141,27 @@ class CheckoutView(APIView):
     def post(self, request):
         serializer = CheckoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        tenant = get_request_tenant(request)
+        kwargs = dict(
+            tenant=tenant,
+            user=request.user,
+            tier=serializer.validated_data["tier"],
+            months=serializer.validated_data["months"],
+            client_ip=client_ip(request),
+            request=request,
+        )
         try:
-            order, url = services.create_checkout(
-                tenant=get_request_tenant(request),
-                user=request.user,
-                tier=serializer.validated_data["tier"],
-                months=serializer.validated_data["months"],
-                client_ip=client_ip(request),
-                request=request,
-            )
+            if serializer.validated_data["provider"] == "sepay":
+                order, bank_transfer = services.create_sepay_checkout(**kwargs)
+                return Response(
+                    {
+                        "order": PaymentOrderSerializer(order).data,
+                        "redirect_url": None,
+                        "bank_transfer": bank_transfer,
+                    },
+                    status=201,
+                )
+            order, url = services.create_checkout(**kwargs)
         except services.CheckoutError as exc:
             raise ValidationError({"detail": str(exc)}) from None
         return Response(
@@ -204,6 +230,40 @@ class OnePayIPNView(APIView):
         data.update({k: v for k, v in request.POST.items()})
         ok, _order = services.settle(data, via="ipn")
         return HttpResponse(IPN_OK if ok else IPN_BAD, content_type="text/plain")
+
+
+class SePayWebhookView(APIView):
+    """SePay's server-to-server notification when a transfer lands in our ACB account.
+
+    HMAC-SHA256 signed (see apps.billing.sepay.verify_signature); unlike OnePay's IPN this
+    has no shared query-string contract, so the body is read and verified as raw bytes before
+    any DRF parsing touches it. Per SePay's contract we must answer exactly
+    ``{"success": true}`` within 30s for every request that really came from SePay, whether or
+    not it matched one of our orders -- otherwise SePay keeps retrying it forever.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes: list = []
+
+    @extend_schema(exclude=True)
+    def post(self, request):
+        try:
+            cfg = sepay_gateway.SePayConfig.from_settings()
+        except sepay_gateway.SePayConfigError:
+            logger.error("SePay webhook received but SePay is misconfigured")
+            return Response(status=503)
+        raw_body = request.body
+        signature = request.META.get("HTTP_X_SEPAY_SIGNATURE", "")
+        timestamp = request.META.get("HTTP_X_SEPAY_TIMESTAMP", "")
+        if not sepay_gateway.verify_signature(raw_body, timestamp, signature, cfg.webhook_secret):
+            logger.warning("SePay webhook with a missing/invalid signature")
+            return Response(status=401)
+        try:
+            payload = json.loads(raw_body.decode("utf-8") or "{}")
+        except ValueError:
+            return Response(status=400)
+        services.settle_sepay(payload if isinstance(payload, dict) else {})
+        return Response({"success": True})
 
 
 class OperatorPaymentsView(APIView):
