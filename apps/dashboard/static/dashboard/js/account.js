@@ -75,7 +75,7 @@ async function viewSettingsAccount() {
       try { state.tenant = await api("/api/tenant/", { method: "PATCH", body: ref.isConnected ? { name: name.value, external_ref: ref.value } : { name: name.value } }); toast("Đã lưu."); } catch (e) { toast(e.message, "error"); }
     });
     const tierLabel = TIER_NAME;
-    const online = !!billing.online_payment;
+    const online = !!billing.online_payment || !!billing.sepay_online_payment;
     const usageBar = (used, max, label) => {
       const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
       const warn = pct >= 80;
@@ -121,21 +121,27 @@ async function viewCheckout(tier) {
     const plan = cfg.plans.find((p) => p.code === tier);
     if (!plan || !plan.price_vnd) return h("div", { class: "card" }, h("p", { text: "Gói không hợp lệ." }), h("a", { href: "#/pricing", text: "← Bảng giá" }));
     if (!can("owner")) return h("div", { class: "banner warn", text: "Chỉ chủ tài khoản được thanh toán nâng cấp gói." });
-    if (!billing.online_payment) return h("div", { class: "card stack" }, h("p", { text: billing.reason || "Chưa hỗ trợ thanh toán trực tuyến." }), h("a", { class: "btn", href: "#/plan", text: "Gửi yêu cầu nâng cấp" }));
+    const onePayOk = !!billing.online_payment;
+    const sePayOk = !!billing.sepay_online_payment;
+    // Either channel being available is enough to show the checkout page; a tenant whose only
+    // online option is SePay (OnePay still sandbox-gated, say) must not be sent back to the
+    // "request an upgrade" fallback (bug found 28/12 testing real SePay payments).
+    if (!onePayOk && !sePayOk) return h("div", { class: "card stack" }, h("p", { text: billing.reason || "Chưa hỗ trợ thanh toán trực tuyến." }), h("a", { class: "btn", href: "#/plan", text: "Gửi yêu cầu nâng cấp" }));
     const months = select("co_months", Object.fromEntries(billing.month_options.map((m) => [String(m), m + " tháng"])), "1");
     const total = h("strong", { class: "plan-price", text: fmtVnd(plan.price_vnd) });
     months.addEventListener("change", () => { total.textContent = fmtVnd(plan.price_vnd * Number(months.value)); });
     const err = h("div", { class: "banner danger small hidden" });
-    const btn = h("button", { class: "btn primary block", text: "Thanh toán qua OnePay" });
     const panel = h("div", { class: "stack" }, h("div", { class: "card stack" }, h("h2", { text: "Thông tin đơn hàng" }),
       h("dl", { class: "kv" },
         h("dt", { text: "Gói" }), h("dd", { text: plan.name + " · " + plan.price_label }),
         h("dt", { text: "Doanh nghiệp" }), h("dd", { text: state.tenant ? state.tenant.name : "" })),
       field("Thời hạn", months),
       h("div", { class: "row spread" }, h("span", { class: "muted", text: "Số tiền thanh toán" }), total),
-      err, btn,
-      h("p", { class: "muted small", text: "Bạn sẽ được chuyển sang trang thanh toán bảo mật của OnePay. Chúng tôi không lưu thông tin thẻ của bạn." })));
-    btn.addEventListener("click", async () => {
+      err,
+      onePayOk ? h("button", { class: "btn primary block", text: "Thanh toán qua OnePay" }) : null,
+      onePayOk ? h("p", { class: "muted small", text: "Bạn sẽ được chuyển sang trang thanh toán bảo mật của OnePay. Chúng tôi không lưu thông tin thẻ của bạn." }) : null));
+    const btn = onePayOk ? panel.querySelector(".btn.primary.block") : null;
+    if (btn) btn.addEventListener("click", async () => {
       btn.disabled = true; err.classList.add("hidden");
       try {
         const r = await api("/api/billing/checkout/", { method: "POST", body: { tier, months: Number(months.value) } });
@@ -143,7 +149,7 @@ async function viewCheckout(tier) {
         location.href = r.redirect_url;
       } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
     });
-    if (billing.sepay_online_payment) {
+    if (sePayOk) {
       const sepayBtn = h("button", { class: "btn block", text: "Chuyển khoản qua SePay (ACB)" });
       sepayBtn.addEventListener("click", async () => {
         sepayBtn.disabled = true; err.classList.add("hidden");
@@ -155,7 +161,7 @@ async function viewCheckout(tier) {
       panel.appendChild(h("div", { class: "card stack" }, h("p", { class: "muted small", text: "Hoặc chuyển khoản trực tiếp, hệ thống tự nhận và kích hoạt gói trong ít phút." }), sepayBtn));
     }
     return h("div", { class: "stack" },
-      billing.sandbox ? h("div", { class: "banner warn small", text: "Cổng thanh toán đang ở chế độ THỬ NGHIỆM (sandbox OnePay): dùng thẻ test, không trừ tiền thật." }) : null,
+      onePayOk && billing.sandbox ? h("div", { class: "banner warn small", text: "Cổng thanh toán đang ở chế độ THỬ NGHIỆM (sandbox OnePay): dùng thẻ test, không trừ tiền thật." }) : null,
       panel,
       h("div", { class: "card" }, h("h2", { text: "Phương thức thanh toán hỗ trợ" }), h("ul", { class: "plan-features" }, PAY_METHODS.map((t) => h("li", { text: t })))),
       h("a", { class: "small", href: "#/pricing", text: "← Quay lại bảng giá" }));
