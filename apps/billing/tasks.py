@@ -7,4 +7,5 @@ from . import services
 def billing_housekeeping():
     expired_orders = services.expire_stale_orders()
     plans = services.expire_paid_plans()
-    return {"expired_orders": expired_orders, **plans}
+    ai_limit_notified = services.notify_ai_turn_limit()
+    return {"expired_orders": expired_orders, "ai_limit_notified": ai_limit_notified, **plans}

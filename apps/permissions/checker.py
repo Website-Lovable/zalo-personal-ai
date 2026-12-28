@@ -86,6 +86,10 @@ def skip_reason(conversation, *, now=None) -> str | None:
         return "ai_engine_disabled"
     if AIControl.for_tenant(conversation.tenant).emergency_stop:
         return "emergency_stop"
+    from apps.billing import usage as billing_usage
+
+    if billing_usage.over_limit(conversation.tenant):
+        return "ai_turn_limit_reached"
     if not conversation.tenant.is_active:
         return "tenant_inactive"
     channel = conversation.channel

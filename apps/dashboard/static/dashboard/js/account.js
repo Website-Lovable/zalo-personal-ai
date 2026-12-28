@@ -94,7 +94,7 @@ async function viewSettingsAccount() {
           plan.requested_tier && !online ? chip("Đã yêu cầu nâng cấp: " + (tierLabel[plan.requested_tier] || plan.requested_tier), "warn") : null),
         billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") }),
           online && can("owner") && plan.tier !== "basic" ? h("a", { class: "btn small", style: "margin-left:8px", href: "#/checkout/" + plan.tier, text: "Gia hạn" }) : null) : null,
-        h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
+        h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ", ai_turns_month: "Lượt AI/tháng" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
       h("a", { class: "btn block primary", id: "plan-link", href: "#/plan", text: "Xem gói, nâng cấp và lịch sử thanh toán" }),
       users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small user-row" },
         h("strong", { class: "grow", text: u.username }), chip(label("role", u.role)), u.staff_ref ? chip("NV " + u.staff_ref, "info") : null, u.is_active ? null : chip("Đã khóa", "danger"), deleteUserButton(u, viewSettingsAccount))))) : null);

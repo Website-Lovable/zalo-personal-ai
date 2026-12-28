@@ -75,6 +75,12 @@ class LLMUsage(models.Model):
     provider = models.CharField(max_length=20)
     model = models.CharField(max_length=100)
     purpose = models.CharField(max_length=50, blank=True)
+    # "platform" (our ANTHROPIC_API_KEY, counts against the tenant's plan quota,
+    # apps/billing/usage.py) or "tenant" (the tenant's own AI account key, billed to them by
+    # their own provider instead — the BYOK API gateway another thread is building). Every
+    # call today is "platform"; this column exists so that gateway has somewhere to say
+    # otherwise without a second migration.
+    key_source = models.CharField(max_length=20, default="platform")
     input_tokens = models.PositiveIntegerField(default=0)
     output_tokens = models.PositiveIntegerField(default=0)
     cache_read_input_tokens = models.PositiveIntegerField(default=0)

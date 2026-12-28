@@ -38,9 +38,27 @@ const planCompareRows = (plans) => [
   ["Kênh Zalo", (p) => p.limits.max_channels],
   ["Người dùng (nhân viên)", (p) => p.limits.max_users],
   ["Liên hệ", (p) => p.limits.max_contacts],
+  ["Lượt AI mỗi tháng", (p) => p.limits.max_ai_turns_month],
   ["Nhóm Zalo bật trợ lý", (p) => (p.compare ? p.compare.max_groups : undefined)],
   ["Xuất báo cáo CSV", (p) => (p.compare ? p.compare.analytics_export : undefined)],
 ].filter(([, get]) => plans.every((p) => get(p) !== undefined));
+
+// "Lượt AI tháng này": included quota, not an extra charge — stays consistent with
+// #plan-is-all-you-pay below (UI review 23/12, "hai cách tính tiền"): hết lượt chỉ tạm dừng
+// AI tới tháng sau hoặc khi nâng gói, không bị trừ thêm tiền.
+function aiTurnsCard(billing) {
+  const t = billing && billing.ai_turns;
+  if (!t || t.limit === null) return null;
+  const pct = Math.min(100, Math.round((t.used / Math.max(1, t.limit)) * 100));
+  const fill = h("div", { class: "fill" + (t.over ? " warn" : "") });
+  fill.style.width = pct + "%";
+  return h("div", { class: "card stack", id: "ai-turns-card" },
+    h("h2", { text: "Lượt AI tháng này" }),
+    h("div", { class: "bars" }, h("div", { class: "bar-row" }, h("span", { class: "ellipsis", text: "Đã dùng" }), h("div", { class: "track" }, fill), h("span", { class: "num", text: fmtNum(t.used) + "/" + fmtNum(t.limit) }))),
+    t.over
+      ? h("p", { class: "small warn-text", text: "Đã dùng hết lượt AI của gói tháng này. AI tạm dừng tự trả lời tới kỳ sau; bạn vẫn trả lời được bằng tay, hoặc nâng gói để AI tiếp tục ngay." })
+      : h("p", { class: "muted small", text: "Lượt AI nằm trong gói, không tính thêm tiền. Hết lượt thì AI tạm dừng tới tháng sau hoặc khi bạn nâng gói." }));
+}
 
 function planCompareTable(plans, myTier) {
   const rows = planCompareRows(plans);
@@ -99,6 +117,7 @@ async function viewPlan() {
         h("p", { class: "small", id: "plan-is-all-you-pay", text: "Giá gói là toàn bộ số tiền bạn trả hằng tháng. Không tính thêm theo số tin nhắn, số lượt AI trả lời hay số lượt dùng kỹ năng." }),
         owner ? null : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được nâng cấp hoặc thanh toán." })),
       trialCard(billing, viewPlan),
+      aiTurnsCard(billing),
       usage,
       h("div", { class: "card stack" }, h("h2", { text: "So sánh các gói" }), planCompareTable(catalog.plans, plan.tier)),
       h("div", { class: "plan-grid", id: "plan-cards" }, cards),

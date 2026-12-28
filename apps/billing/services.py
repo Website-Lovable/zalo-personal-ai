@@ -390,3 +390,44 @@ def expire_paid_plans(now=None) -> dict:
             )
             result["reminded"] += 1
     return result
+
+
+def notify_ai_turn_limit(now=None) -> int:
+    """Tell the owner once per month when AI auto-replies have paused for hitting the plan's
+    AI turn quota (apps/billing/usage.py); checker.skip_reason() already stops the AI itself,
+    this only makes the silence visible. Dedup key mirrors ``reminded_for`` above."""
+    from . import usage as ai_usage
+
+    now = now or timezone.now()
+    sent = 0
+    for tenant in Tenant.objects.filter(is_active=True):
+        state = ai_usage.state(tenant, now)
+        if not state["over"]:
+            continue
+        info = billing_info(tenant)
+        period_key = state["period_start"]
+        if info.get("ai_limit_notified_period") == period_key:
+            continue
+        info["ai_limit_notified_period"] = period_key
+        tenant.settings = {**(tenant.settings or {}), "billing": info}
+        tenant.save(update_fields=["settings", "updated_at"])
+        tier_name = TIER_DISPLAY.get(tenant.subscription_tier, tenant.subscription_tier)
+        _send(
+            "Đã dùng hết lượt AI tháng này",
+            [
+                f"Gói {tier_name} của {tenant.name} đã dùng hết {state['limit']} lượt AI "
+                "trong tháng. AI tạm dừng tự trả lời tới đầu tháng sau.",
+                "Bạn vẫn trả lời khách bằng tay bình thường. Muốn AI tiếp tục trả lời ngay, "
+                "hãy nâng gói tại trang Cài đặt > Gói và thanh toán:",
+                public_url("/app/#/plan"),
+            ],
+            _owner_emails(tenant),
+        )
+        log_action(
+            "tenant.ai_turn_limit_reached",
+            tenant=tenant,
+            obj=tenant,
+            changes={"limit": state["limit"], "used": state["used"], "period": period_key},
+        )
+        sent += 1
+    return sent

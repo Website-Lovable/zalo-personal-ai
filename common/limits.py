@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
+# max_ai_turns_month: trần "lượt AI" mỗi tháng lịch (apps/billing/usage.py). Đề xuất
+# 28/12/2026 chưa được anh Sơn chốt số — xem căn cứ chi phí trong apps/billing/usage.py.
+# None = không giới hạn. tenant.settings["limits"]["max_ai_turns_month"] ghi đè được từng
+# tenant (Operator Console), giống mọi khoá khác trong TIER_LIMITS.
 TIER_LIMITS: dict[str, dict] = {
-    "basic": {"max_channels": 2, "max_users": 5, "max_contacts": 500, "ai_enabled": True},  # noqa: E501
-    "pro": {"max_channels": 10, "max_users": 20, "max_contacts": 5000, "ai_enabled": True},  # noqa: E501
+    "basic": {
+        "max_channels": 2,
+        "max_users": 5,
+        "max_contacts": 500,
+        "ai_enabled": True,
+        "max_ai_turns_month": 200,
+    },  # noqa: E501
+    "pro": {
+        "max_channels": 10,
+        "max_users": 20,
+        "max_contacts": 5000,
+        "ai_enabled": True,
+        "max_ai_turns_month": 1500,
+    },  # noqa: E501
     "enterprise": {
         "max_channels": 100,
         "max_users": 200,
         "max_contacts": 50000,
         "ai_enabled": True,
+        "max_ai_turns_month": 6000,
     },  # noqa: E501
 }
 

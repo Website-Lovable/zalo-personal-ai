@@ -437,6 +437,7 @@ class PlanView(APIView):
 
     @extend_schema(responses={200: OpenApiTypes.OBJECT})
     def get(self, request):
+        from apps.billing import usage as ai_usage
         from apps.channels.models import Channel
         from apps.contacts.models import Contact
 
@@ -452,6 +453,7 @@ class PlanView(APIView):
                     "channels": Channel.objects.for_tenant(tenant).alive().count(),
                     "users": User.objects.filter(tenant=tenant).count(),
                     "contacts": Contact.objects.for_tenant(tenant).count(),
+                    "ai_turns_month": ai_usage.turns_used(tenant),
                 },
             }
         )
@@ -468,6 +470,7 @@ class OperatorTenantsView(APIView):
     serializer_class = None  # suppresses drf_spectacular.W002
 
     def get(self, request):
+        from apps.billing import usage as ai_usage
         from apps.billing.trial import state as trial_state
         from apps.channels.models import Channel
 
@@ -509,6 +512,7 @@ class OperatorTenantsView(APIView):
                     "created_at": t.created_at.isoformat(),
                     "protected": t.id in protected,
                     "trial": trial_state(t),
+                    "ai_turns": ai_usage.state(t),
                     "owner_name": owner.get_full_name() if owner else "",
                     "owner_email": owner.email if owner else "",
                     "owner_phone": owner.phone if owner else "",

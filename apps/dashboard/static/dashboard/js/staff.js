@@ -351,6 +351,7 @@ const AUDIT_ACTION = {
   "tenant.plan_expired": "Gói hết hạn",
   "tenant.trial_started": "Bắt đầu dùng thử",
   "tenant.trial_ended": "Hết thời gian dùng thử",
+  "tenant.ai_turn_limit_reached": "Hết lượt AI của gói tháng này",
   "tenant.upgrade_requested": "Yêu cầu nâng cấp gói",
   "operator.tenant_created": "Quản trị nền tảng tạo tài khoản thuê",
   "operator.tenant_deleted": "Quản trị nền tảng xóa tài khoản thuê",

@@ -73,6 +73,13 @@ async function viewOperator() {
           h("summary", { text: "Thao tác nguy hiểm" }),
           h("div", { class: "row" },
             h("button", { class: "btn small danger", text: "Xóa hẳn tài khoản này", "aria-label": "Xóa hẳn " + t.name, onclick: () => deleteTenant(t) }))));
+    // "Lượt AI" = turns on this month's quota (apps/billing/usage.py); null limit = unlimited.
+    const aiTurnsCell = (t) => {
+      const u = t.ai_turns;
+      if (!u || u.limit === null) return h("td", { "data-label": "Lượt AI", class: "muted small", text: u ? "Không giới hạn" : "—" });
+      return h("td", { "data-label": "Lượt AI" }, h("span", { text: fmtNum(u.used) + "/" + fmtNum(u.limit) }),
+        u.over ? h("div", {}, chip("Đã hết lượt", "danger")) : null);
+    };
     const createBtn = h("button", { class: "btn primary", text: "Tạo tenant & tài khoản" });
     const createForm = h("form", { class: "stack" },
       field("Tên tổ chức / doanh nghiệp", inTenant),
@@ -112,11 +119,12 @@ async function viewOperator() {
         // action buttons can no longer fall off the right-hand edge of the screen.
         h("div", { class: "table-wrap" },
           h("table", { class: "data-table stack-table", id: "tenants-table" },
-            h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Liên hệ" }), h("th", { text: "Gói" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }), h("th", { text: "Thao tác" }))),
+            h("thead", {}, h("tr", {}, h("th", { text: "Tên" }), h("th", { text: "Liên hệ" }), h("th", { text: "Gói" }), h("th", { text: "Lượt AI tháng này" }), h("th", { text: "Kênh" }), h("th", { text: "Users" }), h("th", { text: "Ngày tạo" }), h("th", { text: "Trạng thái" }), h("th", { text: "Thao tác" }))),
             h("tbody", {}, ...rows.map((t) => h("tr", {},
               h("td", { class: "row-title" }, h("strong", { text: t.name }), h("br", {}), h("span", { class: "muted small", text: "/" + t.slug })),
               h("td", { "data-label": "Liên hệ" }, h("span", { text: t.owner_name || "—" }), t.owner_phone ? h("br", {}) : null, t.owner_phone ? h("span", { class: "muted small", text: t.owner_phone }) : null, t.owner_email ? h("br", {}) : null, t.owner_email ? h("span", { class: "muted small", text: t.owner_email }) : null),
               tierCell(t),
+              aiTurnsCell(t),
               h("td", { "data-label": "Kênh", text: t.channels }), h("td", { "data-label": "Người dùng", text: t.users }),
               h("td", { class: "muted small", "data-label": "Ngày tạo", text: t.created_at ? t.created_at.slice(0, 10) : "" }),
               h("td", { "data-label": "Trạng thái" }, t.is_active ? chip("Đang dùng", "ok") : chip("Đã vô hiệu hóa", "danger")),

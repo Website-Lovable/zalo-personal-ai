@@ -12,6 +12,8 @@ REASONS = {
     "group_default": "Áp dụng quyền trả lời của nhóm liên hệ chứa người này.",
     "contact_not_allowed": "Người này đang đặt là không trả lời (hoặc đã rút đồng ý).",
     "emergency_stop": "Đang bật Dừng khẩn cấp, AI không trả lời ai.",
+    "ai_turn_limit_reached": "Đã dùng hết lượt AI trong gói tháng này. Nâng gói hoặc đợi "
+    "sang tháng sau để AI tự trả lời tiếp; bạn vẫn trả lời được bằng tay.",
     "ai_engine_disabled": "Máy chủ đang tắt AI.",
     "tenant_inactive": "Tài khoản đang bị vô hiệu hóa.",
     "channel_not_active": "Kênh Zalo chưa kết nối hoặc đang tạm dừng.",

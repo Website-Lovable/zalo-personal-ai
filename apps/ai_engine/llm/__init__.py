@@ -93,7 +93,7 @@ def get_llm_provider(kind: str = "main", tenant=None) -> LLMProvider:
     return _platform_provider(kind)
 
 
-def record_usage(tenant, result: LLMResult, purpose: str = ""):
+def record_usage(tenant, result: LLMResult, purpose: str = "", key_source: str = "platform"):
     from apps.ai_engine.models import LLMUsage
 
     return LLMUsage.objects.create(
@@ -101,6 +101,7 @@ def record_usage(tenant, result: LLMResult, purpose: str = ""):
         provider=result.provider,
         model=result.model,
         purpose=purpose,
+        key_source=key_source,
         input_tokens=result.usage.input_tokens,
         output_tokens=result.usage.output_tokens,
         cache_read_input_tokens=result.usage.cache_read_input_tokens,
