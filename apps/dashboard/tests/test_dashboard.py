@@ -101,6 +101,26 @@ def test_activity(client_a, client_b, tenant_a, owner_a):
     assert client_b.get("/api/dashboard/activity/").json()["results"] == []
 
 
+@pytest.mark.django_db
+def test_activity_translates_personal_channel_session_events(client_a, tenant_a, owner_a):
+    # These used to fall through to the raw English action code in "Hoạt động gần đây"
+    # on the owner's Hôm nay page (audit 28/12).
+    for action in (
+        "channel.personal_login_started",
+        "channel.personal_login_failed",
+        "channel.personal_logged_in",
+        "channel.personal_session_refreshed",
+        "channel.personal_session_restored",
+    ):
+        log_action(action, tenant=tenant_a, user=owner_a)
+    labels = [
+        i["label"] for i in client_a.get("/api/dashboard/activity/?limit=10").json()["results"]
+    ]
+    assert all(
+        label.startswith(("Bắt đầu", "Đăng nhập", "Làm mới", "Khôi phục")) for label in labels
+    )
+
+
 def test_dashboard_requires_login(client):
     for path in ("stats", "analytics", "activity"):
         assert client.get(f"/api/dashboard/{path}/").status_code == 401

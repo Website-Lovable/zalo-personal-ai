@@ -241,6 +241,11 @@ ACTIVITY_LABELS = {
     "channel.disconnected": "Ngắt kết nối kênh",
     "channel.personal_emergency_stop": "Dừng kênh Zalo cá nhân",
     "channel.personal_auto_stopped": "Kênh Zalo cá nhân tự dừng (dấu hiệu hạn chế)",
+    "channel.personal_login_started": "Bắt đầu đăng nhập Zalo cá nhân",
+    "channel.personal_login_failed": "Đăng nhập Zalo cá nhân thất bại",
+    "channel.personal_logged_in": "Đăng nhập Zalo cá nhân thành công",
+    "channel.personal_session_refreshed": "Làm mới phiên Zalo cá nhân",
+    "channel.personal_session_restored": "Khôi phục phiên Zalo cá nhân",
     "aiva.outbox_requeued": "Gửi lại sự kiện AIVA",
 }
 
