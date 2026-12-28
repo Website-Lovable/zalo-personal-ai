@@ -35,7 +35,7 @@ from common.audit import log_action
 from common.exceptions import FeatureDisabledError
 
 from . import brain524, guards524, media, poetry, routing, safety, skills, speech, style, websearch
-from .llm import LLMError, get_llm_provider, record_usage
+from .llm import LLMError, generate_with_fallback, get_llm_provider, record_usage
 from .models import AIControl, AIReplyLog, OwnerProfile
 from .prompt import (
     LEAD_FIELDS,
@@ -309,7 +309,9 @@ def _known_amounts(conversation: Conversation, profile, pending: list[Message]) 
 
 def _reply(conversation: Conversation, prompt, volatile: str, purpose: str, route=None):
     route = route or routing.main_route("default")
-    result = get_llm_provider("main", tenant=conversation.tenant).generate(
+    result, key_source = generate_with_fallback(
+        "main",
+        conversation.tenant,
         prompt.messages,
         system=volatile,
         cacheable_system=prompt.stable,
@@ -319,7 +321,7 @@ def _reply(conversation: Conversation, prompt, volatile: str, purpose: str, rout
         effort=route.effort,
         thinking=route.thinking,
     )
-    record_usage(conversation.tenant, result, purpose=purpose)
+    record_usage(conversation.tenant, result, purpose=purpose, key_source=key_source)
     if route.kind == "fast" and (result.refused or result.stop_reason == "max_tokens"):
         # The fast model has no server-side refusal fallback: answer on the main model.
         return _reply(conversation, prompt, volatile, purpose, routing.main_route("fast_retry"))

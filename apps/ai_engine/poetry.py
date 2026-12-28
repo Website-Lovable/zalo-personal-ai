@@ -365,7 +365,9 @@ def polish(reply: str, result_text: str, request: str, provider, tenant) -> tupl
         return reply, ["poem_faults"]
     from .llm import record_usage
 
-    record_usage(tenant, fixed, purpose="poem_check")
+    record_usage(
+        tenant, fixed, purpose="poem_check", key_source=getattr(provider, "key_source", "platform")
+    )
     new = [" ".join(str(x).split()) for x in (_parse(fixed.text).get("lines") or [])]
     new = [line for line in new if line]
     if not new or len(check(form, new)) >= len(faults):

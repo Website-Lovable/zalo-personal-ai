@@ -196,8 +196,15 @@ def test_full_pipeline_produces_events(
     def factory(kind="main", tenant=None):
         return fast if kind == "fast" else main
 
+    def generate_with_fallback_stub(kind="main", tenant=None, messages=(), **kwargs):
+        provider = fast if kind == "fast" else main
+        return provider.generate(messages, **kwargs), "platform"
+
     for target in ("apps.ai_engine.pipeline", "apps.memory.services"):
         monkeypatch.setattr(f"{target}.get_llm_provider", factory)
+    monkeypatch.setattr(
+        "apps.ai_engine.pipeline.generate_with_fallback", generate_with_fallback_stub
+    )
     with django_capture_on_commit_callbacks(execute=True):
         handle_channel_event(
             demo_contact.channel, _event(demo_contact.zalo_user_id, "Cho chị xin giá")
