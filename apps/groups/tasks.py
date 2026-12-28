@@ -30,6 +30,11 @@ def generate_group_reply_draft(group_message_id: int) -> None:
         return
     if GroupReplyDraft.objects.filter(trigger_message=message).exists():
         return  # a retry of an already-handled task
+    from apps.billing import usage as billing_usage
+
+    if billing_usage.over_limit(message.tenant):
+        logger.info("Group reply draft for message %s skipped: AI turn limit", message.pk)
+        return
     try:
         result = get_llm_provider("main").generate(
             [

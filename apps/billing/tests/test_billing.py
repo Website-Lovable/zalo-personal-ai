@@ -148,6 +148,14 @@ def test_status_endpoint(client_a, settings, tenant_a):
     data = client_a.get("/api/billing/status/").json()
     assert data["online_payment"] is True and data["sandbox"] is True
     assert data["month_options"] == [1, 3, 6, 12]
+    assert data["ai_turns"] == {
+        "used": 0,
+        "limit": 200,
+        "remaining": 200,
+        "over": False,
+        "period_start": data["ai_turns"]["period_start"],
+        "tier_name": "Base",
+    }
     settings.BILLING_SANDBOX_TENANTS = []
     assert client_a.get("/api/billing/status/").json()["online_payment"] is False
 
