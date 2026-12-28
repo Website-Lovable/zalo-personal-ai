@@ -29,6 +29,7 @@ from common.limits import PAID_TIERS, TIER_DISPLAY, format_vnd, price_vnd
 from common.models import DataOrigin
 
 from . import onepay
+from . import sepay as sepay_gateway
 from .models import PaymentOrder
 
 logger = logging.getLogger(__name__)
@@ -90,11 +91,8 @@ def public_url(path: str, request=None) -> str:
 # --- Checkout ----------------------------------------------------------------------------
 
 
-def create_checkout(*, tenant, user, tier: str, months: int, client_ip: str | None, request=None):
-    """Create a pending order and return (order, OnePay redirect URL)."""
-    ok, reason = online_payment_available(tenant)
-    if not ok:
-        raise CheckoutError(reason)
+def _validate_order(tenant, tier: str, months: int) -> int:
+    """Shared tier/months/downgrade checks for any payment provider. Returns the amount."""
     if tier not in PAID_TIERS:
         raise CheckoutError("Gói không hợp lệ.")
     if months not in settings.BILLING_MONTH_OPTIONS:
@@ -113,6 +111,67 @@ def create_checkout(*, tenant, user, tier: str, months: int, client_ip: str | No
     amount = price_vnd(tier) * months
     if amount <= 0:
         raise CheckoutError("Gói này chưa có giá.")
+    return amount
+
+
+def sepay_available(tenant) -> tuple[bool, str]:
+    """(available, reason) for this tenant's SePay bank-transfer checkout."""
+    if not settings.SEPAY_ENABLED:
+        return False, "Chuyển khoản qua SePay chưa được bật."
+    try:
+        sepay_gateway.SePayConfig.from_settings()
+    except sepay_gateway.SePayConfigError:
+        logger.error("SePay is enabled but misconfigured")
+        return False, "Chuyển khoản đang bảo trì. Vui lòng thử lại sau."
+    return True, ""
+
+
+def create_sepay_checkout(
+    *, tenant, user, tier: str, months: int, client_ip: str | None, request=None
+):
+    """Create a pending order and return (order, bank-transfer instructions dict)."""
+    ok, reason = sepay_available(tenant)
+    if not ok:
+        raise CheckoutError(reason)
+    amount = _validate_order(tenant, tier, months)
+    cfg = sepay_gateway.SePayConfig.from_settings()
+    order = PaymentOrder.objects.create(
+        tenant=tenant,
+        data_origin=DataOrigin.REAL,  # every SePay transfer is real money, no sandbox mode
+        order_code=_new_order_code(),
+        provider=PaymentOrder.Provider.SEPAY,
+        sandbox=False,
+        tier=tier,
+        months=months,
+        amount_vnd=amount,
+        created_by=user,
+        client_ip=client_ip,
+    )
+    bank_transfer = {
+        "bank_name": cfg.bank_name,
+        "account_number": cfg.bank_account,
+        "account_holder": cfg.bank_holder,
+        "amount_vnd": amount,
+        "content": order.order_code,
+        "qr_url": sepay_gateway.qr_url(cfg, amount_vnd=amount, content=order.order_code),
+    }
+    log_action(
+        "billing.checkout_created",
+        tenant=tenant,
+        user=user,
+        obj=order,
+        changes={"tier": tier, "months": months, "amount_vnd": amount, "provider": "sepay"},
+        request=request,
+    )
+    return order, bank_transfer
+
+
+def create_checkout(*, tenant, user, tier: str, months: int, client_ip: str | None, request=None):
+    """Create a pending order and return (order, OnePay redirect URL)."""
+    ok, reason = online_payment_available(tenant)
+    if not ok:
+        raise CheckoutError(reason)
+    amount = _validate_order(tenant, tier, months)
     cfg = onepay.OnePayConfig.from_settings()
     order = PaymentOrder.objects.create(
         tenant=tenant,
@@ -216,6 +275,77 @@ def settle(params: dict, via: str) -> tuple[bool, PaymentOrder | None]:
     return True, order
 
 
+# --- Settlement (SePay webhook) ----------------------------------------------------------
+
+
+def settle_sepay(payload: dict) -> tuple[bool, PaymentOrder | None]:
+    """Apply one already-signature-verified SePay webhook payload. Returns (matched, order).
+
+    Idempotent: a repeat delivery of the same transaction finds the order already PAID and
+    does nothing further. ``amount mismatch`` is treated like OnePay's ``problems`` case: the
+    order is marked FAILED and the owner/ops are told, but the plan is never activated.
+    """
+    sepay_txn_id = str(payload.get("id") or "")
+    transfer_type = str(payload.get("transferType") or "")
+    if transfer_type and transfer_type != "in":
+        return False, None  # an outgoing transfer from our own account, not a payment
+    try:
+        amount = int(payload.get("transferAmount") or 0)
+    except (TypeError, ValueError):
+        amount = 0
+    code = sepay_gateway.extract_order_code(
+        str(payload.get("content") or ""), str(payload.get("description") or "")
+    )
+    if not code:
+        logger.info("SePay webhook %s: no order code found in transfer memo", sepay_txn_id)
+        return False, None
+    with transaction.atomic():
+        order = (
+            PaymentOrder.objects.select_for_update()
+            .select_related("tenant")
+            .filter(order_code=code, provider=PaymentOrder.Provider.SEPAY)
+            .first()
+        )
+        if order is None:
+            logger.warning("SePay webhook %s for unknown order %s", sepay_txn_id, code)
+            return False, None
+        if order.status == PaymentOrder.Status.PAID:
+            return True, order  # already settled (repeat delivery)
+        order.sepay_txn_id = sepay_txn_id or None
+        order.raw_response = dict(payload)
+        order.confirmed_via = "sepay_wh"
+        if amount and amount == order.amount_vnd:
+            order.status = PaymentOrder.Status.PAID
+            order.paid_at = timezone.now()
+            order.response_message = "Đã nhận chuyển khoản qua SePay."
+            order.provider_txn_no = sepay_txn_id[:40]
+            _activate_plan(order)
+        else:
+            order.status = PaymentOrder.Status.FAILED
+            order.response_message = (
+                f"Số tiền chuyển khoản ({amount:,}đ) không khớp đơn hàng ({order.amount_vnd:,}đ)."
+            )[:255]
+        order.save()
+        paid = order.status == PaymentOrder.Status.PAID
+        log_action(
+            "billing.order_paid" if paid else "billing.order_failed",
+            tenant=order.tenant,
+            obj=order,
+            changes={
+                "via": "sepay_wh",
+                "sepay_txn_id": sepay_txn_id,
+                "amount_vnd": amount,
+                "expected_vnd": order.amount_vnd,
+                "tier": order.tier,
+            },
+        )
+        if paid:
+            transaction.on_commit(lambda: _notify_paid(order.pk))
+        else:
+            transaction.on_commit(lambda: _notify_problem(order.pk, ["amount_mismatch"]))
+    return True, order
+
+
 def _activate_plan(order: PaymentOrder) -> None:
     """Switch the tenant to the bought tier and extend its paid period (inside settle())."""
     tenant = Tenant.objects.select_for_update().get(pk=order.tenant_id)
@@ -279,12 +409,13 @@ def _notify_paid(order_pk: int) -> None:
     tenant = order.tenant
     tag = " (THỬ NGHIỆM - sandbox)" if order.sandbox else ""
     end = timezone.localtime(order.period_end).strftime("%d/%m/%Y") if order.period_end else "-"
+    provider_name = dict(PaymentOrder.Provider.choices).get(order.provider, order.provider)
     lines = [
         f"Doanh nghiệp: {tenant.name}",
         f"Mã đơn hàng: {order.order_code}{tag}",
         f"Gói: {TIER_DISPLAY.get(order.tier, order.tier)} - {order.months} tháng",
         f"Số tiền: {format_vnd(order.amount_vnd)}",
-        f"Mã giao dịch OnePay: {order.provider_txn_no or '-'}",
+        f"Mã giao dịch {provider_name}: {order.provider_txn_no or '-'}",
         f"Gói có hiệu lực đến: {end}",
     ]
     _send(

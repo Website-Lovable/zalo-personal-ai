@@ -257,6 +257,18 @@ BILLING_REMIND_DAYS = int(env("BILLING_REMIND_DAYS", "3"))
 # A checkout not paid within this time is marked expired (a late OnePay success still counts).
 BILLING_ORDER_TTL_MINUTES = int(env("BILLING_ORDER_TTL_MINUTES", "60"))
 
+# --- Online payment (apps/billing, SePay bank transfer) ----------------------------------
+# Off by default. SePay watches our own ACB account for incoming transfers and posts a signed
+# webhook; there is no sandbox mode (every transfer is real money), so this only turns on once
+# the owner has linked the ACB account in SePay's dashboard and set the webhook secret below.
+SEPAY_ENABLED = env_bool("SEPAY_ENABLED", False)
+SEPAY_BANK_NAME = env("SEPAY_BANK_NAME", "ACB")
+SEPAY_BANK_ACCOUNT = env("SEPAY_BANK_ACCOUNT", "")
+SEPAY_BANK_HOLDER = env("SEPAY_BANK_HOLDER", "")
+# HMAC-SHA256 secret configured for this webhook in the SePay dashboard (Webhooks > Create,
+# authentication method "HMAC-SHA256"). Never commit the real value.
+SEPAY_WEBHOOK_SECRET = env("SEPAY_WEBHOOK_SECRET", "")
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Zalo Personal AI Assistant API",
     "DESCRIPTION": "Multi-tenant API (Phase 3: AI engine).",
@@ -268,6 +280,8 @@ SPECTACULAR_SETTINGS = {
         "DataOriginEnum": "common.models.DataOrigin",
         "ChannelStatusEnum": "apps.channels.models.Channel.Status",
         "PaymentOrderStatusEnum": "apps.billing.models.PaymentOrder.Status",
+        "PaymentOrderProviderEnum": "apps.billing.models.PaymentOrder.Provider",
+        "TenantLLMConfigProviderEnum": "apps.ai_engine.models.TenantLLMConfig.Provider",
     },
 }
 

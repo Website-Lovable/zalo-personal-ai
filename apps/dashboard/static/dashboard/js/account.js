@@ -127,6 +127,14 @@ async function viewCheckout(tier) {
     months.addEventListener("change", () => { total.textContent = fmtVnd(plan.price_vnd * Number(months.value)); });
     const err = h("div", { class: "banner danger small hidden" });
     const btn = h("button", { class: "btn primary block", text: "Thanh toán qua OnePay" });
+    const panel = h("div", { class: "stack" }, h("div", { class: "card stack" }, h("h2", { text: "Thông tin đơn hàng" }),
+      h("dl", { class: "kv" },
+        h("dt", { text: "Gói" }), h("dd", { text: plan.name + " · " + plan.price_label }),
+        h("dt", { text: "Doanh nghiệp" }), h("dd", { text: state.tenant ? state.tenant.name : "" })),
+      field("Thời hạn", months),
+      h("div", { class: "row spread" }, h("span", { class: "muted", text: "Số tiền thanh toán" }), total),
+      err, btn,
+      h("p", { class: "muted small", text: "Bạn sẽ được chuyển sang trang thanh toán bảo mật của OnePay. Chúng tôi không lưu thông tin thẻ của bạn." })));
     btn.addEventListener("click", async () => {
       btn.disabled = true; err.classList.add("hidden");
       try {
@@ -135,19 +143,45 @@ async function viewCheckout(tier) {
         location.href = r.redirect_url;
       } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
     });
+    if (billing.sepay_online_payment) {
+      const sepayBtn = h("button", { class: "btn block", text: "Chuyển khoản qua SePay (ACB)" });
+      sepayBtn.addEventListener("click", async () => {
+        sepayBtn.disabled = true; err.classList.add("hidden");
+        try {
+          const r = await api("/api/billing/checkout/", { method: "POST", body: { tier, months: Number(months.value), provider: "sepay" } });
+          panel.replaceChildren(sepayTransferCard(r.order, r.bank_transfer));
+        } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); sepayBtn.disabled = false; }
+      });
+      panel.appendChild(h("div", { class: "card stack" }, h("p", { class: "muted small", text: "Hoặc chuyển khoản trực tiếp, hệ thống tự nhận và kích hoạt gói trong ít phút." }), sepayBtn));
+    }
     return h("div", { class: "stack" },
       billing.sandbox ? h("div", { class: "banner warn small", text: "Cổng thanh toán đang ở chế độ THỬ NGHIỆM (sandbox OnePay): dùng thẻ test, không trừ tiền thật." }) : null,
-      h("div", { class: "card stack" }, h("h2", { text: "Thông tin đơn hàng" }),
-        h("dl", { class: "kv" },
-          h("dt", { text: "Gói" }), h("dd", { text: plan.name + " · " + plan.price_label }),
-          h("dt", { text: "Doanh nghiệp" }), h("dd", { text: state.tenant ? state.tenant.name : "" })),
-        field("Thời hạn", months),
-        h("div", { class: "row spread" }, h("span", { class: "muted", text: "Số tiền thanh toán" }), total),
-        err, btn,
-        h("p", { class: "muted small", text: "Bạn sẽ được chuyển sang trang thanh toán bảo mật của OnePay. Chúng tôi không lưu thông tin thẻ của bạn." })),
+      panel,
       h("div", { class: "card" }, h("h2", { text: "Phương thức thanh toán hỗ trợ" }), h("ul", { class: "plan-features" }, PAY_METHODS.map((t) => h("li", { text: t })))),
       h("a", { class: "small", href: "#/pricing", text: "← Quay lại bảng giá" }));
   });
+}
+
+// SePay bank-transfer instructions after checkout: QR + account + the exact content to use,
+// with a manual "I paid, check now" button (the webhook settles it automatically; this button
+// is just so the buyer doesn't have to wait for the next scheduled poll on the result page).
+function sepayTransferCard(order, bank) {
+  const checkBtn = h("button", { class: "btn primary block", text: "Tôi đã chuyển khoản — kiểm tra" });
+  const checkErr = h("div", { class: "banner danger small hidden" });
+  checkBtn.addEventListener("click", () => { location.hash = "#/billing/result/" + order.order_code; });
+  return h("div", { class: "card stack" },
+    h("h2", { text: "Chuyển khoản qua SePay" }),
+    h("p", { class: "muted small", text: "Chuyển đúng số tiền và đúng nội dung bên dưới. Hệ thống tự nhận và kích hoạt gói, thường trong vài phút." }),
+    h("img", { src: bank.qr_url, alt: "Mã QR chuyển khoản", style: "max-width:260px;width:100%;align-self:center" }),
+    h("dl", { class: "kv" },
+      h("dt", { text: "Ngân hàng" }), h("dd", { text: bank.bank_name }),
+      h("dt", { text: "Số tài khoản" }), h("dd", { text: bank.account_number }),
+      bank.account_holder ? h("dt", { text: "Chủ tài khoản" }) : null, bank.account_holder ? h("dd", { text: bank.account_holder }) : null,
+      h("dt", { text: "Số tiền" }), h("dd", {}, h("strong", { text: fmtVnd(bank.amount_vnd) })),
+      h("dt", { text: "Nội dung chuyển khoản" }), h("dd", {}, h("strong", { text: bank.content })),
+      h("dt", { text: "Mã đơn hàng" }), h("dd", { text: order.order_code })),
+    h("p", { class: "muted small", text: "Nhập đúng nội dung \"" + bank.content + "\" (sao chép từ mã QR hoặc gõ tay) để hệ thống khớp đúng đơn hàng. Chuyển sai nội dung hoặc sai số tiền sẽ cần chúng tôi xử lý tay." }),
+    checkErr, checkBtn);
 }
 
 async function viewBillingResult(code) {
@@ -158,16 +192,17 @@ async function viewBillingResult(code) {
     for (let i = 0; i < 5 && o.status === "pending"; i++) { await new Promise((r) => setTimeout(r, 3000)); o = await api("/api/billing/orders/" + encodeURIComponent(code) + "/"); }
     if (o.status === "paid") { try { state.tenant = await api("/api/tenant/"); } catch (e) { /* keep old */ } }
     const [text, kind] = ORDER_STATUS[o.status] || [o.status, ""];
+    const providerName = o.provider === "sepay" ? "SePay" : "OnePay";
     return h("div", { class: "card stack" },
       h("div", { class: "banner " + (o.status === "paid" ? "ok" : o.status === "pending" ? "warn" : "danger") },
-        h("strong", { text: o.status === "paid" ? "Thanh toán thành công! " : o.status === "pending" ? "Đang chờ xác nhận từ OnePay. " : "Thanh toán không thành công. " }),
+        h("strong", { text: o.status === "paid" ? "Thanh toán thành công! " : o.status === "pending" ? "Đang chờ xác nhận từ " + providerName + ". " : "Thanh toán không thành công. " }),
         o.status === "paid" ? "Gói " + (TIER_NAME[o.tier] || o.tier) + " đã được kích hoạt." : o.response_message || ""),
       h("dl", { class: "kv" },
         h("dt", { text: "Mã đơn hàng" }), h("dd", { text: o.order_code }),
         h("dt", { text: "Gói" }), h("dd", { text: (TIER_NAME[o.tier] || o.tier) + " · " + o.months + " tháng" }),
         h("dt", { text: "Số tiền" }), h("dd", { text: fmtVnd(o.amount_vnd) }),
         h("dt", { text: "Trạng thái" }), h("dd", {}, chip(text, kind), o.sandbox ? chip("thử nghiệm", "info") : null),
-        o.provider_txn_no ? h("dt", { text: "Mã giao dịch OnePay" }) : null, o.provider_txn_no ? h("dd", { text: o.provider_txn_no }) : null,
+        o.provider_txn_no ? h("dt", { text: "Mã giao dịch " + providerName }) : null, o.provider_txn_no ? h("dd", { text: o.provider_txn_no }) : null,
         o.period_end ? h("dt", { text: "Hiệu lực đến" }) : null, o.period_end ? h("dd", { text: new Date(o.period_end).toLocaleDateString("vi-VN") }) : null),
       h("div", { class: "row" },
         o.status === "paid" ? null : h("a", { class: "btn primary", href: "#/checkout/" + o.tier, text: "Thử thanh toán lại" }),

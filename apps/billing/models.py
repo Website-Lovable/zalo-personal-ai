@@ -17,8 +17,9 @@ class PaymentOrder(TenantScopedModel):
 
     class Provider(models.TextChoices):
         ONEPAY = "onepay", "OnePay"
+        SEPAY = "sepay", "SePay (chuyển khoản ACB)"
 
-    order_code = models.CharField(max_length=40, unique=True)  # vpc_MerchTxnRef
+    order_code = models.CharField(max_length=40, unique=True)  # vpc_MerchTxnRef / SePay content
     provider = models.CharField(max_length=20, choices=Provider.choices, default=Provider.ONEPAY)
     sandbox = models.BooleanField(default=True)
     tier = models.CharField(max_length=20)
@@ -36,7 +37,9 @@ class PaymentOrder(TenantScopedModel):
     response_code = models.CharField(max_length=10, blank=True)
     response_message = models.CharField(max_length=255, blank=True)
     provider_txn_no = models.CharField(max_length=40, blank=True)  # vpc_TransactionNo
-    confirmed_via = models.CharField(max_length=10, blank=True)  # return | ipn
+    confirmed_via = models.CharField(max_length=10, blank=True)  # return | ipn | sepay_wh
+    # SePay's own transaction id (its "id" field), for dedup across repeat webhook deliveries.
+    sepay_txn_id = models.CharField(max_length=40, null=True, blank=True, unique=True)
     raw_response = models.JSONField(default=dict, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     # Plan period bought by this order (set when paid)
