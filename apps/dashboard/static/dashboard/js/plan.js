@@ -79,7 +79,7 @@ async function viewPlan() {
       api("/api/ops/quota/").catch(() => null),
     ]);
     if (quota) state.quota = quota;
-    const online = !!billing.online_payment;
+    const online = !!billing.online_payment || !!billing.sepay_online_payment;
     const owner = can("owner");
     const onTrial = !!(billing.trial && billing.trial.active);
     // A trial is not a bought plan: the plan being tried is still something to buy.
