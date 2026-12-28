@@ -15,6 +15,7 @@ __all__ = [
     "MockProvider",
     "build_provider",
     "build_tenant_provider",
+    "generate_with_fallback",
     "get_llm_provider",
     "record_usage",
 ]
@@ -78,8 +79,11 @@ def get_llm_provider(kind: str = "main", tenant=None) -> LLMProvider:
 
     ``tenant``: when given and the tenant has an enabled "kết nối AI riêng" (28/12/2026), that
     key is used instead of the platform's own — unless building it fails, in which case this
-    falls back to the platform provider exactly like a tenant who never configured one (the
-    call-time error, if any, is handled by the caller same as today; see pipeline._reply).
+    falls back to the platform provider exactly like a tenant who never configured one. The
+    returned provider carries a ``key_source`` ("tenant"/"platform") attribute so a caller that
+    keeps the instance can pass the right value to ``record_usage``. This only covers a
+    build-time failure (missing/bad key); a call-time failure (wrong key, no credit) needs
+    ``generate_with_fallback`` instead — see pipeline._reply.
     """
     if tenant is not None:
         from apps.ai_engine.models import TenantLLMConfig
@@ -87,10 +91,37 @@ def get_llm_provider(kind: str = "main", tenant=None) -> LLMProvider:
         config = TenantLLMConfig.objects.filter(tenant=tenant, enabled=True).first()
         if config is not None:
             try:
-                return build_tenant_provider(config)
+                provider = build_tenant_provider(config)
             except LLMError:
                 pass  # falls back to the platform provider below
-    return _platform_provider(kind)
+            else:
+                provider.key_source = "tenant"
+                return provider
+    provider = _platform_provider(kind)
+    provider.key_source = "platform"
+    return provider
+
+
+def generate_with_fallback(kind: str, tenant, messages, **kwargs) -> tuple[LLMResult, str]:
+    """Generate the main reply, trying the tenant's own "kết nối AI riêng" key first and
+    falling back to the platform key on ANY failure — build-time (missing/bad key) OR
+    call-time (wrong key, no credit at the provider). Quyết định anh Sơn 28/12/2026 #3: lỗi
+    khóa khách thì rơi về khóa chung, lượt đó vẫn tính vào trần của khách (``key_source``
+    stays "platform" on fallback, so ``apps.billing.usage`` still counts it).
+
+    Returns ``(result, key_source)`` for ``record_usage``.
+    """
+    if tenant is not None:
+        from apps.ai_engine.models import TenantLLMConfig
+
+        config = TenantLLMConfig.objects.filter(tenant=tenant, enabled=True).first()
+        if config is not None:
+            try:
+                provider = build_tenant_provider(config)
+                return provider.generate(messages, **kwargs), "tenant"
+            except LLMError:
+                pass  # falls back to the platform key below
+    return _platform_provider(kind).generate(messages, **kwargs), "platform"
 
 
 def record_usage(tenant, result: LLMResult, purpose: str = "", key_source: str = "platform"):

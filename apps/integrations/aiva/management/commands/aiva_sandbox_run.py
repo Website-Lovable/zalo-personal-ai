@@ -69,16 +69,27 @@ def _scripted_llm():
             ],
         },
     )
-    originals = (pipeline.get_llm_provider, memory.get_llm_provider)
+    originals = (
+        pipeline.get_llm_provider,
+        memory.get_llm_provider,
+        pipeline.generate_with_fallback,
+    )
 
     def factory(kind="main", tenant=None):
         return fast if kind == "fast" else main
 
+    def generate_with_fallback_stub(kind="main", tenant=None, messages=(), **kwargs):
+        provider = fast if kind == "fast" else main
+        return provider.generate(messages, **kwargs), "platform"
+
     pipeline.get_llm_provider = memory.get_llm_provider = factory
+    pipeline.generate_with_fallback = generate_with_fallback_stub
     try:
         yield
     finally:
-        pipeline.get_llm_provider, memory.get_llm_provider = originals
+        pipeline.get_llm_provider, memory.get_llm_provider, pipeline.generate_with_fallback = (
+            originals
+        )
 
 
 class FakeAIVA:

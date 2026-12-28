@@ -206,6 +206,94 @@ def test_get_llm_provider_no_tenant_arg_keeps_old_behaviour(settings):
     assert isinstance(get_llm_provider("main"), MockProvider)
 
 
+def test_get_llm_provider_tags_key_source(tenant_a, settings):
+    settings.LLM_PROVIDER = "mock"
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a, provider=TenantLLMConfig.Provider.OPENAI, enabled=True, api_key="sk-x"
+    )
+    assert get_llm_provider("main", tenant=tenant_a).key_source == "tenant"
+    assert get_llm_provider("main", tenant=None).key_source == "platform"
+
+
+# --- generate_with_fallback: call-time khóa khách lỗi vẫn rơi về khóa chung (Đợt C) ----------
+
+
+def test_generate_with_fallback_uses_tenant_key_when_it_works(tenant_a, settings):
+    settings.LLM_PROVIDER = "mock"
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a, provider=TenantLLMConfig.Provider.OPENAI, enabled=True, api_key="sk-x"
+    )
+    provider = _provider_with(lambda kwargs: _Response("Dạ vâng ạ."))
+    import apps.ai_engine.llm as llm_module
+
+    original = llm_module.build_tenant_provider
+    llm_module.build_tenant_provider = lambda config: provider
+    try:
+        result, key_source = llm_module.generate_with_fallback(
+            "main", tenant_a, [LLMMessage("user", "chào")]
+        )
+    finally:
+        llm_module.build_tenant_provider = original
+    assert key_source == "tenant"
+    assert result.text == "Dạ vâng ạ."
+
+
+def test_generate_with_fallback_falls_back_on_call_time_error(tenant_a, settings):
+    """Khóa khách build được nhưng gọi thật thì lỗi (sai khóa/hết tiền) -> rơi về khóa chung,
+    lượt đó vẫn tính vào trần của khách (key_source="platform", quyết định anh Sơn #3)."""
+    settings.LLM_PROVIDER = "mock"
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a, provider=TenantLLMConfig.Provider.OPENAI, enabled=True, api_key="sk-bad"
+    )
+
+    def _broken(kwargs):
+        raise openai.AuthenticationError(
+            "invalid key", response=httpx.Response(401, request=REQUEST), body=None
+        )
+
+    provider = _provider_with(_broken)
+    import apps.ai_engine.llm as llm_module
+
+    original = llm_module.build_tenant_provider
+    llm_module.build_tenant_provider = lambda config: provider
+    try:
+        result, key_source = llm_module.generate_with_fallback(
+            "main", tenant_a, [LLMMessage("user", "chào")]
+        )
+    finally:
+        llm_module.build_tenant_provider = original
+    assert key_source == "platform"
+    assert result.model.startswith("mock-")
+
+
+def test_generate_with_fallback_falls_back_on_build_time_error(tenant_a, settings):
+    settings.LLM_PROVIDER = "mock"
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a,
+        provider=TenantLLMConfig.Provider.OPENAI_COMPATIBLE,
+        enabled=True,
+        api_key="sk-x",
+    )
+    import apps.ai_engine.llm as llm_module
+
+    result, key_source = llm_module.generate_with_fallback(
+        "main", tenant_a, [LLMMessage("user", "chào")]
+    )
+    assert key_source == "platform"
+    assert result.model.startswith("mock-")
+
+
+def test_generate_with_fallback_no_tenant_uses_platform(settings):
+    settings.LLM_PROVIDER = "mock"
+    import apps.ai_engine.llm as llm_module
+
+    result, key_source = llm_module.generate_with_fallback(
+        "main", None, [LLMMessage("user", "chào")]
+    )
+    assert key_source == "platform"
+    assert result.model.startswith("mock-")
+
+
 # --- model: encryption at rest ------------------------------------------------------------
 
 
@@ -306,3 +394,53 @@ def test_test_connection_does_not_save_anything(client_a, monkeypatch):
     # "Kiểm tra kết nối" chỉ ghi lại kết quả thử ở đúng cấu hình ĐÃ LƯU (provider trùng), nó
     # không lưu khóa/nhà cung cấp gõ thử vào DB — ở đây provider đã lưu vẫn là mặc định.
     assert config is None or config.provider != "openai" or config.api_key != "sk-x"
+
+
+# --- pipeline._reply end-to-end: key_source đúng cho LLMUsage (Đợt C) ------------------------
+
+
+def test_pipeline_reply_records_tenant_key_source_on_success(conversation, settings, monkeypatch):
+    settings.LLM_PROVIDER = "mock"
+    tenant = conversation.tenant
+    TenantLLMConfig.objects.create(
+        tenant=tenant, provider=TenantLLMConfig.Provider.OPENAI, enabled=True, api_key="sk-x"
+    )
+    provider = _provider_with(lambda kwargs: _Response("Dạ vâng ạ."))
+    import apps.ai_engine.llm as llm_module
+    from apps.ai_engine import pipeline, routing
+    from apps.ai_engine.models import LLMUsage
+
+    monkeypatch.setattr(llm_module, "build_tenant_provider", lambda config: provider)
+    prompt = type("P", (), {"messages": [LLMMessage("user", "chào")], "stable": ""})()
+    pipeline._reply(conversation, prompt, "", "reply", routing.main_route("default"))
+    row = LLMUsage.objects.filter(tenant=tenant, purpose="reply").latest("id")
+    assert row.key_source == "tenant"
+
+
+def test_pipeline_reply_falls_back_to_platform_key_source_on_call_time_error(
+    conversation, settings, monkeypatch
+):
+    """Khóa khách lỗi lúc gọi thật -> AI vẫn trả lời bằng khóa chung, lượt đó ghi
+    key_source="platform" (tính vào trần của khách, quyết định anh Sơn #3)."""
+    settings.LLM_PROVIDER = "mock"
+    tenant = conversation.tenant
+    TenantLLMConfig.objects.create(
+        tenant=tenant, provider=TenantLLMConfig.Provider.OPENAI, enabled=True, api_key="sk-bad"
+    )
+
+    def _broken(kwargs):
+        raise openai.AuthenticationError(
+            "invalid key", response=httpx.Response(401, request=REQUEST), body=None
+        )
+
+    provider = _provider_with(_broken)
+    import apps.ai_engine.llm as llm_module
+    from apps.ai_engine import pipeline, routing
+    from apps.ai_engine.models import LLMUsage
+
+    monkeypatch.setattr(llm_module, "build_tenant_provider", lambda config: provider)
+    prompt = type("P", (), {"messages": [LLMMessage("user", "chào")], "stable": ""})()
+    result = pipeline._reply(conversation, prompt, "", "reply", routing.main_route("default"))
+    assert result.provider == "mock"  # trả lời được bằng khóa chung, không vỡ cả lượt
+    row = LLMUsage.objects.filter(tenant=tenant, purpose="reply").latest("id")
+    assert row.key_source == "platform"

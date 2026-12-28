@@ -20,12 +20,24 @@ class LLMStub:
                 raise self.error
             return self.fast if kind == "fast" else self.main
 
+        def generate_with_fallback_stub(kind="main", tenant=None, messages=(), **kwargs):
+            # Matches generate_with_fallback()'s signature (28/12/2026, Đợt C: call-time khóa
+            # khách lỗi rơi về khóa chung) — this stub never has a tenant key configured, so it
+            # always acts like the platform key, same as `factory` above.
+            if self.error is not None:
+                raise self.error
+            provider = self.fast if kind == "fast" else self.main
+            return provider.generate(messages, **kwargs), "platform"
+
         for target in (
             "apps.ai_engine.pipeline",
             "apps.memory.services",
             "apps.ai_engine.websearch",
         ):
             monkeypatch.setattr(f"{target}.get_llm_provider", factory)
+        monkeypatch.setattr(
+            "apps.ai_engine.pipeline.generate_with_fallback", generate_with_fallback_stub
+        )
 
     def reply(self, text="Dạ em chào anh, em ghi nhận ạ.", **json_fields):
         self.main = MockProvider(model="mock-main", canned_reply=text, canned_json=json_fields)

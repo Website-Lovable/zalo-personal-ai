@@ -100,6 +100,14 @@ def llm(monkeypatch):
     monkeypatch.setattr(
         "apps.memory.services.get_llm_provider", lambda kind="main", tenant=None: provider
     )
+    monkeypatch.setattr(
+        pipeline,
+        "generate_with_fallback",
+        lambda kind="main", tenant=None, messages=(), **kwargs: (
+            provider.generate(messages, **kwargs),
+            "platform",
+        ),
+    )
     return use
 
 

@@ -147,7 +147,12 @@ def polish(reply: str, result_text: str, request: str, provider, tenant) -> tupl
         return cleaned, [*reasons, "format_faults"]
     from .llm import record_usage
 
-    record_usage(tenant, fixed, purpose="format_check")
+    record_usage(
+        tenant,
+        fixed,
+        purpose="format_check",
+        key_source=getattr(provider, "key_source", "platform"),
+    )
     try:
         new = json.loads(fixed.text).get("reply") or ""
     except (TypeError, ValueError, AttributeError):
