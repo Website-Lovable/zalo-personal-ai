@@ -96,8 +96,10 @@ def llm(monkeypatch):
         provider.canned_json = fields
         return provider
 
-    monkeypatch.setattr(pipeline, "get_llm_provider", lambda kind="main": provider)
-    monkeypatch.setattr("apps.memory.services.get_llm_provider", lambda kind="main": provider)
+    monkeypatch.setattr(pipeline, "get_llm_provider", lambda kind="main", tenant=None: provider)
+    monkeypatch.setattr(
+        "apps.memory.services.get_llm_provider", lambda kind="main", tenant=None: provider
+    )
     return use
 
 

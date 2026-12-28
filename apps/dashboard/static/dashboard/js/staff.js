@@ -297,6 +297,8 @@ const AUDIT_ACTION = {
   "knowledge_doc.deleted": "Xóa tài liệu kho tri thức",
   "ai_control.updated": "Đổi cài đặt điều khiển AI",
   "ai_skill.updated": "Bật hoặc tắt kỹ năng AI",
+  "ai_llm_config.updated": "Đổi kết nối AI riêng",
+  "ai_llm_config.tested": "Kiểm tra kết nối AI riêng",
   "design.image_refused": "AI từ chối vẽ ảnh",
   "music.song_refused": "AI từ chối sáng tác",
   "knowledge_doc.uploaded": "Tải tài liệu lên kho tri thức",

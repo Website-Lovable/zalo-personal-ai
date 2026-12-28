@@ -18,6 +18,8 @@ from apps.ai_engine.views import (
     OwnerProfileView,
     PreviewView,
     ResumeView,
+    TenantLLMConfigView,
+    TestLLMConnectionView,
 )
 from apps.channels.providers.personal_unofficial.api import PersonalChannelViewSet  # personal
 from apps.channels.views import ChannelViewSet
@@ -143,6 +145,8 @@ urlpatterns = [
     path("api/ai/resume/", ResumeView.as_view(), name="ai-resume"),
     path("api/ai/preview/", PreviewView.as_view(), name="ai-preview"),
     path("api/ai/skills/", AISkillsView.as_view(), name="ai-skills"),
+    path("api/ai/llm-config/", TenantLLMConfigView.as_view(), name="ai-llm-config"),
+    path("api/ai/llm-config/test/", TestLLMConnectionView.as_view(), name="ai-llm-config-test"),
     path(
         "api/operator/tenants/<int:pk>/skills/",
         OperatorAISkillsView.as_view(),

@@ -5,7 +5,12 @@ Trợ lý AI trả lời tin nhắn Zalo thay chủ tài khoản, trên nhiều 
 
 ## Stack (đã phê duyệt)
 Python 3.12+, Django 5.2 LTS, PostgreSQL 16+, Redis, Celery, Django Channels, DRF.
-LLM: Anthropic Claude API qua LLMProvider (có MockProvider). KHÔNG dùng OpenAI.
+LLM: Anthropic Claude API qua LLMProvider (có MockProvider) là lựa chọn mặc định của nền tảng.
+Từ 28/12/2026 (quyết định anh Sơn, xem bộ nhớ dự án `zalo-byok-llm-design`): khách thuê có thể
+TỰ CHỌN cắm khóa API riêng của họ (OpenAI, Google Gemini, Azure OpenAI, hoặc cổng tương thích
+OpenAI bất kỳ) qua `apps/ai_engine/models.TenantLLMConfig`, chỉ áp dụng khi tenant tự bật — mặc
+định nền tảng vẫn là Anthropic. "KHÔNG dùng OpenAI" ở trên chỉ còn đúng cho khóa MẶC ĐỊNH của
+nền tảng, không áp dụng cho khóa khách tự mang.
 
 ## Tài liệu gốc (bắt buộc đọc trước khi code)
 - docs/ZALO_AI_CLAUDE_CODE_BLUEPRINT.md (kiến trúc, models, API, phase)

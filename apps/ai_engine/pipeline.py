@@ -309,7 +309,7 @@ def _known_amounts(conversation: Conversation, profile, pending: list[Message]) 
 
 def _reply(conversation: Conversation, prompt, volatile: str, purpose: str, route=None):
     route = route or routing.main_route("default")
-    result = get_llm_provider("main").generate(
+    result = get_llm_provider("main", tenant=conversation.tenant).generate(
         prompt.messages,
         system=volatile,
         cacheable_system=prompt.stable,
@@ -389,12 +389,20 @@ def generate_draft(conversation: Conversation, decision: checker.Decision, now=N
     asked = [m.content for m in context.recent if m.direction == Message.Direction.INBOUND]
     raw_text = text
     text, poem_reasons = poetry.polish(
-        text, result.text, "\n".join(asked[-6:]), get_llm_provider("main"), conversation.tenant
+        text,
+        result.text,
+        "\n".join(asked[-6:]),
+        get_llm_provider("main", tenant=conversation.tenant),
+        conversation.tenant,
     )
     decision.reasons += poem_reasons
     poem_text = text
     text, format_reasons = style.polish(
-        text, result.text, "\n".join(asked[-3:]), get_llm_provider("main"), conversation.tenant
+        text,
+        result.text,
+        "\n".join(asked[-3:]),
+        get_llm_provider("main", tenant=conversation.tenant),
+        conversation.tenant,
     )
     decision.reasons += format_reasons
     control = AIControl.for_tenant(conversation.tenant)

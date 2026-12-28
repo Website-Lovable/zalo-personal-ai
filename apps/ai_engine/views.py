@@ -15,8 +15,8 @@ from common.audit import log_action
 from common.tenancy import get_request_tenant
 
 from . import control, explain, pipeline, skills
-from .llm import LLMError
-from .models import AIControl, AIReplyLog, CommunicationStyle, OwnerProfile
+from .llm import LLMError, build_provider
+from .models import AIControl, AIReplyLog, CommunicationStyle, OwnerProfile, TenantLLMConfig
 from .serializers import (
     AIControlSerializer,
     AIReplyLogSerializer,
@@ -27,6 +27,8 @@ from .serializers import (
     OwnerProfileSerializer,
     PreviewRequestSerializer,
     PreviewResponseSerializer,
+    TenantLLMConfigSerializer,
+    TestLLMConnectionSerializer,
 )
 
 
@@ -314,6 +316,78 @@ class OperatorAISkillsView(APIView):
         )
         return Response(
             {"tenant": {"id": tenant.pk, "name": tenant.name}, **_skills_payload(tenant)}
+        )
+
+
+class TenantLLMConfigView(_TenantSingletonView):
+    """ "Kết nối AI riêng của khách" (28/12/2026): chọn nhà cung cấp + khóa của chính khách.
+
+    Lựa chọn kỹ thuật thuần túy — KHÔNG đổi giá gói thuê (anh Sơn chốt 28/12/2026).
+    """
+
+    model = TenantLLMConfig
+    serializer_class = TenantLLMConfigSerializer
+    audit_action = "ai_llm_config.updated"
+    write_role = "owner"
+
+    def get_object(self):
+        return TenantLLMConfig.for_tenant(get_request_tenant(self.request))
+
+    def _write(self, request, partial):
+        response = super()._write(request, partial)
+        # Đổi cấu hình thì lần "Kiểm tra kết nối" trước không còn đáng tin.
+        TenantLLMConfig.objects.filter(pk=self.get_object().pk).update(
+            last_verified_at=None, last_verified_ok=None, last_error_kind=""
+        )
+        return response
+
+
+class TestLLMConnectionView(APIView):
+    """Nút "Kiểm tra kết nối": thử 1 cấu hình khóa riêng TRƯỚC khi lưu, không lưu gì cả."""
+
+    permission_classes = [IsTenantMember, RolePermission]
+    write_role = "owner"
+
+    @extend_schema(request=TestLLMConnectionSerializer, responses=OpenApiTypes.OBJECT)
+    def post(self, request):
+        from .llm import LLMMessage
+
+        serializer = TestLLMConnectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            provider = build_provider(
+                data["provider"],
+                data["api_key"],
+                base_url=data.get("base_url", ""),
+                model_name=data.get("model_name", ""),
+            )
+            provider.generate(
+                [LLMMessage(role="user", content="Chào, đây là tin thử kết nối.")],
+                max_tokens=16,
+            )
+        except LLMError as exc:
+            self._log(request, data, ok=False, kind=exc.kind)
+            return Response({"ok": False, "kind": exc.kind, "detail": str(exc)}, status=200)
+        self._log(request, data, ok=True, kind="")
+        return Response({"ok": True, "kind": "", "detail": "Kết nối thành công."})
+
+    @staticmethod
+    def _log(request, data, *, ok: bool, kind: str):
+        from django.utils import timezone
+
+        tenant = get_request_tenant(request)
+        config = TenantLLMConfig.for_tenant(tenant)
+        if config.provider == data["provider"]:
+            # Chỉ ghi lại kết quả nếu đang thử đúng nhà cung cấp đã lưu (tránh hiển thị nhầm).
+            TenantLLMConfig.objects.filter(pk=config.pk).update(
+                last_verified_at=timezone.now(), last_verified_ok=ok, last_error_kind=kind
+            )
+        log_action(
+            "ai_llm_config.tested",
+            obj=config,
+            changes={"provider": data["provider"], "ok": ok, "kind": kind},
+            request=request,
         )
 
 

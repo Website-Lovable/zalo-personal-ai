@@ -9,7 +9,10 @@ const lines = (v) => (Array.isArray(v) ? v.join("\n") : "");
 const toList = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 const TONE_GROUPS = ["family", "friend", "colleague", "customer", "partner", "acquaintance", "unknown"];
 const TONE_HINT = { family: "Ví dụ: ấm áp, gọi con là con, hay dặn dò", friend: "Ví dụ: thoải mái, hay đùa, xưng mình/cậu", colleague: "Ví dụ: ngắn gọn, đi thẳng việc", customer: "Ví dụ: lịch sự, xưng anh/em, tư vấn tận tình", partner: "Ví dụ: chuyên nghiệp, rõ ràng", acquaintance: "Ví dụ: thân thiện, lịch sự", unknown: "Ví dụ: lịch sự, hỏi xem cần giúp gì" };
-const AI_TABS = [["profile", "Hồ sơ"], ["voice", "Giọng nói"], ["knowledge", "Kiến thức riêng"], ["skills", "Kỹ năng AI"], ["try", "Thử AI"]];
+const AI_TABS = [["profile", "Hồ sơ"], ["voice", "Giọng nói"], ["knowledge", "Kiến thức riêng"], ["skills", "Kỹ năng AI"], ["connect", "Kết nối AI riêng"], ["try", "Thử AI"]];
+// "Sắp hỗ trợ" (chưa code, anh Sơn chốt 28/12/2026): hiện trong danh sách nhưng chặn bật.
+const LLM_NOT_YET = ["gemini", "azure_openai", "copilot"];
+const LLM_NEEDS_BASE_URL = ["openai_compatible"];
 const SKILL_STATE = { on: ["Đang bật", "ok"], off: ["Đã tắt", ""], limit_reached: ["Hết hạn mức", "warn"], blocked: ["Bị khóa", "danger"], system_off: ["Máy chủ tắt", ""] };
 const fmtMoney = (n) => fmtNum(n) + " đ";
 
@@ -28,7 +31,7 @@ const readOnly = (els) => els.forEach((el) => { el.disabled = true; });
 async function viewSettingsAI(tab) {
   current = null;
   const active = AI_TABS.some(([k]) => k === tab) ? tab : "profile";
-  const builders = { profile: aiTabProfile, voice: aiTabVoice, knowledge: aiTabKnowledge, skills: aiTabSkills, try: aiTabTry };
+  const builders = { profile: aiTabProfile, voice: aiTabVoice, knowledge: aiTabKnowledge, skills: aiTabSkills, connect: aiTabConnect, try: aiTabTry };
   await page("Trợ lý AI", async () => {
     const tabs = h("div", { class: "tabs scroll-x", role: "tablist", "aria-label": "Phần cài đặt Trợ lý AI" },
       AI_TABS.map(([k, t]) => h("button", { class: "btn small", role: "tab", "data-tab": k, "aria-pressed": String(k === active), "aria-selected": String(k === active), text: t,
@@ -204,6 +207,52 @@ async function aiTabSkills() {
     money,
     data.results.length ? list : empty("Chưa có kỹ năng nào."),
     can("owner") ? null : h("p", { class: "muted small", text: "Chỉ chủ tài khoản bật/tắt và đặt hạn mức kỹ năng." }));
+}
+
+// "Kết nối AI riêng của khách" (28/12/2026): khách tự cắm khóa API của chính họ thay cho khóa
+// chung của nền tảng. Lựa chọn kỹ thuật, KHÔNG đổi giá gói. Lượt lỗi (sai khóa/hết tiền) rơi về
+// khóa chung và vẫn tính vào trần lượt AI của gói (xem Cài đặt › Gói và thanh toán).
+async function aiTabConnect() {
+  const cfg = await api("/api/ai/llm-config/");
+  const owner = can("owner");
+  const provider = select("llm_provider", L.llm_provider, cfg.provider || "anthropic", !owner ? { disabled: true } : null);
+  const apiKey = h("input", { id: "llm_api_key", type: "password", placeholder: cfg.has_api_key ? "Đã lưu — để trống nếu không đổi" : "Dán khóa API tại đây", disabled: owner ? null : true });
+  const baseUrl = h("input", { id: "llm_base_url", value: cfg.base_url || "", placeholder: "https://...", disabled: owner ? null : true });
+  const modelName = h("input", { id: "llm_model_name", value: cfg.model_name || "", placeholder: "Ví dụ: gpt-5.1", disabled: owner ? null : true });
+  const enabled = h("input", { type: "checkbox", id: "llm_enabled", checked: cfg.enabled ? true : null, disabled: owner ? null : true });
+  const baseUrlField = field("Địa chỉ cổng (base_url)", baseUrl);
+  const toggleBaseUrl = () => { baseUrlField.style.display = LLM_NEEDS_BASE_URL.includes(provider.value) ? "" : "none"; };
+  provider.addEventListener("change", toggleBaseUrl);
+  toggleBaseUrl();
+  const result = h("div", { "aria-live": "polite" });
+  const showResult = (r) => {
+    if (r.ok) { result.replaceChildren(h("div", { class: "banner ok", text: "Kết nối thành công." })); return; }
+    result.replaceChildren(h("div", { class: "banner danger", text: (L.llm_connect_error[r.kind] || L.llm_connect_error.other) + (r.detail ? ": " + r.detail : "") }));
+  };
+  const test = h("button", { class: "btn block", type: "button", text: "Kiểm tra kết nối" });
+  test.addEventListener("click", async () => {
+    if (!apiKey.value.trim()) return toast("Khóa không hiện lại khi đã lưu — hãy nhập lại khóa để kiểm tra.", "error");
+    test.disabled = true;
+    result.replaceChildren(loading());
+    try {
+      const r = await api("/api/ai/llm-config/test/", { method: "POST", body: { provider: provider.value, api_key: apiKey.value.trim(), base_url: baseUrl.value.trim(), model_name: modelName.value.trim() } });
+      showResult(r);
+    } catch (e) { result.replaceChildren(errorBox(e)); }
+    test.disabled = false;
+  });
+  const save = saveButton("Lưu cài đặt", () => api("/api/ai/llm-config/", { method: "PATCH", body: { provider: provider.value, enabled: enabled.checked, base_url: baseUrl.value.trim(), model_name: modelName.value.trim(), ...(apiKey.value.trim() ? { api_key: apiKey.value.trim() } : {}) } }).then(() => viewSettingsAI("connect")));
+  return h("div", { class: "stack" },
+    h("div", { class: "banner info" }, "Mặc định trợ lý dùng khóa AI chung của nền tảng (đã nằm trong gói). Ở đây bạn có thể TỰ chọn dùng khóa API riêng của mình — lượt dùng khi đó tính tiền vào tài khoản nhà cung cấp của bạn, không đổi giá gói thuê."),
+    h("div", { class: "card stack" }, h("h2", { text: "Khóa AI riêng của bạn" }),
+      field("Nhà cung cấp", provider),
+      h("p", { class: "muted small", text: "Lưu ý: cần khóa API thật từ trang nhà phát triển (console.anthropic.com / platform.openai.com / Google AI Studio...). Gói ChatGPT Plus, Claude Pro/Max KHÔNG dùng được ở đây — các gói đó tính tiền riêng với khóa API." }),
+      pwField("Khóa API", apiKey),
+      baseUrlField,
+      field("Tên model (tuỳ chọn, để trống dùng mặc định)", modelName),
+      h("label", { class: "check", for: "llm_enabled" }, enabled, "Dùng khóa này thay cho khóa chung của nền tảng"),
+      h("p", { class: "muted small", text: "Nếu khóa riêng bị lỗi (hết tiền, sai khóa) khi đang trả lời khách thật, trợ lý tự rơi về khóa chung — lượt đó vẫn tính vào hạn mức lượt AI của gói bạn." }),
+      owner ? h("div", { class: "row" }, test, save) : h("p", { class: "muted small", text: "Chỉ chủ tài khoản đổi được kết nối AI riêng." }),
+      result));
 }
 
 async function aiTabTry() {
