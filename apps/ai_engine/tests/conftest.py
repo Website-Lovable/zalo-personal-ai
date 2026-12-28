@@ -12,7 +12,10 @@ class LLMStub:
         self.fast = MockProvider(model="mock-fast")
         self.error = None
 
-        def factory(kind="main"):
+        def factory(kind="main", tenant=None):
+            # `tenant` matches the real get_llm_provider() signature (28/12/2026, "kết nối AI
+            # riêng của khách") but is ignored here: BYOK is covered by its own tests, not by
+            # every test that uses this stub.
             if self.error is not None:
                 raise self.error
             return self.fast if kind == "fast" else self.main

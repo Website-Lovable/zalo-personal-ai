@@ -71,7 +71,7 @@ def _scripted_llm():
     )
     originals = (pipeline.get_llm_provider, memory.get_llm_provider)
 
-    def factory(kind="main"):
+    def factory(kind="main", tenant=None):
         return fast if kind == "fast" else main
 
     pipeline.get_llm_provider = memory.get_llm_provider = factory

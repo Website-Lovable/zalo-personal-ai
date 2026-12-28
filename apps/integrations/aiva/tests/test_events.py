@@ -193,7 +193,7 @@ def test_full_pipeline_produces_events(
     )
     fast = MockProvider(canned_json={"summary": "Chị hỏi giá khóa AI cho 30 người."})
 
-    def factory(kind="main"):
+    def factory(kind="main", tenant=None):
         return fast if kind == "fast" else main
 
     for target in ("apps.ai_engine.pipeline", "apps.memory.services"):

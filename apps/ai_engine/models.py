@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.db import models
 
+from common.fields import EncryptedTextField
 from common.models import DataOriginMixin, TenantQuerySet, TimestampMixin
 
 
@@ -145,6 +146,53 @@ class AIControl(TimestampMixin):
     @classmethod
     def for_tenant(cls, tenant) -> AIControl:
         obj, _ = cls.objects.get_or_create(tenant=tenant)
+        return obj
+
+
+class TenantLLMConfig(TimestampMixin):
+    """ "Kết nối AI riêng của khách" (28/12/2026): khách tự cắm khóa API của chính họ thay cho
+    khóa mặc định của nền tảng. Lượt dùng AI khi đó tính tiền vào tài khoản nhà cung cấp của
+    khách, không tốn gì của nền tảng — nhưng vẫn là lựa chọn kỹ thuật thuần túy, KHÔNG đổi giá
+    gói thuê (anh Sơn chốt 28/12/2026, xem bộ nhớ dự án zalo-byok-llm-design).
+
+    Một tenant chỉ có một cấu hình (chốt: theo tenant, chưa theo từng kênh). Khi ``enabled`` và
+    dựng provider thành công thì dùng khóa này; nếu không, hoặc lỗi khi gọi thật (hết tiền/sai
+    khóa), nền tảng tự rơi về khóa chung — lượt đó tính vào trần lượt AI của khách (chốt #3).
+    """
+
+    class Provider(models.TextChoices):
+        ANTHROPIC = "anthropic", "Anthropic Claude (khóa riêng)"
+        OPENAI = "openai", "OpenAI"
+        OPENAI_COMPATIBLE = "openai_compatible", "Cổng tương thích OpenAI (tự nhập địa chỉ)"
+        # Đợt B (chưa code): Gemini, Azure OpenAI.
+        GEMINI = "gemini", "Google Gemini (sắp hỗ trợ)"
+        AZURE_OPENAI = "azure_openai", "Azure OpenAI (sắp hỗ trợ)"
+        COPILOT = "copilot", "GitHub Copilot (sắp hỗ trợ)"
+
+    tenant = models.OneToOneField(
+        "accounts.Tenant", on_delete=models.CASCADE, related_name="llm_config"
+    )
+    provider = models.CharField(max_length=20, choices=Provider.choices)
+    enabled = models.BooleanField(default=False)
+    api_key = EncryptedTextField(blank=True)
+    # Chỉ dùng cho openai_compatible (địa chỉ cổng khách tự chọn) và sau này azure_openai.
+    base_url = models.URLField(max_length=500, blank=True)
+    model_name = models.CharField(max_length=100, blank=True)
+    # Kết quả lần bấm "Kiểm tra kết nối" gần nhất (không phải lần gọi thật khi trả lời khách).
+    last_verified_at = models.DateTimeField(null=True, blank=True)
+    last_verified_ok = models.BooleanField(null=True, blank=True)
+    last_error_kind = models.CharField(max_length=20, blank=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    def __str__(self):
+        return f"TenantLLMConfig({self.tenant_id}, {self.provider}, enabled={self.enabled})"
+
+    @classmethod
+    def for_tenant(cls, tenant) -> TenantLLMConfig:
+        obj, _ = cls.objects.get_or_create(
+            tenant=tenant, defaults={"provider": cls.Provider.ANTHROPIC}
+        )
         return obj
 
 

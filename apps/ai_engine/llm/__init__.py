@@ -13,13 +13,14 @@ __all__ = [
     "LLMResult",
     "LLMUsageInfo",
     "MockProvider",
+    "build_provider",
+    "build_tenant_provider",
     "get_llm_provider",
     "record_usage",
 ]
 
 
-def get_llm_provider(kind: str = "main") -> LLMProvider:
-    """Return the configured provider. ``kind`` = main (replies) | fast (classify/summarize)."""
+def _platform_provider(kind: str) -> LLMProvider:
     model = settings.LLM_MODEL_FAST if kind == "fast" else settings.LLM_MODEL_MAIN
     if settings.LLM_PROVIDER == "anthropic":
         from .anthropic_provider import AnthropicProvider
@@ -33,6 +34,63 @@ def get_llm_provider(kind: str = "main") -> LLMProvider:
     if settings.LLM_PROVIDER == "mock":
         return MockProvider(model=f"mock-{model}")
     raise LLMError(f"Unknown LLM_PROVIDER: {settings.LLM_PROVIDER}")
+
+
+def build_provider(
+    provider: str, api_key: str, *, base_url: str = "", model_name: str = ""
+) -> LLMProvider:
+    """Build a provider from raw fields (khách tự cắm khóa riêng, 28/12/2026) — used both to
+    save a tenant's config and to try one before saving ("Kiểm tra kết nối").
+
+    Raises ``LLMError`` (kind="auth"/"bad_request"/...) when the config cannot build a client
+    at all (missing key, missing base_url for a compatible endpoint). A call-time error (wrong
+    key, no credit) only shows up once ``generate()`` is actually called.
+    """
+    from apps.ai_engine.models import TenantLLMConfig
+
+    from .anthropic_provider import AnthropicProvider
+    from .openai_provider import OpenAIProvider
+
+    if provider == TenantLLMConfig.Provider.ANTHROPIC:
+        return AnthropicProvider(api_key, default_model=model_name or "claude-sonnet-5-5")
+    if provider == TenantLLMConfig.Provider.OPENAI:
+        return OpenAIProvider(api_key, default_model=model_name or "gpt-5.1")
+    if provider == TenantLLMConfig.Provider.OPENAI_COMPATIBLE:
+        if not base_url:
+            raise LLMError(
+                "Thiếu địa chỉ (base_url) cho cổng tương thích OpenAI", kind="bad_request"
+            )
+        if not model_name:
+            raise LLMError("Thiếu tên model cho cổng tương thích OpenAI", kind="bad_request")
+        return OpenAIProvider(api_key, default_model=model_name, base_url=base_url)
+    raise LLMError(f"Nhà cung cấp chưa hỗ trợ: {provider}", kind="bad_request")
+
+
+def build_tenant_provider(config) -> LLMProvider:
+    """Build a provider from one saved ``TenantLLMConfig`` row."""
+    return build_provider(
+        config.provider, config.api_key, base_url=config.base_url, model_name=config.model_name
+    )
+
+
+def get_llm_provider(kind: str = "main", tenant=None) -> LLMProvider:
+    """Return the provider to use. ``kind`` = main (replies) | fast (classify/summarize).
+
+    ``tenant``: when given and the tenant has an enabled "kết nối AI riêng" (28/12/2026), that
+    key is used instead of the platform's own — unless building it fails, in which case this
+    falls back to the platform provider exactly like a tenant who never configured one (the
+    call-time error, if any, is handled by the caller same as today; see pipeline._reply).
+    """
+    if tenant is not None:
+        from apps.ai_engine.models import TenantLLMConfig
+
+        config = TenantLLMConfig.objects.filter(tenant=tenant, enabled=True).first()
+        if config is not None:
+            try:
+                return build_tenant_provider(config)
+            except LLMError:
+                pass  # falls back to the platform provider below
+    return _platform_provider(kind)
 
 
 def record_usage(tenant, result: LLMResult, purpose: str = ""):

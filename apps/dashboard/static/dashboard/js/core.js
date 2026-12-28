@@ -29,6 +29,10 @@ const L = {
   handoff_style: { natural: "Tự nhiên: AI tự gửi, chỉ chờ bạn duyệt những việc trong danh sách \"Hỏi chủ\"", strict: "Thận trọng: chờ bạn duyệt mỗi khi AI thấy nên hỏi chủ" },
   handoff: { asks_for_person: "Khách muốn gặp / gọi ngay", upset: "Khách bực bội", urgent: "Việc khẩn cấp", final_price: "Chốt giá / giảm giá", business_commitment: "Cam kết giao hàng / hoàn tiền / bảo hành", accept_work: "Nhận / từ chối việc", personal_data: "Thông tin cá nhân nhạy cảm", payment_or_legal: "Thanh toán / pháp lý", other: "Khác" },
   llm_error: { billing: "Hết tiền API Claude", auth: "Khóa API Claude sai", model: "Sai tên mô hình AI", bad_request: "AI từ chối yêu cầu", rate_limit: "AI quá tải (giới hạn)", overloaded: "AI quá tải", connection: "Mất kết nối tới AI", other: "Lỗi gọi AI" },
+  // "Kết nối AI riêng của khách" (28/12/2026): khóa thật từ trang nhà cung cấp, KHÔNG phải
+  // gói ChatGPT Plus/Claude Pro/Max — billing API luôn tách riêng với gói đó.
+  llm_provider: { anthropic: "Anthropic Claude (khóa API riêng)", openai: "OpenAI", openai_compatible: "Cổng tương thích OpenAI (tự nhập địa chỉ)", gemini: "Google Gemini — sắp hỗ trợ", azure_openai: "Azure OpenAI — sắp hỗ trợ", copilot: "GitHub Copilot — sắp hỗ trợ" },
+  llm_connect_error: { billing: "Khóa hết tiền/hạn mức", auth: "Sai khóa hoặc khóa bị từ chối", model: "Sai tên model", bad_request: "Thiếu thông tin hoặc yêu cầu sai", rate_limit: "Đang bị giới hạn tốc độ, thử lại sau", overloaded: "Nhà cung cấp đang quá tải, thử lại sau", connection: "Không kết nối được (kiểm tra địa chỉ/mạng)", other: "Không kết nối được" },
   sensitive_topic: { gia: "hỏi giá", gia_chot: "chốt giá / giảm giá", hop_dong: "hợp đồng, cam kết", tien: "tiền, thanh toán" },
   reason: (r) => {
     const map = {
