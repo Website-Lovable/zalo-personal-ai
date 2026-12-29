@@ -8,7 +8,7 @@ pytestmark = pytest.mark.django_db
 def test_landing_page_ok(client_a):
     r = client_a.get("/landing/")
     assert r.status_code == 200
-    assert "Zalova".encode() in r.content
+    assert b"Zalova" in r.content
 
 
 def test_landing_page_anonymous():
