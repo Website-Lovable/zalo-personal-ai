@@ -224,7 +224,7 @@ if SIGNUP_TRIAL_DAYS < 0 or SIGNUP_TRIAL_TIER not in {"pro", "enterprise"}:
 PRODUCT_NAME = env("PRODUCT_NAME", "Zalova")
 # Defaults are the details AIVA GROUP already publishes on aitangtoc.com (approved 29/12/2026);
 # an installation that is not ours overrides them in the environment.
-SUPPORT_EMAIL = env("SUPPORT_EMAIL", "")
+SUPPORT_EMAIL = env("SUPPORT_EMAIL", "theson1505@gmail.com")
 SUPPORT_PHONE = env("SUPPORT_PHONE", "0987 68 3080")
 COMPANY_NAME = env("COMPANY_NAME", "HỌC VIỆN AI - AIVA GROUP")
 COMPANY_ADDRESS = env(

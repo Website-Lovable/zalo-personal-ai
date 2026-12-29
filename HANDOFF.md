@@ -31,12 +31,13 @@ bằng SePay (chuyển khoản QR) mà không phải chờ ai liên hệ.
 94.61%. Thêm 8 test mới (`apps/billing/tests/test_sepay.py`, `apps/accounts/tests/test_signup.py`).
 Chụp lại giao diện thật ở 320 / 390 / 768 / 1440 px trên bản chạy cục bộ.
 
+## Anh Sơn chốt 29/12
+- Duyệt gộp PR này.
+- `SEPAY_ENABLED=true` trên máy thật: đã xác nhận.
+- `SUPPORT_EMAIL=theson1505@gmail.com` (đặt làm mặc định trong `config/settings/base.py`).
+
 ## Chờ anh Sơn
-1. Duyệt và gộp PR, rồi triển khai lên máy chạy appzalo.aitangtoc.com.
-2. `SUPPORT_EMAIL`: chưa có địa chỉ chính thức nào trong kho. Gói Base vẫn quảng cáo
-   "Hỗ trợ qua email" nên cần một địa chỉ, hoặc đổi lời quảng cáo đó.
-3. Xác nhận `SEPAY_ENABLED=true` trên máy thật (webhook đã trả 401 đúng chuẩn nên khóa và số
-   tài khoản đã có; chưa đọc được biến môi trường từ xa).
+1. Triển khai bản đã gộp lên máy chạy appzalo.aitangtoc.com (CI không tự deploy kho này).
 
 ## Cần tránh
 - Không thử thanh toán bằng tiền thật để kiểm tra; dùng test hoặc tài khoản thử.
