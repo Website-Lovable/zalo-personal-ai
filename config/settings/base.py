@@ -220,12 +220,20 @@ if SIGNUP_TRIAL_DAYS < 0 or SIGNUP_TRIAL_TIER not in {"pro", "enterprise"}:
 
 # --- What customers see about the company behind the service --------------------------------
 # Shown on the landing page, price list, help and legal pages. Empty values are simply not shown.
-SUPPORT_EMAIL = env("SUPPORT_EMAIL", "")
-SUPPORT_PHONE = env("SUPPORT_PHONE", "")
-COMPANY_NAME = env("COMPANY_NAME", "")
-COMPANY_ADDRESS = env("COMPANY_ADDRESS", "")
+# The product's own name, as every customer-facing page, e-mail and notification spells it.
+PRODUCT_NAME = env("PRODUCT_NAME", "Zalova")
+# Defaults are the details AIVA GROUP already publishes on aitangtoc.com (approved 29/12/2026);
+# an installation that is not ours overrides them in the environment.
+SUPPORT_EMAIL = env("SUPPORT_EMAIL", "theson1505@gmail.com")
+SUPPORT_PHONE = env("SUPPORT_PHONE", "0987 68 3080")
+COMPANY_NAME = env("COMPANY_NAME", "HỌC VIỆN AI - AIVA GROUP")
+COMPANY_ADDRESS = env(
+    "COMPANY_ADDRESS",
+    "Tầng 05, Tòa nhà Golden Field, 24 Nguyễn Cơ Thạch, Cầu Diễn, Từ Liêm, Hà Nội",
+)
 # The terms / privacy pages carry a "draft" banner until the owner of the service approved them.
-LEGAL_PAGES_APPROVED = env_bool("LEGAL_PAGES_APPROVED", False)
+# Approved by the service owner on 29/12/2026, so the banner is off unless an installation says so.
+LEGAL_PAGES_APPROVED = env_bool("LEGAL_PAGES_APPROVED", True)
 
 # --- Online payment (apps/billing, OnePay) ------------------------------------------------
 # Off by default: Pro / Enterprise stay "request an upgrade, operator switches the tier".

@@ -3,6 +3,9 @@
  * which load in order from app.html; app.js loads last and starts the app. */
 "use strict";
 
+// The product name, as every screen of the app spells it (server: settings.PRODUCT_NAME).
+const PRODUCT_NAME = "Zalova";
+
 const L = {
   channel_type: { zalo_oa: "Zalo OA", zalo_bot: "Zalo Bot", zalo_personal: "Zalo cá nhân" },
   channel_status: { active: "Hoạt động", paused: "Tạm dừng", restricted: "Bị hạn chế", disconnected: "Chưa kết nối" },
@@ -358,7 +361,7 @@ function shell(title, body) {
   loadQuota();
   const hash = location.hash || "#/";
   const nav = h("nav", { class: "nav", "aria-label": "Điều hướng chính" },
-    h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icon.svg", alt: "" }), h("span", { text: "Trợ lý Zalo AI" })),
+    h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icon.svg", alt: "" }), h("span", { text: PRODUCT_NAME })),
     navItems().map((item) => {
       const count = item.badge && state.stats ? state.stats[item.badge] : 0;
       return h("a", {

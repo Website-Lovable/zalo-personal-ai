@@ -552,7 +552,7 @@ def _notify_email(lead: CRSLead, text: str) -> str:
     if not emails:
         return "email:no_owner_email"
     sent = send_mail(
-        subject=f"[Zalo AI] Lead: {lead.full_name or lead.phone}",
+        subject=f"[{settings.PRODUCT_NAME}] Lead: {lead.full_name or lead.phone}",
         message=text,
         from_email=None,
         recipient_list=emails,

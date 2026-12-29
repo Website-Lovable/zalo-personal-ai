@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 
 TIER_RANK = {"basic": 0, "pro": 1, "enterprise": 2}
 
+# How long an unpaid SePay order is offered again instead of a new one being minted.
+SEPAY_ORDER_REUSE_HOURS = 24
+
 
 class CheckoutError(Exception):
     """Shown to the buyer as is (Vietnamese)."""
@@ -114,8 +117,9 @@ def _validate_order(tenant, tier: str, months: int) -> int:
     return amount
 
 
-def sepay_available(tenant) -> tuple[bool, str]:
-    """(available, reason) for this tenant's SePay bank-transfer checkout."""
+def sepay_available(tenant=None) -> tuple[bool, str]:
+    """(available, reason) for SePay bank-transfer checkout. The answer is the same for every
+    tenant today, so the public price list calls it with no tenant at all."""
     if not settings.SEPAY_ENABLED:
         return False, "Chuyển khoản qua SePay chưa được bật."
     try:
@@ -135,18 +139,36 @@ def create_sepay_checkout(
         raise CheckoutError(reason)
     amount = _validate_order(tenant, tier, months)
     cfg = sepay_gateway.SePayConfig.from_settings()
-    order = PaymentOrder.objects.create(
-        tenant=tenant,
-        data_origin=DataOrigin.REAL,  # every SePay transfer is real money, no sandbox mode
-        order_code=_new_order_code(),
-        provider=PaymentOrder.Provider.SEPAY,
-        sandbox=False,
-        tier=tier,
-        months=months,
-        amount_vnd=amount,
-        created_by=user,
-        client_ip=client_ip,
+    # Opening the same checkout again must show the same QR, not mint another order: the buyer
+    # may already have the first code in their banking app, and a pile of pending orders makes
+    # the payment history unreadable (bug found 29/12 testing SePay end to end).
+    order = (
+        PaymentOrder.objects.for_tenant(tenant)
+        .filter(
+            provider=PaymentOrder.Provider.SEPAY,
+            status=PaymentOrder.Status.PENDING,
+            tier=tier,
+            months=months,
+            amount_vnd=amount,
+            created_at__gte=timezone.now() - timedelta(hours=SEPAY_ORDER_REUSE_HOURS),
+        )
+        .order_by("-created_at")
+        .first()
     )
+    reused = order is not None
+    if order is None:
+        order = PaymentOrder.objects.create(
+            tenant=tenant,
+            data_origin=DataOrigin.REAL,  # every SePay transfer is real money, no sandbox mode
+            order_code=_new_order_code(),
+            provider=PaymentOrder.Provider.SEPAY,
+            sandbox=False,
+            tier=tier,
+            months=months,
+            amount_vnd=amount,
+            created_by=user,
+            client_ip=client_ip,
+        )
     bank_transfer = {
         "bank_name": cfg.bank_name,
         "account_number": cfg.bank_account,
@@ -160,7 +182,13 @@ def create_sepay_checkout(
         tenant=tenant,
         user=user,
         obj=order,
-        changes={"tier": tier, "months": months, "amount_vnd": amount, "provider": "sepay"},
+        changes={
+            "tier": tier,
+            "months": months,
+            "amount_vnd": amount,
+            "provider": "sepay",
+            "reused_pending_order": reused,
+        },
         request=request,
     )
     return order, bank_transfer
@@ -401,7 +429,7 @@ def _owner_emails(tenant) -> list[str]:
 def _send(subject, lines, recipients) -> bool:
     from apps.accounts.signup import _send as send
 
-    return send(f"[Zalo AI] {subject}", "\n".join(lines), recipients)
+    return send(f"[{settings.PRODUCT_NAME}] {subject}", "\n".join(lines), recipients)
 
 
 def _notify_paid(order_pk: int) -> None:
@@ -420,7 +448,7 @@ def _notify_paid(order_pk: int) -> None:
     ]
     _send(
         f"Thanh toán thành công gói {TIER_DISPLAY.get(order.tier, order.tier)}",
-        ["Cảm ơn bạn đã thanh toán.", "", *lines, "", "Trợ lý Zalo AI"],
+        ["Cảm ơn bạn đã thanh toán.", "", *lines, "", settings.PRODUCT_NAME],
         _owner_emails(tenant),
     )
     _send(

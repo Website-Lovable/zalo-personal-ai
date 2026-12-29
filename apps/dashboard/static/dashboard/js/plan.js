@@ -110,7 +110,9 @@ async function viewPlan() {
         h("h2", { text: "Gói của bạn" }),
         h("div", { class: "row" }, h("strong", { class: "plan-name", text: TIER_NAME[plan.tier] || plan.tier }),
           billing.trial && billing.trial.active ? chip("Đang dùng thử miễn phí", "ok") : chip(mine ? (mine.price_vnd ? mine.price_label : "Miễn phí") : "", plan.tier === "basic" ? "" : "ok"),
-          plan.requested_tier && !online ? chip("Đã yêu cầu nâng cấp: " + (TIER_NAME[plan.requested_tier] || plan.requested_tier), "warn") : null),
+          plan.requested_tier
+            ? chip((online ? "Bạn đã chọn gói " : "Đã yêu cầu nâng cấp: ") + (TIER_NAME[plan.requested_tier] || plan.requested_tier), "warn")
+            : null),
         billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") })) : null,
         // Said once, plainly: the plan is the whole bill. Cost per AI call is the platform's
         // own supplier cost and is not charged on (UI review 23/12, "hai cách tính tiền").
@@ -121,7 +123,7 @@ async function viewPlan() {
       usage,
       h("div", { class: "card stack" }, h("h2", { text: "So sánh các gói" }), planCompareTable(catalog.plans, plan.tier)),
       h("div", { class: "plan-grid", id: "plan-cards" }, cards),
-      paymentNote(online),
+      paymentNote(!!billing.online_payment, !!billing.sepay_online_payment),
       supportLine(catalog.support),
       !online && billing.reason && billing.reason.indexOf("chạy thử") >= 0 ? h("p", { class: "muted small", text: billing.reason }) : null,
       orders.results.length ? h("div", { class: "card stack" }, h("h2", { text: "Lịch sử thanh toán" }), paymentTable(orders.results)) : h("div", { class: "card flat muted small", text: can("admin") ? "Chưa có giao dịch thanh toán nào." : "Lịch sử thanh toán chỉ hiện cho quản trị viên." }));

@@ -54,5 +54,5 @@ function viewGlossary(q) {
   search.addEventListener("input", debounce(draw, 150));
   draw();
   mount(shell("Giải thích thuật ngữ", h("div", { class: "stack" },
-    h("p", { class: "muted small", text: GLOSSARY.length + " thuật ngữ dùng trong Trợ lý Zalo AI, giải thích bằng lời thường." }), search, list)));
+    h("p", { class: "muted small", text: GLOSSARY.length + " thuật ngữ dùng trong " + PRODUCT_NAME + ", giải thích bằng lời thường." }), search, list)));
 }

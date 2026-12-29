@@ -384,7 +384,7 @@ def _notify_owners(channel, kind: str):
         return
     try:
         send_mail(
-            subject=f"[Zalo AI] Kênh '{channel.name}' đã tự dừng",
+            subject=f"[{settings.PRODUCT_NAME}] Kênh '{channel.name}' đã tự dừng",
             message=(
                 f"Kênh Zalo cá nhân '{channel.name}' đã tự dừng gửi tin vì phát hiện dấu hiệu "
                 f"bị hạn chế ({kind}). Trợ lý đã chuyển sang chế độ soạn sẵn, không gửi tự "

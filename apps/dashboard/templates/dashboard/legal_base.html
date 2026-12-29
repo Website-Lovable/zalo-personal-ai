@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b6bcb">
-  <title>{% block title %}{% endblock %} — Trợ lý Zalo AI</title>
+  <title>{% block title %}{% endblock %} — {{ product_name }}</title>
   <link rel="icon" href="{% static 'dashboard/icon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v={{ asset_version }}">
   <style>
@@ -17,12 +17,12 @@
 </head>
 <body>
 <main class="legal">
-  <p><a href="/landing/">← Trợ lý Zalo AI</a></p>
+  <p><a href="/landing/">← {{ product_name }}</a></p>
   {% if not approved %}<div class="banner warn">Đây là bản dự thảo, đang chờ đơn vị cung cấp dịch vụ phê duyệt.</div>{% endif %}
   <h1>{% block heading %}{% endblock %}</h1>
   {% block body %}{% endblock %}
   <h2>Liên hệ</h2>
-  <p>{% if company_name %}{{ company_name }}{% if company_address %}, {{ company_address }}{% endif %}.{% else %}Đơn vị vận hành Trợ lý Zalo AI.{% endif %}
+  <p>{% if company_name %}{{ company_name }}{% if company_address %}, {{ company_address }}{% endif %}.{% else %}Đơn vị vận hành {{ product_name }}.{% endif %}
   {% if support_email %}Email: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}
   {% if support_phone %}Điện thoại: {{ support_phone }}.{% endif %}</p>
 </main>

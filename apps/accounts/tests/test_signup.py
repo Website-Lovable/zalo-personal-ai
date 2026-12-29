@@ -112,6 +112,21 @@ def test_paid_plan_at_signup_starts_on_base_and_records_request(
     assert any("nâng cấp gói Pro" in m.subject for m in ops)
 
 
+def test_verify_hands_back_the_plan_picked_at_signup(django_capture_on_commit_callbacks):
+    """The plan chosen on the form must survive the e-mail link, so the app can open "Gói và
+    thanh toán" on it instead of dropping the buyer on the dashboard (bug 29/12)."""
+    _register(django_capture_on_commit_callbacks, plan="pro")
+    body = APIClient().post(VERIFY_URL, {"token": _token_from_mail()}, format="json").json()
+    assert body["requested_tier"] == "pro"
+    assert body["requested_tier_name"] == "Pro"
+
+
+def test_verify_on_the_free_plan_asks_for_nothing(django_capture_on_commit_callbacks):
+    _register(django_capture_on_commit_callbacks, plan="basic")
+    body = APIClient().post(VERIFY_URL, {"token": _token_from_mail()}, format="json").json()
+    assert body["requested_tier"] is None
+
+
 def test_login_before_verification_explains_why(django_capture_on_commit_callbacks):
     _register(django_capture_on_commit_callbacks)
     response = _login()

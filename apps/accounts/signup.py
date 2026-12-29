@@ -33,6 +33,7 @@ from rest_framework.throttling import ScopedRateThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.billing.services import sepay_available
 from apps.billing.trial import start_for_new_signup
 from common.audit import log_action
 from common.limits import PAID_TIERS, TIER_DISPLAY, plan_catalog
@@ -109,18 +110,22 @@ def send_verify_email(request, user) -> bool:
     name = user.get_full_name() or user.username
     message = (
         f"Xin chào {name},\n\n"
-        "Cảm ơn bạn đã đăng ký Trợ lý Zalo AI "
+        f"Cảm ơn bạn đã đăng ký {settings.PRODUCT_NAME} "
         f"(doanh nghiệp: {user.tenant.name}, tên đăng nhập: {user.username}).\n\n"
         f"Bấm vào liên kết sau để kích hoạt tài khoản (hiệu lực {hours} giờ):\n"
         f"{build_verify_url(request, user)}\n\n"
         "Nếu bạn không đăng ký, hãy bỏ qua email này.\n\n"
-        "Trợ lý Zalo AI"
+        f"{settings.PRODUCT_NAME}"
     )
-    return _send("[Zalo AI] Kích hoạt tài khoản", message, [user.email])
+    return _send(f"[{settings.PRODUCT_NAME}] Kích hoạt tài khoản", message, [user.email])
 
 
 def notify_operator(subject: str, lines: list[str]) -> bool:
-    return _send(f"[Zalo AI] {subject}", "\n".join(lines), list(settings.SIGNUP_NOTIFY_EMAILS))
+    return _send(
+        f"[{settings.PRODUCT_NAME}] {subject}",
+        "\n".join(lines),
+        list(settings.SIGNUP_NOTIFY_EMAILS),
+    )
 
 
 def _notify_upgrade(tenant, user, tier: str, origin: str) -> bool:
@@ -326,6 +331,11 @@ class PlansView(APIView):
                 # True only when a real customer can really pay: while the gateway runs on the
                 # OnePay sandbox, only the test tenants can check out.
                 "online_payment": settings.BILLING_ENABLED and settings.ONEPAY_MODE == "live",
+                # SePay bank transfer (VietQR): real money, no sandbox mode, and it settles
+                # itself through the webhook — so the public price list may promise it even
+                # while OnePay is still sandbox-gated (fixed 29/12: the price list used to
+                # say "we will contact you" although SePay was already live).
+                "sepay_payment": sepay_available(None)[0],
                 "plans": plan_catalog(),
                 "trial": {
                     "days": settings.SIGNUP_TRIAL_DAYS,
@@ -400,11 +410,16 @@ class VerifyEmailView(APIView):
         # The trial clock starts when the account becomes usable, not when the form was sent.
         start_for_new_signup(tenant, user=user, request=request)
         refresh = RefreshToken.for_user(user)
+        # The plan picked on the signup form must survive the e-mail link: without this the
+        # buyer landed on the dashboard and their choice was nowhere to be seen (bug 29/12).
+        requested = info.get("requested_tier")
         return Response(
             {
                 "detail": "Đã kích hoạt tài khoản.",
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
+                "requested_tier": requested if requested in PAID_TIERS else None,
+                "requested_tier_name": TIER_DISPLAY[requested] if requested in PAID_TIERS else "",
             }
         )
 

@@ -72,8 +72,17 @@ const ROUTE_MIN = [
   [/^#\/(channels\/|health|start)/, "admin"], [/^#\/settings\/(staff|audit|alerts)/, "admin"], [/^#\/settings\/kpi/, "owner"],
   [/^#\/(groups|analytics)/, "team_lead"], [/^#\/leads/, "staff"],
 ];
+// A visitor who clicked "buy Pro" on the sales site lands on #/checkout/pro while logged out.
+// The hash survives the login, so say what the login is for instead of showing a bare form
+// (UI review 29/12).
+function loginNotice() {
+  const m = (location.hash || "").match(/^#\/checkout\/(pro|enterprise)$/);
+  if (!m) return "";
+  const name = (typeof TIER_NAME !== "undefined" && TIER_NAME[m[1]]) || m[1];
+  return "Đăng nhập để mua gói " + name + ". Chưa có tài khoản? Bấm Đăng ký bên dưới, kích hoạt email, rồi vào Gói và thanh toán.";
+}
 function route() {
-  if (!state.me) return publicRoute() || viewLogin();
+  if (!state.me) return publicRoute() || viewLogin("", loginNotice());
   const hash = location.hash || "#/";
   const min = ROUTE_MIN.find(([re]) => re.test(hash));
   if ((min && !can(min[1])) || (/^#\/operator/.test(hash) && !state.me.is_staff)) {

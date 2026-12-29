@@ -243,3 +243,57 @@ def test_webhook_503_when_misconfigured(settings, tenant_a, owner_a):
     settings.SEPAY_WEBHOOK_SECRET = ""
     r = post_webhook(auth_client(owner_a), {"id": 1}, secret="")
     assert r.status_code == 503
+
+
+# --- Buying a plan without anyone being contacted (29/12) -----------------------------------
+
+
+def test_public_price_list_promises_sepay_payment(client, settings):
+    """The public price list must say a visitor can pay now, even while OnePay is sandboxed."""
+    settings.ONEPAY_MODE = "sandbox"
+    body = client.get("/api/auth/plans/").json()
+    assert body["online_payment"] is False  # OnePay is not live
+    assert body["sepay_payment"] is True
+
+
+def test_public_price_list_without_sepay(client, settings):
+    settings.SEPAY_ENABLED = False
+    body = client.get("/api/auth/plans/").json()
+    assert body["sepay_payment"] is False
+
+
+def test_checkout_twice_reuses_the_pending_order(owner_a):
+    """Opening the same checkout again shows the same QR instead of minting a second order."""
+    client = auth_client(owner_a)
+    first = checkout(client)
+    second = checkout(client)
+    assert first.status_code == second.status_code == 201
+    assert first.data["order"]["order_code"] == second.data["order"]["order_code"]
+    assert first.data["bank_transfer"]["qr_url"] == second.data["bank_transfer"]["qr_url"]
+    assert PaymentOrder.objects.filter(provider=PaymentOrder.Provider.SEPAY).count() == 1
+
+
+def test_checkout_for_another_amount_makes_its_own_order(owner_a):
+    client = auth_client(owner_a)
+    one_month = checkout(client, months=1)
+    three_months = checkout(client, months=3)
+    assert one_month.data["order"]["order_code"] != three_months.data["order"]["order_code"]
+    assert PaymentOrder.objects.filter(provider=PaymentOrder.Provider.SEPAY).count() == 2
+
+
+def test_a_paid_order_is_not_reused(owner_a):
+    """Renewing after a paid order must start a new order, not hand back the paid one."""
+    client = auth_client(owner_a)
+    paid = checkout(client)
+    order = PaymentOrder.objects.get(order_code=paid.data["order"]["order_code"])
+    order.status = PaymentOrder.Status.PAID
+    order.save(update_fields=["status"])
+    again = checkout(client)
+    assert again.data["order"]["order_code"] != order.order_code
+
+
+def test_privacy_page_names_sepay_not_only_onepay(client):
+    page = client.get("/bao-mat/").content.decode()
+    assert "SePay" in page
+    assert "không lưu thông tin đăng nhập ngân hàng" in page
+    assert "bản dự thảo" not in page  # approved 29/12/2026

@@ -95,16 +95,17 @@ def _send_reset_email(request, user):
     name = user.get_full_name() or user.username
     message = (
         f"Xin chào {name},\n\n"
-        "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Trợ lý Zalo AI của bạn "
+        f"Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản {settings.PRODUCT_NAME} "
+        f"của bạn "
         f"(tên đăng nhập: {user.username}).\n\n"
         f"Bấm vào liên kết sau để đặt mật khẩu mới (hiệu lực {minutes} phút, chỉ dùng được "
         f"một lần):\n{build_reset_url(request, user)}\n\n"
         "Nếu bạn không yêu cầu, hãy bỏ qua email này. Mật khẩu hiện tại vẫn giữ nguyên.\n\n"
-        "Trợ lý Zalo AI"
+        f"{settings.PRODUCT_NAME}"
     )
     try:
         send_mail(
-            subject="[Zalo AI] Đặt lại mật khẩu",
+            subject=f"[{settings.PRODUCT_NAME}] Đặt lại mật khẩu",
             message=message,
             from_email=None,  # DEFAULT_FROM_EMAIL
             recipient_list=[user.email],
