@@ -26,7 +26,7 @@ const notifySupported = () => typeof Notification !== "undefined";
 function browserNotify(ev) {
   if (!notifySupported() || Notification.permission !== "granted" || store.get("zai.notify") === "off") return;
   try {
-    const n = new Notification(ev.title || "Trợ lý Zalo AI", { body: ev.body || "", tag: "zai-alert-" + ev.id, icon: "/static/dashboard/icon.svg" });
+    const n = new Notification(ev.title || PRODUCT_NAME, { body: ev.body || "", tag: "zai-alert-" + ev.id, icon: "/static/dashboard/icon.svg" });
     n.onclick = () => { window.focus(); if (ev.href) location.hash = ev.href; n.close(); };
   } catch (e) { /* some phones only allow notifications from a service worker */ }
 }

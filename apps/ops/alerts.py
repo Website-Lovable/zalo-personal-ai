@@ -13,6 +13,7 @@ import logging
 from datetime import timedelta
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -106,7 +107,7 @@ def send_zalo(alert: UrgentAlert) -> str:
     text = f"⚠️ {alert.title}"
     if alert.body:
         text += f"\n{alert.body}"
-    text += "\n(Trợ lý Zalo AI - cảnh báo tự động)"
+    text += f"\n({settings.PRODUCT_NAME} - cảnh báo tự động)"
     target = SimpleNamespace(
         tenant_id=alert.tenant_id, notify_channel=channel, notify_zalo_user_id=user_id
     )
@@ -125,7 +126,7 @@ def on_escalation(approval) -> None:
         UrgentAlert.Kind.HUMAN_NEEDED,
         f"approval:{approval.pk}",
         f"{contact} cần người xử lý",
-        "Mở Trợ lý Zalo AI › Việc cần làm để trả lời khách.",
+        f"Mở {settings.PRODUCT_NAME} › Việc cần làm để trả lời khách.",
         "#/work?tab=human",
     )
 

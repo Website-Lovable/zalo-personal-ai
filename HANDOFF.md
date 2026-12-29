@@ -1,25 +1,43 @@
-# BẢN BÀN GIAO — Tổng kiểm thử trước thương mại (24/12/2026)
-Luồng nguồn: "Tổng kiểm thử ứng dụng trước khi thương mại" | Phiên bản: 1.0.0-rc1 | Trạng thái: PR nháp, CHỜ anh Sơn duyệt. Chưa gộp main, chưa nạp PC-02.
+# BẢN BÀN GIAO — Zalova mua được bằng SePay ngay trên web (29/12/2026)
+Luồng nguồn: "Hoàn thiện Zalova end-to-end" | Trạng thái: PR nháp, CHỜ anh Sơn duyệt gộp.
 (Lịch sử bản bàn giao cũ nằm trong Git. Tiến độ chính thức: `PROGRESS.md`, `MASTER_ROADMAP.md`.)
 
-## Đã xong
-- 5 bài test trên bản cách ly, dữ liệu demo: khách mới tự đăng ký; chủ shop dùng hằng ngày; 5 vai + chéo công ty; người vận hành; người phá.
-- Sửa lỗi nặng: giá sai ở trang giới thiệu, CSV của gói Pro không tải được, chủ tự mở khóa tính năng trả phí, công ty mất chủ, vượt hạn mức nhân viên qua lời mời, một link mời tạo hai tài khoản, bản nháp nhóm gửi hai lần, 13 địa chỉ API sập khi nhập sai.
-- Mới: dùng thử Pro 14 ngày (`apps/billing/trial.py`), tự đổi mật khẩu/hồ sơ (`apps/accounts/profile.py`), đăng nhập bằng email, trang Điều khoản và Bảo mật (bản dự thảo).
+## Mục tiêu
+Người lạ vào https://aitangtoc.com/kho-ung-dung/zalova/ phải xem được gói và trả tiền ngay
+bằng SePay (chuyển khoản QR) mà không phải chờ ai liên hệ.
 
-## Cấu hình mới (xem `.env.example`)
-`SIGNUP_TRIAL_DAYS`, `SIGNUP_TRIAL_TIER`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `COMPANY_NAME`, `COMPANY_ADDRESS`, `LEGAL_PAGES_APPROVED`. Không có migration mới.
+## Đã xong (7 lỗi trong bản bàn giao 29/12 + 1 lỗi mới tìm thấy)
+1. Tên sản phẩm: mọi trang, email và thông báo nay gọi là **Zalova** (`settings.PRODUCT_NAME`,
+   `PRODUCT_NAME` trong `core.js`). Tiền tố email đổi từ `[Zalo AI]` sang `[Zalova]`.
+2. Điều khoản / Bảo mật: `LEGAL_PAGES_APPROVED` mặc định `true` (anh Sơn duyệt 29/12), hết nhãn
+   "bản dự thảo".
+3. Trang Bảo mật nói đúng cổng đang dùng: SePay đối soát chuyển khoản, nêu rõ không nhận và
+   không lưu thông tin đăng nhập ngân hàng / OTP / số thẻ. Mục OnePay chỉ hiện khi OnePay live.
+4. Bảng giá công khai hết câu "chúng tôi sẽ liên hệ để kích hoạt": `/api/auth/plans/` trả thêm
+   `sepay_payment`, giao diện hứa trả tiền ngay khi **một trong hai** cổng đang bật.
+5. Chống đơn trùng: mở lại cùng một đơn SePay chưa trả trong 24 giờ thì trả lại đúng đơn và
+   đúng mã QR cũ (`SEPAY_ORDER_REUSE_HOURS`), không đẻ thêm đơn pending.
+6. Thông tin liên hệ: mặc định là thông tin AIVA GROUP đã công khai trên aitangtoc.com
+   (hotline 0987 68 3080, địa chỉ Golden Field). `SUPPORT_EMAIL` vẫn trống — chờ anh Sơn.
+7. Đăng ký xong, kích hoạt email: gói đã chọn không còn bị mất — `/api/auth/register/verify/`
+   trả `requested_tier`, app mở thẳng "Gói và thanh toán" với gói đó.
+8. (Mới tìm thấy) Trang Thanh toán: khi OnePay chưa live, nút chuyển khoản thành nút chính và
+   danh sách "Phương thức thanh toán hỗ trợ" không còn liệt kê thẻ / Apple Pay / Google Pay là
+   thứ khách không dùng được. Khách chưa đăng nhập vào thẳng `#/checkout/pro` từ trang bán hàng
+   nay thấy một dòng giải thích thay vì ô đăng nhập trống không.
+
+## Kiểm thử
+`ruff check .` và `ruff format --check .` sạch. `pytest`: **2054 passed, 2 skipped**, coverage
+94.61%. Thêm 8 test mới (`apps/billing/tests/test_sepay.py`, `apps/accounts/tests/test_signup.py`).
+Chụp lại giao diện thật ở 320 / 390 / 768 / 1440 px trên bản chạy cục bộ.
 
 ## Chờ anh Sơn
-1. Số ngày và gói dùng thử (đang đặt Pro 14 ngày).
-2. Duyệt lời Điều khoản, Chính sách bảo mật; cho thông tin công ty và kênh hỗ trợ.
-3. Hợp đồng OnePay thật (đang sandbox nên app không hứa thanh toán trực tuyến).
-
-## Chưa làm, là đề xuất
-Trần lượt AI trả lời cho gói Base; chặn thật hạn mức liên hệ; tạm dừng kênh/nhóm vượt hạn mức khi hết dùng thử; tắt DEBUG và `/api/docs` công khai trên PC-02; khách tự tải/xóa dữ liệu.
+1. Duyệt và gộp PR, rồi triển khai lên máy chạy appzalo.aitangtoc.com.
+2. `SUPPORT_EMAIL`: chưa có địa chỉ chính thức nào trong kho. Gói Base vẫn quảng cáo
+   "Hỗ trợ qua email" nên cần một địa chỉ, hoặc đổi lời quảng cáo đó.
+3. Xác nhận `SEPAY_ENABLED=true` trên máy thật (webhook đã trả 401 đúng chuẩn nên khóa và số
+   tài khoản đã có; chưa đọc được biến môi trường từ xa).
 
 ## Cần tránh
-- Thêm địa chỉ API đọc số từ query: dùng `common.api_input.int_param`, đừng `int(request.query_params…)`.
-- Khóa mới trong `tenant.settings` mà khách không được tự sửa: thêm vào `PROTECTED_SETTINGS`.
-- Trang mới dành cho vai cao: thêm vào `ROUTE_MIN` (app.js), máy chủ vẫn phải tự chặn.
-- CI ô `security` đỏ do pillow chưa có bản vá, đỏ sẵn trên main.
+- Không thử thanh toán bằng tiền thật để kiểm tra; dùng test hoặc tài khoản thử.
+- Chuỗi khách nhìn thấy phải lấy từ `settings.PRODUCT_NAME` / `PRODUCT_NAME`, đừng gõ tay tên sản phẩm.

@@ -104,7 +104,10 @@ async function viewSettingsAccount() {
 // --- Online payment (OnePay) ----------------------------------------------------------
 const ORDER_STATUS = { pending: ["Chờ thanh toán", "warn"], paid: ["Đã thanh toán", "ok"], failed: ["Không thành công", "danger"], expired: ["Hết hạn", ""] };
 const TIER_NAME = { basic: "Base", pro: "Pro", enterprise: "Enterprise" };
+// What this checkout really accepts. Listing OnePay's card and wallet methods while only the
+// bank transfer is switched on promises things the buyer cannot do (UI review 29/12).
 const PAY_METHODS = ["Thẻ ATM / Tài khoản ngân hàng nội địa (mọi ngân hàng Việt Nam)", "Thẻ tín dụng / ghi nợ VISA, Mastercard, JCB", "Apple Pay", "Google Pay", "Samsung Pay", "Quét mã QR bằng ứng dụng ngân hàng / ví"];
+const SEPAY_STEPS = ["Quét mã QR bằng ứng dụng ngân hàng của bạn (mọi ngân hàng Việt Nam)", "Số tiền và nội dung chuyển khoản đã điền sẵn, bạn chỉ cần xác nhận", "Hoặc chuyển khoản tay theo số tài khoản và nội dung hiện ở bước sau", "Hệ thống tự nhận và kích hoạt gói, thường trong vài phút"];
 const paymentTable = (rows) => h("div", { class: "table-wrap" }, h("table", { class: "simple" },
   h("thead", {}, h("tr", {}, ["Mã đơn", "Gói", "Số tiền", "Trạng thái", "Lúc"].map((t) => h("th", { text: t })))),
   h("tbody", {}, rows.map((o) => h("tr", {},
@@ -138,9 +141,9 @@ async function viewCheckout(tier) {
       field("Thời hạn", months),
       h("div", { class: "row spread" }, h("span", { class: "muted", text: "Số tiền thanh toán" }), total),
       err,
-      onePayOk ? h("button", { class: "btn primary block", text: "Thanh toán qua OnePay" }) : null,
+      onePayOk ? h("button", { class: "btn primary block", id: "pay-onepay", text: "Thanh toán qua OnePay" }) : null,
       onePayOk ? h("p", { class: "muted small", text: "Bạn sẽ được chuyển sang trang thanh toán bảo mật của OnePay. Chúng tôi không lưu thông tin thẻ của bạn." }) : null));
-    const btn = onePayOk ? panel.querySelector(".btn.primary.block") : null;
+    const btn = onePayOk ? panel.querySelector("#pay-onepay") : null;
     if (btn) btn.addEventListener("click", async () => {
       btn.disabled = true; err.classList.add("hidden");
       try {
@@ -150,20 +153,30 @@ async function viewCheckout(tier) {
       } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false; }
     });
     if (sePayOk) {
-      const sepayBtn = h("button", { class: "btn block", text: "Chuyển khoản qua SePay (ACB)" });
+      // When OnePay is not available, bank transfer is the only way to pay: it gets the primary
+      // button and leads, instead of reading as a fallback under a button that is not there
+      // (UI review 29/12).
+      const only = !onePayOk;
+      const sepayBtn = h("button", { class: "btn block" + (only ? " primary" : ""), id: "pay-sepay",
+        text: only ? "Thanh toán bằng chuyển khoản (quét mã QR)" : "Chuyển khoản qua SePay (ACB)" });
       sepayBtn.addEventListener("click", async () => {
         sepayBtn.disabled = true; err.classList.add("hidden");
         try {
           const r = await api("/api/billing/checkout/", { method: "POST", body: { tier, months: Number(months.value), provider: "sepay" } });
           panel.replaceChildren(sepayTransferCard(r.order, r.bank_transfer));
+          window.scrollTo(0, 0);
         } catch (e) { err.textContent = e.message; err.classList.remove("hidden"); sepayBtn.disabled = false; }
       });
-      panel.appendChild(h("div", { class: "card stack" }, h("p", { class: "muted small", text: "Hoặc chuyển khoản trực tiếp, hệ thống tự nhận và kích hoạt gói trong ít phút." }), sepayBtn));
+      panel.appendChild(h("div", { class: "card stack" }, h("p", { class: "muted small", text: only
+        ? "Quét mã QR bằng ứng dụng ngân hàng của bạn. Hệ thống tự nhận và kích hoạt gói trong vài phút, không cần chờ ai liên hệ."
+        : "Hoặc chuyển khoản trực tiếp, hệ thống tự nhận và kích hoạt gói trong ít phút." }), sepayBtn));
     }
     return h("div", { class: "stack" },
       onePayOk && billing.sandbox ? h("div", { class: "banner warn small", text: "Cổng thanh toán đang ở chế độ THỬ NGHIỆM (sandbox OnePay): dùng thẻ test, không trừ tiền thật." }) : null,
       panel,
-      h("div", { class: "card" }, h("h2", { text: "Phương thức thanh toán hỗ trợ" }), h("ul", { class: "plan-features" }, PAY_METHODS.map((t) => h("li", { text: t })))),
+      h("div", { class: "card" },
+        h("h2", { text: onePayOk ? "Phương thức thanh toán hỗ trợ" : "Thanh toán thế nào" }),
+        h("ul", { class: "plan-features" }, (onePayOk ? PAY_METHODS : SEPAY_STEPS).map((t) => h("li", { text: t })))),
       h("a", { class: "small", href: "#/pricing", text: "← Quay lại bảng giá" }));
   });
 }

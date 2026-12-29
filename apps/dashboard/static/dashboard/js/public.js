@@ -31,13 +31,14 @@ async function viewAcceptInvite(token) {
 }
 
 // --- Login ---------------------------------------------------------------------------
-function viewLogin(errorText) {
+function viewLogin(errorText, noticeText) {
   current = null;
   const user = h("input", { id: "username", autocomplete: "username", required: true });
   const pass = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
   const btn = h("button", { class: "btn primary block", type: "submit", text: "Đăng nhập" });
   const err = h("div", { class: "banner danger small" + (errorText ? "" : " hidden"), text: errorText || "" });
-  const form = h("form", { class: "stack" }, field("Tên đăng nhập hoặc email", user), pwField("Mật khẩu", pass), err, btn);
+  const notice = noticeText ? h("div", { class: "banner info small", id: "login-notice", text: noticeText }) : null;
+  const form = h("form", { class: "stack" }, notice, field("Tên đăng nhập hoặc email", user), pwField("Mật khẩu", pass), err, btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     btn.disabled = true;
@@ -67,7 +68,7 @@ function viewLogin(errorText) {
         h("span", { "aria-hidden": "true", text: "|" }),
         h("span", { text: "Enterprise" }))));
   loadPlans().then((cfg) => { if (cfg.signup_enabled) signupBox.classList.remove("hidden"); }).catch(() => {});
-  mount(h("div", { class: "login" }, h("div", { class: "card stack" }, logo, h("h1", { text: "Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Đăng nhập để quản lý trợ lý trả lời tin nhắn." }), form, forgot, signupBox, legalLinks())));
+  mount(h("div", { class: "login" }, h("div", { class: "card stack" }, logo, h("h1", { text: PRODUCT_NAME }), h("p", { class: "muted", text: "Đăng nhập để quản lý trợ lý trả lời tin nhắn." }), form, forgot, signupBox, legalLinks())));
   user.focus();
 }
 
@@ -151,9 +152,17 @@ function planCard(plan, opts) {
     head, price, h("p", { class: "muted small", text: plan.tagline }),
     h("p", { class: "small plan-summary", text: limitLines(plan.limits).join(" · ") }), items, o.action || null);
 }
-const paymentNote = (online) => h("p", { class: "muted small", text: online
-  ? "Gói Base miễn phí không giới hạn thời gian. Nâng cấp Pro / Enterprise và thanh toán trực tuyến qua cổng OnePay: thẻ ATM / tài khoản ngân hàng nội địa, thẻ VISA / Mastercard / JCB, Apple Pay, Google Pay, Samsung Pay hoặc quét mã QR. Gói mới có hiệu lực ngay khi thanh toán thành công."
-  : "Gói Base miễn phí không giới hạn thời gian. Gói Pro và Enterprise được kích hoạt sau khi chúng tôi liên hệ và xác nhận thanh toán." });
+// What the price list promises about paying. Either channel being live is enough to promise
+// paying online; only with both off do we fall back to "we will contact you" (fixed 29/12:
+// the note looked only at OnePay, so it denied SePay even when SePay was the live channel).
+const PAY_FREE = "Gói Base miễn phí không giới hạn thời gian. ";
+const PAY_SEPAY = "Nâng cấp Pro / Enterprise và thanh toán ngay bằng chuyển khoản ngân hàng: quét mã QR trong ứng dụng ngân hàng của bạn, hệ thống tự nhận và kích hoạt gói trong vài phút, không cần chờ ai liên hệ.";
+const PAY_ONEPAY = "Nâng cấp Pro / Enterprise và thanh toán trực tuyến qua cổng OnePay: thẻ ATM / tài khoản ngân hàng nội địa, thẻ VISA / Mastercard / JCB, Apple Pay, Google Pay, Samsung Pay hoặc quét mã QR. Gói mới có hiệu lực ngay khi thanh toán thành công.";
+const PAY_OFFLINE = "Gói Pro và Enterprise được kích hoạt sau khi chúng tôi liên hệ và xác nhận thanh toán.";
+const payText = (onepay, sepay) => PAY_FREE + (onepay && sepay
+  ? PAY_ONEPAY + " Hoặc chuyển khoản ngân hàng qua mã QR, hệ thống tự nhận trong vài phút."
+  : onepay ? PAY_ONEPAY : sepay ? PAY_SEPAY : PAY_OFFLINE);
+const paymentNote = (onepay, sepay) => h("p", { class: "muted small", id: "payment-note", text: payText(onepay, sepay) });
 // Real contact details of the service (SUPPORT_EMAIL / SUPPORT_PHONE on the server), or nothing.
 function supportLine(support) {
   const sp = support || {};
@@ -186,7 +195,7 @@ async function viewPricing() {
     h("div", { class: "center stack" }, h("h1", { text: "Chọn gói phù hợp" }), h("p", { class: "muted", text: "Trợ lý AI trả lời tin nhắn Zalo thay bạn. Bắt đầu miễn phí, nâng cấp khi cần." })),
     h("div", { class: "plan-grid" }, cards),
     trialText(cfg) && !state.me ? h("div", { class: "banner info small", id: "trial-note", text: trialText(cfg) }) : null,
-    paymentNote(cfg.online_payment),
+    paymentNote(cfg.online_payment, cfg.sepay_payment),
     supportLine(cfg.support),
     cfg.signup_enabled || state.me ? null : h("div", { class: "banner warn small", text: "Hiện chưa mở đăng ký trực tuyến. Vui lòng liên hệ chúng tôi để được tạo tài khoản." }),
     h("div", { class: "center" }, state.me ? h("a", { class: "small", href: "#/plan", text: "← Về Gói và thanh toán" }) : backToLogin()), legalLinks())));
@@ -212,11 +221,13 @@ async function viewRegister(planCode) {
   const onTrial = !!(cfg.trial && cfg.trial.days);
   const hintFor = (code) => onTrial
     ? after + ", bạn được dùng thử gói " + cfg.trial.tier_name + " " + cfg.trial.days + " ngày. Không cần thẻ, không tự trừ tiền. "
-      + (code === "basic" ? "Hết hạn tài khoản tự về gói Base miễn phí." : "Khi thấy cần dùng tiếp, vào Cài đặt › Gói và thanh toán để mua gói " + cfg.plans.find((p) => p.code === code).name + ".")
+      + (code === "basic" ? "Hết hạn tài khoản tự về gói Base miễn phí."
+        : "Khi thấy cần dùng tiếp, vào Gói và thanh toán để mua gói " + cfg.plans.find((p) => p.code === code).name
+          + (cfg.online_payment || cfg.sepay_payment ? " ngay trên web; những ngày dùng thử còn lại được cộng thêm." : "."))
     : code === "basic"
     ? "Bạn dùng gói Base miễn phí ngay sau khi kích hoạt email."
-    : cfg.online_payment
-      ? "Bạn bắt đầu với gói Base miễn phí. Sau khi kích hoạt email, vào Cài đặt › Gói và thanh toán để thanh toán trực tuyến gói " + cfg.plans.find((p) => p.code === code).name + "."
+    : cfg.online_payment || cfg.sepay_payment
+      ? "Bạn bắt đầu với gói Base miễn phí. Sau khi kích hoạt email, vào Gói và thanh toán để trả phí gói " + cfg.plans.find((p) => p.code === code).name + " ngay trên web, gói có hiệu lực trong vài phút."
       : "Bạn bắt đầu với gói Base miễn phí. Chúng tôi sẽ liên hệ để kích hoạt gói " + cfg.plans.find((p) => p.code === code).name + " sau khi xác nhận thanh toán.";
   const planHint = h("div", { class: "banner info small", text: hintFor(chosen) });
   drawPicker();
@@ -259,7 +270,7 @@ async function viewRegister(planCode) {
     }
   });
   mount(h("div", { class: "login wide" }, h("div", { class: "stack signup" },
-    h("div", { class: "center stack" }, h("h1", { text: "Đăng ký Trợ lý Zalo AI" }), h("p", { class: "muted", text: "Tạo tài khoản trong 1 phút. Không cần thẻ thanh toán." })),
+    h("div", { class: "center stack" }, h("h1", { text: "Đăng ký " + PRODUCT_NAME }), h("p", { class: "muted", text: "Tạo tài khoản trong 1 phút. Không cần thẻ thanh toán." })),
     h("div", { class: "card stack" }, h("h2", { text: "1. Chọn gói" }), picker, planHint),
     h("div", { class: "card" }, form),
     h("div", { class: "center small" }, h("span", { class: "muted", text: "Đã có tài khoản? " }), h("a", { href: "#/", text: "Đăng nhập" })))));
@@ -301,7 +312,14 @@ async function viewVerifyEmail(token) {
   } catch (e) { res = { ok: false, status: 0 }; data = { detail: "Không kết nối được máy chủ." }; }
   if (res.ok) {
     state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);
-    location.hash = "#/"; await boot(); toast("Đã kích hoạt tài khoản. Chào mừng bạn!"); return;
+    // Someone who picked Pro or Enterprise on the form lands on "Gói và thanh toán", where that
+    // plan is waiting with its buy button, instead of on the dashboard (bug 29/12).
+    location.hash = data.requested_tier ? "#/plan" : "#/";
+    await boot();
+    toast(data.requested_tier
+      ? "Đã kích hoạt tài khoản. Gói " + (data.requested_tier_name || "") + " bạn chọn khi đăng ký đang chờ ở đây."
+      : "Đã kích hoạt tài khoản. Chào mừng bạn!");
+    return;
   }
   const already = res.status === 409;
   mount(h("div", { class: "login" }, h("div", { class: "card stack" },

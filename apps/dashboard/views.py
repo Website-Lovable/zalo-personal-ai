@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
+from apps.billing.services import sepay_available
 from common.audit import log_action
 from common.limits import TIER_DISPLAY, feature_state, format_vnd, has_feature, plan_catalog
 from common.tenancy import get_request_tenant
@@ -251,7 +252,11 @@ def app_shell(request, path=""):
     response = render(
         request,
         "dashboard/app.html",
-        {"asset_version": asset_version(), "ui_scripts": UI_SCRIPTS},
+        {
+            "asset_version": asset_version(),
+            "ui_scripts": UI_SCRIPTS,
+            "product_name": settings.PRODUCT_NAME,
+        },
     )
     response["Content-Security-Policy"] = UI_CSP
     response["X-Content-Type-Options"] = "nosniff"
@@ -269,6 +274,7 @@ def _public_page(request, template: str, **extra):
     """A page without login or script: landing, terms, privacy."""
     context = {
         "asset_version": asset_version(),
+        "product_name": settings.PRODUCT_NAME,
         "company_name": settings.COMPANY_NAME,
         "company_address": settings.COMPANY_ADDRESS,
         "support_email": settings.SUPPORT_EMAIL,
@@ -316,7 +322,15 @@ def terms(request):
 
 @never_cache
 def privacy(request):
-    return _public_page(request, "privacy.html", approved=settings.LEGAL_PAGES_APPROVED)
+    # Which payment channels the page must name: it used to mention OnePay only, while real
+    # customers were already paying by SePay bank transfer (fixed 29/12).
+    return _public_page(
+        request,
+        "privacy.html",
+        approved=settings.LEGAL_PAGES_APPROVED,
+        payment_onepay=settings.BILLING_ENABLED and settings.ONEPAY_MODE == "live",
+        payment_sepay=sepay_available(None)[0],
+    )
 
 
 class OnboardingView(APIView):

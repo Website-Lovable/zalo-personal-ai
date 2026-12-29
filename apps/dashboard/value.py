@@ -114,7 +114,7 @@ def weekly_text(tenant, value: dict) -> str:
     base = (settings.PUBLIC_BASE_URL or "").rstrip("/")
     lines = [
         f"Chào anh/chị, đây là báo cáo 7 ngày ({value['start']} → {value['end']}) "
-        f"của Trợ lý Zalo AI cho {tenant.name}:",
+        f"của {settings.PRODUCT_NAME} cho {tenant.name}:",
         "",
         f"• Khách nhắn đến: {value['conversations_served']} người, {value['messages_in']} tin",
         f"• AI tự trả lời: {value['ai_replies']} tin; anh/chị duyệt gửi: {value['approved_sent']}",
@@ -155,7 +155,7 @@ def send_weekly_email(tenant, today: date | None = None) -> str:
     if not emails:
         return "skip:no_owner_email"
     sent = send_mail(
-        subject=f"[Zalo AI] Báo cáo tuần: {value['ai_replies']} tin AI trả lời, "
+        subject=f"[{settings.PRODUCT_NAME}] Báo cáo tuần: {value['ai_replies']} tin AI trả lời, "
         f"{value['leads']} khách để lại số",
         message=weekly_text(tenant, value),
         from_email=None,

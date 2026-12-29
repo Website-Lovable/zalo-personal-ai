@@ -15,7 +15,9 @@
 <ul>
   <li>Nội dung hội thoại cần để soạn câu trả lời được gửi tới nhà cung cấp mô hình AI Claude (Anthropic), máy chủ đặt ngoài Việt Nam.</li>
   <li>Khi bật kỹ năng chuyển giọng nói thành chữ, tạo ảnh hoặc tạo nhạc, nội dung tương ứng được gửi tới nhà cung cấp của kỹ năng đó.</li>
-  <li>Thanh toán trực tuyến do cổng OnePay xử lý. Chúng tôi không nhận và không lưu số thẻ.</li>
+  {% if payment_onepay %}<li>Thanh toán bằng thẻ hoặc ví điện tử do cổng OnePay xử lý. Chúng tôi không nhận và không lưu số thẻ.</li>{% endif %}
+  {% if payment_sepay %}<li>Thanh toán bằng chuyển khoản ngân hàng do SePay đối soát: SePay theo dõi tài khoản ngân hàng của chúng tôi và báo về đơn hàng đã nhận được tiền. Chúng tôi chỉ nhận số tiền, nội dung chuyển khoản và thời điểm giao dịch; chúng tôi không nhận và không lưu thông tin đăng nhập ngân hàng, mã OTP hay số thẻ của bạn.</li>{% endif %}
+  {% if not payment_onepay and not payment_sepay %}<li>Khi bạn trả phí, chúng tôi chỉ lưu số tiền, nội dung và thời điểm giao dịch để đối soát; chúng tôi không nhận và không lưu số thẻ.</li>{% endif %}
 </ul>
 <h2>4. Tách biệt và an toàn</h2>
 <p>Dữ liệu của mỗi khách hàng được tách riêng, khách hàng này không xem được dữ liệu của khách hàng khác. Người vận hành có thể xem giao diện của bạn ở chế độ chỉ đọc để hỗ trợ, và mỗi lần xem đều được ghi nhật ký.</p>
