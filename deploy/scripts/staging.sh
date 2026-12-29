@@ -64,7 +64,7 @@ with urlopen(f"{base}/readyz/", timeout=5) as response:
     if json.load(response)["checks"] != {"database": "ok", "redis": "ok"}:
         raise SystemExit("Staging DB or Redis is not ready")
 with urlopen(f"{base}/app/", timeout=5) as response:
-    if "Trợ lý Zalo AI".encode() not in response.read():
+    if "Zalova".encode() not in response.read():
         raise SystemExit("Staging app returned an unexpected page")
 print("Web, PostgreSQL and Redis OK")
 

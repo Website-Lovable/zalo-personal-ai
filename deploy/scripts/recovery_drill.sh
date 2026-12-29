@@ -67,7 +67,7 @@ from urllib.request import urlopen
 with urlopen("http://127.0.0.1:8000/readyz/", timeout=5) as response:
     assert json.load(response)["checks"] == {"database": "ok", "redis": "ok"}
 with urlopen("http://127.0.0.1:8000/app/", timeout=5) as response:
-    assert "Trợ lý Zalo AI".encode() in response.read()
+    assert "Zalova".encode() in response.read()
 PY
 printf '%s\n' "$IMAGE_TAG" >> smoke-checked
 if [[ "$IMAGE_TAG" == candidate && -e reject-candidate ]]; then
