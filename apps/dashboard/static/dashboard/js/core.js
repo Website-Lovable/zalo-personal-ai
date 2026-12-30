@@ -10,7 +10,9 @@ const L = {
   channel_type: { zalo_oa: "Zalo OA", zalo_bot: "Zalo Bot", zalo_personal: "Zalo cá nhân" },
   channel_status: { active: "Hoạt động", paused: "Tạm dừng", restricted: "Bị hạn chế", disconnected: "Chưa kết nối" },
   mode: { auto: "Tự động gửi", assist: "Soạn sẵn, chủ tự gửi", off: "Tắt AI" },
-  reply_permission: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
+  reply_permission: { follow_channel: "Theo chế độ kênh", auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
+  // A group always says something itself: it has no "follow the channel".
+  group_permission: { auto_reply: "Tự động trả lời", need_approval: "Cần duyệt", do_not_reply: "Không trả lời" },
   consent: { unknown: "Chưa rõ", granted: "Đồng ý liên hệ", withdrawn: "Đã rút đồng ý" },
   consent_source: { "": "—", zalo_inbound: "Khách chủ động nhắn", crs: "Đồng bộ từ phần mềm quản lý khách", form: "Biểu mẫu đăng ký", manual: "Nhập tay (có bằng chứng)" },
   relationship: { family: "Gia đình", friend: "Bạn bè", colleague: "Đồng nghiệp", customer: "Khách hàng", partner: "Đối tác", acquaintance: "Người quen", unknown: "Chưa rõ" },
@@ -41,7 +43,7 @@ const L = {
     const map = {
       handoff_requested: "Khách muốn gặp người", low_confidence: "AI chưa chắc chắn", model_needs_human: "AI đề nghị người xử lý",
       llm_error: "Lỗi gọi AI", send_failed: "Gửi thất bại", aiva_outreach: "Sales AI đề xuất", group_default: "Theo nhóm",
-      contact_default: "Theo cài đặt liên hệ", nothing_to_answer: "Không có gì để trả lời", model_refused: "AI từ chối trả lời",
+      contact_default: "Theo cài đặt liên hệ", channel_mode: "Theo chế độ kênh", nothing_to_answer: "Không có gì để trả lời", model_refused: "AI từ chối trả lời",
     };
     if (map[r]) return map[r];
     // Đợt A: show the topic in words, not the internal code ("gia" -> "hỏi giá").

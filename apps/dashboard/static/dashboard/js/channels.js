@@ -78,6 +78,13 @@ async function viewChannels() {
         try { await api(`/api/personal-channels/${ch.id}/emergency-stop/`, { method: "POST", body: { reason } }); toast("Đã dừng kênh."); viewChannels(); }
         catch (e) { toast(e.message, "error"); }
       };
+      // Logging this channel in would kick the channel that runs the nick now: ask first.
+      const askBeforeTakingOver = async (ev) => {
+        if (!ch.same_nick_channel) return;
+        ev.preventDefault();
+        const href = ev.currentTarget.getAttribute("href");
+        if (await askConfirm(`Kênh “${ch.same_nick_channel}” đang chạy nick này và sẽ bị đá ra. Vẫn chuyển nick sang kênh “${ch.name}”?`, { danger: true, okText: "Chuyển nick" })) location.hash = href;
+      };
       return h("article", { class: "card stack" },
         h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: ch.name }), chip(label("channel_type", ch.channel_type), "info"), originChip(ch.data_origin)),
         personal ? h("div", { class: "row small channel-identity" }, roleChip(ch.identity), h("span", { class: "muted", text: nickText(ch.identity) || "Chưa có số điện thoại" })) : null,
@@ -85,6 +92,7 @@ async function viewChannels() {
         // Same sentence the Sức khỏe page shows, so the owner reads one story, not two.
         hr && hr.problem && hr.level !== "ok" ? h("div", { class: "banner " + (hr.level === "bad" ? "danger" : "warn") + " small", id: "health-note-" + ch.id },
           h("span", { class: "grow", text: hr.problem }), hr.fix_href ? h("a", { class: "btn small", href: hr.fix_href, text: hr.fix || "Xem cách sửa" }) : null) : null,
+        ch.same_nick_channel ? h("div", { class: "banner warn small", id: "same-nick-" + ch.id, text: `Nick Zalo này đang chạy ở kênh “${ch.same_nick_channel}”. Một nick chỉ chạy được trên một kênh: quét mã QR ở đây sẽ làm kênh đó bị đá ra. Nên xóa kênh này (mục “Thao tác nguy hiểm” bên dưới).` }) : null,
         ch.last_error ? h("div", { class: "banner danger small", text: sessionExpired ? "Phiên đăng nhập Zalo đã hết hạn (Zalo đã đăng xuất, thường do số này mở Zalo Web/PC ở nơi khác). AI không nhận được tin nhắn cho tới khi chủ tài khoản bấm “Quét lại mã QR”." : ch.last_error }) : null,
         can("admin") ? aiModeSwitch(ch, stopped) : null,
         h("div", { class: "row small muted" }, h("span", { text: "Kết nối: " + fmtTime(ch.connected_at) })),
@@ -92,8 +100,8 @@ async function viewChannels() {
         can("admin") ? personaEditor(ch) : null,
         can("admin") ? h("div", { class: "row" },
           personal && stopped && can("owner") && !sessionExpired ? h("button", { class: "btn small primary", onclick: resumePersonal, text: "Chạy lại kênh" }) : null,
-          personal && stopped && can("owner") ? h("a", { class: "btn small" + (sessionExpired ? " primary" : ""), href: `#/channels/${ch.id}/connect`, text: "Quét lại mã QR" }) : null,
-          ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small primary", href: `#/channels/${ch.id}/connect`, text: "Kết nối" }) : null) : null,
+          personal && stopped && can("owner") ? h("a", { class: "btn small" + (sessionExpired ? " primary" : ""), href: `#/channels/${ch.id}/connect`, onclick: askBeforeTakingOver, text: "Quét lại mã QR" }) : null,
+          ch.status === "disconnected" && can("owner") ? h("a", { class: "btn small" + (ch.same_nick_channel ? "" : " primary"), href: `#/channels/${ch.id}/connect`, onclick: askBeforeTakingOver, text: "Kết nối" }) : null) : null,
         // Dangerous actions live apart from the everyday buttons, behind a fold, and each asks twice.
         can("admin") && ((personal && ch.status === "active") || can("owner")) ? h("details", { class: "danger-zone small" },
           h("summary", { text: "Thao tác nguy hiểm" }),

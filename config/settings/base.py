@@ -303,6 +303,7 @@ SPECTACULAR_SETTINGS = {
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
         "ReplyPermissionEnum": "apps.contacts.models.ReplyPermission",
+        "ContactReplyPermissionEnum": "apps.contacts.models.ContactReplyPermission",
         "DataOriginEnum": "common.models.DataOrigin",
         "ChannelStatusEnum": "apps.channels.models.Channel.Status",
         "PaymentOrderStatusEnum": "apps.billing.models.PaymentOrder.Status",

@@ -115,7 +115,7 @@ async function contactGroupsList() {
     url: (q) => "/api/contact-groups/" + (q ? "?search=" + encodeURIComponent(q) : ""),
     row: (g) => h("a", { class: "card list-item", href: "#/contact-groups/" + g.id },
       h("div", { class: "row" }, h("strong", { class: "grow ellipsis", text: g.name }), chip(fmtNum(g.member_count) + " người"), originChip(g.data_origin)),
-      h("div", { class: "small muted", text: "Mặc định: " + label("reply_permission", g.default_permission) })),
+      h("div", { class: "small muted", text: "Mặc định: " + label("group_permission", g.default_permission) })),
     emptyText: (q) => (q ? "Không tìm thấy nhóm." : "Chưa có nhóm liên hệ. Nhóm giúp đặt chung cách AI trả lời cho nhiều người (ví dụ: Gia đình → không tự trả lời)."),
   });
   return h("div", { class: "stack" }, h("div", { class: "row spread" }, h("p", { class: "muted small grow", text: "Gom liên hệ thành nhóm để đặt chung quyền trả lời của AI." }), create), list);
@@ -127,7 +127,7 @@ async function viewContactGroup(id) {
     const g = await api(`/api/contact-groups/${id}/`);
     const admin = can("admin");
     const name = h("input", { id: "group_name", value: g.name, disabled: !admin || null });
-    const perm = select("default_permission", L.reply_permission, g.default_permission, { disabled: !admin || null });
+    const perm = select("default_permission", L.group_permission, g.default_permission, { disabled: !admin || null });
     const save = admin ? h("button", { type: "button", class: "btn primary", text: "Lưu", onclick: async () => {
       try { await api(`/api/contact-groups/${id}/`, { method: "PATCH", body: { name: name.value.trim(), default_permission: perm.value } }); toast("Đã lưu."); state.dirty = false; }
       catch (e) { toast(e.message, "error"); }

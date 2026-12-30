@@ -89,7 +89,7 @@ function contactGroupsCard(contactId, groups) {
         try { await api(`/api/contact-groups/${g.id}/members/`, { method: "POST", body }); toast(box.checked ? "Đã thêm vào nhóm " + g.name : "Đã bỏ khỏi nhóm " + g.name); }
         catch (e) { toast(e.message, "error"); box.checked = !box.checked; }
       });
-      return h("label", { class: "row check" }, box, h("span", { class: "grow", text: g.name }), h("span", { class: "small muted", text: label("reply_permission", g.default_permission) }));
+      return h("label", { class: "row check" }, box, h("span", { class: "grow", text: g.name }), h("span", { class: "small muted", text: label("group_permission", g.default_permission) }));
     }))
     : empty("Chưa có nhóm liên hệ nào.");
   return h("div", { class: "card stack-tight" },

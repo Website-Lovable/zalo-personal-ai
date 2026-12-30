@@ -17,7 +17,7 @@ from django.db.models import Max
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from apps.channels.identity import channel_identity
+from apps.channels.identity import channel_identity, running_elsewhere
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +177,16 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
             )
         row["headline"], row["headline_kind"] = _headline(row)
         rows.append(row)
+    for row in rows:
+        # "Scan the QR again" would be harmful advice: it kicks the channel that works.
+        other = running_elsewhere(row["_channel"], channels)
+        if other and row["level"] != "ok":
+            row.update(
+                problem=f"Nick Zalo của kênh này đang chạy ở kênh “{other.name}”. "
+                "Một nick chỉ chạy được trên một kênh: xóa kênh thừa này, đừng quét lại mã QR.",
+                fix="Mở trang Kênh Zalo",
+                fix_href="#/channels",
+            )
     return rows
 
 

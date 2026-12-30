@@ -40,3 +40,39 @@ def channel_identity(channel) -> dict:
         "role": role,
         "role_label": ROLE_LABELS.get(role, ""),
     }
+
+
+def connected(channel) -> bool:
+    """A personal channel that really is logged in to Zalo right now."""
+    return bool(
+        channel.status == "active"
+        and channel.is_active
+        and channel.connected_at
+        and (channel.config or {}).get("zalo_account_id")
+    )
+
+
+def running_elsewhere(channel, siblings):
+    """The sibling channel (same tenant) that is logged in with this channel's Zalo account.
+
+    One Zalo account runs on one channel only: scanning its QR code on a second channel makes
+    Zalo kick the first. ``None`` when this channel is connected itself or nothing matches.
+    Channels released before the account id was remembered are matched by the nick name.
+    """
+    if channel.channel_type != "zalo_personal" or connected(channel):
+        return None
+    config = channel.config or {}
+    account = config.get("zalo_account_id") or config.get("released_account_id")
+    name = config.get("zalo_display_name")
+    for other in siblings:
+        theirs = other.config or {}
+        if other.pk == channel.pk or other.channel_type != channel.channel_type:
+            continue
+        if not connected(other):
+            continue
+        if account:
+            if theirs.get("zalo_account_id") == account:
+                return other
+        elif name and theirs.get("zalo_display_name") == name:
+            return other
+    return None

@@ -154,7 +154,8 @@ def _release_account(holder, user, account_id: str):
     """The account moved to another channel: drop this channel's dead session and claim."""
     from apps.channels.models import Channel
 
-    _save_config(holder, zalo_account_id=None, pending_login=None)
+    # ``released_account_id`` lets the UI say which channel took the account over.
+    _save_config(holder, zalo_account_id=None, pending_login=None, released_account_id=account_id)
     holder.session_data = ""
     holder.status = Channel.Status.DISCONNECTED
     holder.save()
@@ -219,6 +220,7 @@ def _complete_login(channel, user, status):
         auto_stopped=None,
         consecutive_failures=0,
         mode_before_stop=None,
+        released_account_id=None,
     )
     if restore_mode:
         channel.mode = restore_mode

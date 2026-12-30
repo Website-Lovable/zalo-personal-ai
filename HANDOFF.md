@@ -1,18 +1,20 @@
-# BẢN BÀN GIAO — Bảng giá trong quản trị (30/12/2026)
-Trạng thái: PR nháp trên `claude/project-thread-3i5qor`, CHỜ anh Sơn duyệt. Chưa gộp, chưa deploy.
+# BẢN BÀN GIAO — "Tự trả lời" phải tự gửi thật (30/12/2026)
+Trạng thái: PR nháp trên `claude/project-thread-t3xxij`, CHỜ anh Sơn duyệt. Chưa gộp, chưa nạp PC-02.
 (Bản bàn giao cũ nằm trong Git. Tiến độ chính thức: `PROGRESS.md`, `MASTER_ROADMAP.md`.)
 
-## Anh Sơn chốt 30/12
-Hết thời gian miễn phí: CHỈ tạm dừng AI; khách vẫn đăng nhập, trả lời tay, giữ dữ liệu.
+## Gốc lỗi
+Liên hệ mới lưu sẵn "Cần duyệt"; tenant không có quy tắc trả lời nên kênh "Tự trả lời" vẫn chỉ ra nháp.
+Tenant Phan Quỳnh đã được sửa riêng trên PC-02 bằng PermissionRule #13 (xóa quy tắc là lùi).
 
-## Đã làm
-- Quản trị nền tảng › Bảng giá: giá 1/3/6/12 tháng, kênh, người dùng, liên hệ, lượt AI, nhóm, câu giới thiệu, dòng quyền lợi; số ngày gói Base miễn phí (mặc định trống = không giới hạn).
-- Một nguồn: `common/limits.py` (mặc định + `billing.PlanConfig`). Giữ giá/quyền lợi cũ cho khách đang trong kỳ: `tenant.settings.billing.locked`.
-- Hết hạn miễn phí: `apps/billing/free_period.py`. Khách cũ chỉ bị áp khi quản trị chọn, đếm từ hôm chọn.
-- Migration billing 0008.
+## Trong PR
+- Liên hệ có mức mới "Theo chế độ kênh" (mặc định). Kênh tự trả lời thì gửi, kênh soạn nháp thì chờ duyệt.
+- Migration `contacts/0003`: "Cần duyệt" do người tự lưu (nhật ký) giữ nguyên, còn lại chuyển sang "Theo chế độ kênh".
+- Cảnh báo một nick Zalo nối nhiều kênh (trang Kênh Zalo + Sức khỏe).
 
-## Khi deploy
-Sao lưu DB, `migrate`. Không có gì đổi cho khách tới khi quản trị sửa số.
+## Khi nạp
+1. Sao lưu DB, chạy `migrate`, dựng lại web/worker/beat (không đụng sidecar).
+2. Hỏi anh có xóa PermissionRule #13 không (xóa thì đặt riêng "Cần duyệt" mới có tác dụng).
+3. Lùi bản: `migrate contacts 0002` bằng image mới TRƯỚC, rồi mới quay về image cũ.
 
-## Chưa làm
-Bán thêm lẻ (thêm người/kênh/lượt AI), hạn mức kho tri thức chưa sửa được trên màn này.
+## Cần tránh
+Không bấm "Kết nối" ở kênh trùng nick: sẽ đá kênh đang chạy (mã 3003).

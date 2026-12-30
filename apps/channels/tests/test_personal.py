@@ -13,6 +13,7 @@ from django.db import connection
 from django.test import override_settings
 from django.utils import timezone
 
+from apps.channels.identity import running_elsewhere
 from apps.channels.models import Channel, ChannelRiskAcknowledgement
 from apps.channels.providers import get_provider
 from apps.channels.providers.http import use_transport
@@ -38,6 +39,7 @@ from apps.channels.providers.personal_unofficial.tasks import (
 )
 from apps.conversations.models import Message
 from apps.conversations.services import ReplyNotAllowed, SendFailed, dispatch_reply
+from apps.ops import health
 from common.exceptions import FeatureDisabledError
 from common.models import AuditLog
 from conftest import auth_client
@@ -342,6 +344,55 @@ def test_dead_channel_does_not_hold_the_account(
     assert AuditLog.objects.filter(
         action="channel.personal_account_released", object_id=str(old.pk)
     ).exists()
+
+
+def test_released_channel_says_which_channel_runs_the_nick(
+    enabled, client_a, personal, tenant_a, tenant_b
+):
+    """30/12/2026: one nick on three channels of a tenant; each QR scan kicked the others."""
+    old = ChannelFactory(
+        tenant=tenant_a,
+        channel_type="zalo_personal",
+        name="Kênh thừa",
+        status=Channel.Status.RESTRICTED,
+        session_data="dead",
+        config={
+            "zalo_account_id": "fake-zalo-account-1",
+            "auto_stopped": {"kind": "kicked", "detail": "", "at": "x"},
+        },
+    )
+    assert _login(client_a, personal).status_code == 200
+    old.refresh_from_db()
+    assert old.config["released_account_id"] == "fake-zalo-account-1"
+    listed = {c["id"]: c for c in client_a.get("/api/channels/").json()["results"]}
+    assert listed[old.pk]["same_nick_channel"] == personal.name
+    assert listed[personal.pk]["same_nick_channel"] == ""
+    row = next(r for r in health.channel_rows(tenant_a, probe_sidecar=False) if r["id"] == old.pk)
+    assert personal.name in row["problem"] and "quét lại mã QR" in row["problem"]
+    # Another tenant's channel with the same account is never named.
+    theirs = ChannelFactory(
+        tenant=tenant_b,
+        channel_type="zalo_personal",
+        status=Channel.Status.DISCONNECTED,
+        config={"released_account_id": "fake-zalo-account-1"},
+    )
+    assert running_elsewhere(theirs, Channel.objects.for_tenant(tenant_b).alive()) is None
+
+
+def test_old_released_channel_is_matched_by_nick_name(enabled, live, tenant_a):
+    """Channels released before the account id was remembered only kept the nick name."""
+    live.connected_at = timezone.now()
+    live.config = {**live.config, "zalo_display_name": "Phan Quỳnh"}
+    live.save()
+    old = ChannelFactory(
+        tenant=tenant_a,
+        channel_type="zalo_personal",
+        status=Channel.Status.DISCONNECTED,
+        config={"zalo_display_name": "Phan Quỳnh"},
+    )
+    assert running_elsewhere(old, [live, old]) == live
+    old.config = {"zalo_display_name": "Người khác"}
+    assert running_elsewhere(old, [live, old]) is None
 
 
 def test_restricted_for_a_real_restriction_still_holds_the_account(

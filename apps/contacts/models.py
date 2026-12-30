@@ -11,6 +11,16 @@ class ReplyPermission(models.TextChoices):
     DO_NOT_REPLY = "do_not_reply", "Không trả lời"
 
 
+class ContactReplyPermission(models.TextChoices):
+    """What one contact is set to. Groups and rules only use ``ReplyPermission``."""
+
+    # Nobody chose anything for this person: the channel's mode decides ("Tự trả lời" sends).
+    FOLLOW_CHANNEL = "follow_channel", "Theo chế độ kênh"
+    AUTO_REPLY = "auto_reply", "Tự động trả lời"
+    NEED_APPROVAL = "need_approval", "Cần duyệt"
+    DO_NOT_REPLY = "do_not_reply", "Không trả lời"
+
+
 class ConsentStatus(models.TextChoices):
     UNKNOWN = "unknown", "Chưa rõ"
     GRANTED = "granted", "Đồng ý liên hệ"
@@ -53,7 +63,9 @@ class Contact(TenantScopedModel):
     )
     relationship_notes = models.TextField(blank=True)
     reply_permission = models.CharField(
-        max_length=20, choices=ReplyPermission.choices, default=ReplyPermission.NEED_APPROVAL
+        max_length=20,
+        choices=ContactReplyPermission.choices,
+        default=ContactReplyPermission.FOLLOW_CHANNEL,
     )
     # Consent (Kickoff 2.1)
     consent_status = models.CharField(
