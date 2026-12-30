@@ -23,7 +23,7 @@
   {% block body %}{% endblock %}
   <h2>Liên hệ</h2>
   <p>{% if company_name %}{{ company_name }}{% if company_address %}, {{ company_address }}{% endif %}.{% else %}Đơn vị vận hành {{ product_name }}.{% endif %}
-  {% if support_email %}Email: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.{% endif %}
+  {% if support_email %}Email: <!--email_off--><a href="mailto:{{ support_email }}">{{ support_email }}</a><!--/email_off-->.{% endif %}
   {% if support_phone %}Điện thoại: {{ support_phone }}.{% endif %}</p>
 </main>
 </body>
