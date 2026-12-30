@@ -30,8 +30,12 @@ def generate_group_reply_draft(group_message_id: int) -> None:
         return
     if GroupReplyDraft.objects.filter(trigger_message=message).exists():
         return  # a retry of an already-handled task
+    from apps.billing import free_period
     from apps.billing import usage as billing_usage
 
+    if free_period.is_over(message.tenant):
+        logger.info("Group reply draft for message %s skipped: free period over", message.pk)
+        return
     if billing_usage.over_limit(message.tenant):
         logger.info("Group reply draft for message %s skipped: AI turn limit", message.pk)
         return

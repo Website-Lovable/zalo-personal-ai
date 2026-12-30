@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.ai_engine import safety
 from apps.ai_engine.models import AIControl, OwnerProfile
+from apps.billing.models import PlatformSetting
 from apps.permissions import checker
 from tests.factories import ContactGroupFactory, MessageFactory, PermissionRuleFactory
 
@@ -106,6 +107,15 @@ def test_auto_reply_for_contact_default(conversation, inbound):
                 .update(settings={"limits": {"max_ai_turns_month": 0}})
             ),
             "ai_turn_limit_reached",
+        ),
+        (
+            lambda c: PlatformSetting.objects.create(
+                pk=1,
+                free_days=1,
+                free_since=timezone.now() + timedelta(minutes=1),  # tenant counts as older
+                free_existing_since=timezone.now() - timedelta(days=30),
+            ),
+            "free_period_ended",
         ),
         (
             lambda c: type(c.channel).objects.filter(pk=c.channel_id).update(status="paused"),

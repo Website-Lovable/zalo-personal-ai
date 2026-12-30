@@ -26,10 +26,17 @@ from django.utils import timezone
 
 from apps.accounts.models import Tenant, User
 from common.audit import log_action
-from common.limits import PAID_TIERS, TIER_DISPLAY, format_vnd, price_vnd
+from common.limits import (
+    PAID_TIERS,
+    TIER_DISPLAY,
+    active_lock,
+    format_vnd,
+    price_for,
+    price_vnd,
+)
 from common.models import DataOrigin
 
-from . import grants, ledger, onepay
+from . import free_period, grants, ledger, onepay
 from . import sepay as sepay_gateway
 from .models import PaymentOrder, PlanGrant, RevenueEntry
 
@@ -118,7 +125,9 @@ def carried_days(tenant, tier: str, now=None) -> int:
         return 0
     if not (info.get("auto_expire") and until and until > now):
         return 0
-    old_price, new_price = price_vnd(old), price_vnd(tier)
+    lock = active_lock(tenant, now)
+    # What is left of the running plan is worth what was paid for it, not today's price.
+    old_price, new_price = lock["price_vnd"] if lock else price_vnd(old), price_vnd(tier)
     if old_price <= 0 or new_price <= 0:
         return 0
     ratio = old_price / new_price
@@ -171,7 +180,7 @@ def _validate_order(tenant, tier: str, months: int) -> int:
             f"Bạn đang dùng gói {TIER_DISPLAY.get(current, current)}, cao hơn gói "
             f"{TIER_DISPLAY[tier]}. Vui lòng liên hệ chúng tôi nếu muốn đổi gói."
         )
-    amount = price_vnd(tier) * months
+    amount = price_for(tier, months)
     if amount <= 0:
         raise CheckoutError("Gói này chưa có giá.")
     return amount
@@ -458,6 +467,8 @@ def _activate_plan(order: PaymentOrder) -> None:
         sandbox=order.sandbox,
         reminded_for=None,
     )
+    if not same_tier_running:
+        info.pop("locked", None)  # a new period is bought on today's terms
     signup = dict((tenant.settings or {}).get("signup") or {})
     if signup.get("requested_tier"):
         signup["requested_tier"] = None
@@ -656,6 +667,14 @@ def expire_paid_plans(now=None) -> dict:
                     if trial
                     else f"Gói {TIER_DISPLAY.get(old, old)} của {tenant.name} đã hết hạn và được "
                     "chuyển về gói Base miễn phí.",
+                    *(
+                        [
+                            "Thời gian dùng miễn phí của tài khoản cũng đã hết nên AI đang tạm "
+                            "dừng tự trả lời. Bạn vẫn trả lời khách bằng tay được."
+                        ]
+                        if free_period.is_over(locked, now)
+                        else []
+                    ),
                     "Các kênh và dữ liệu vẫn được giữ. Nếu thấy cần dùng tiếp, hãy chọn gói tại "
                     "trang Cài đặt > Gói và thanh toán:",
                     public_url("/app/#/plan"),
@@ -729,5 +748,42 @@ def notify_ai_turn_limit(now=None) -> int:
             obj=tenant,
             changes={"limit": state["limit"], "used": state["used"], "period": period_key},
         )
+        sent += 1
+    return sent
+
+
+def notify_free_period(now=None) -> int:
+    """Tell owners before, and once when, the free plan's time is up (free_period.py)."""
+    now = now or timezone.now()
+    remind = timedelta(days=settings.BILLING_REMIND_DAYS)
+    sent = 0
+    for tenant in Tenant.objects.filter(is_active=True, subscription_tier=Tenant.Tier.BASIC):
+        end = free_period.window_end(tenant)
+        if end is None or now < end - remind:
+            continue
+        ended = now >= end
+        key = "free_ended_notified" if ended else "free_reminded"
+        info = billing_info(tenant)
+        if info.get(key) == end.isoformat():
+            continue
+        info[key] = end.isoformat()
+        tenant.settings = {**(tenant.settings or {}), "billing": info}
+        tenant.save(update_fields=["settings", "updated_at"])
+        day = timezone.localtime(end).strftime("%d/%m/%Y")
+        _send(
+            "Đã hết thời gian dùng miễn phí" if ended else "Sắp hết thời gian dùng miễn phí",
+            [
+                f"Thời gian dùng miễn phí của {tenant.name} đã hết ngày {day}. AI tạm dừng tự "
+                "trả lời; bạn vẫn đăng nhập, trả lời khách bằng tay và giữ nguyên dữ liệu."
+                if ended
+                else f"Thời gian dùng miễn phí của {tenant.name} kết thúc ngày {day}. Sau đó AI "
+                "tạm dừng tự trả lời; dữ liệu được giữ nguyên.",
+                "Muốn AI tiếp tục trả lời, hãy chọn gói tại trang Cài đặt > Gói và thanh toán:",
+                public_url("/app/#/plan"),
+            ],
+            _owner_emails(tenant),
+        )
+        if ended:
+            log_action("tenant.free_period_ended", tenant=tenant, obj=tenant)
         sent += 1
     return sent

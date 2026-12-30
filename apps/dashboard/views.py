@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
-from apps.billing.platform import affiliate_enabled, trial_days
+from apps.billing.platform import affiliate_enabled, free_days, trial_days
 from apps.billing.services import sepay_available
 from common.audit import log_action
 from common.limits import TIER_DISPLAY, feature_state, format_vnd, has_feature, plan_catalog
@@ -221,6 +221,7 @@ UI_PAGES = (
     "settings",
     "affiliate",
     "operator-money",
+    "operator-plans",
     "ai-settings",
     "account",
     "plan",
@@ -290,6 +291,7 @@ def _public_page(request, template: str, **extra):
         "support_email": settings.SUPPORT_EMAIL,
         "support_phone": settings.SUPPORT_PHONE,
         "trial_days": trial_days(),
+        "free_days": free_days(),
         "affiliate_enabled": affiliate_enabled(),
         "affiliate_cookie_days": settings.AFFILIATE_COOKIE_DAYS,
         "trial_tier": settings.SIGNUP_TRIAL_TIER,
@@ -301,6 +303,15 @@ def _public_page(request, template: str, **extra):
     response["X-Content-Type-Options"] = "nosniff"
     response["Referrer-Policy"] = "same-origin"
     return response
+
+
+def _plan_deals(plan: dict) -> str:
+    """Longer periods that cost less than paying month by month."""
+    return " · ".join(
+        f"{months} tháng {format_vnd(total)}"
+        for months, total in plan["month_prices"].items()
+        if int(months) > 1 and total < plan["price_vnd"] * int(months)
+    )
 
 
 def _plan_lines(plan: dict) -> list[str]:
@@ -319,7 +330,12 @@ def _plan_lines(plan: dict) -> list[str]:
 @never_cache
 def landing(request):
     plans = [
-        {**plan, "price_text": format_vnd(plan["price_vnd"]), "lines": _plan_lines(plan)}
+        {
+            **plan,
+            "price_text": format_vnd(plan["price_vnd"]),
+            "lines": _plan_lines(plan),
+            "deals": _plan_deals(plan),
+        }
         for plan in plan_catalog()
     ]
     return _public_page(

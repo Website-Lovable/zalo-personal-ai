@@ -32,7 +32,8 @@ async function viewChannels() {
       const hr = healthOf[ch.id];
       // Never say "Hoạt động" for a channel that has not actually connected to Zalo yet.
       const neverConnected = ch.status === "active" && !ch.connected_at;
-      const statusText = hr ? hr.headline : neverConnected ? "Chưa kết nối" : label("channel_status", ch.status);
+      const statusText = hr ? hr.headline : neverConnected ? "Chưa kết nối"
+        : ch.status === "active" ? "Đang chạy" : label("channel_status", ch.status);
       const statusKind = hr ? hr.headline_kind
         : neverConnected ? "warn"
         : { active: "ok", restricted: "danger", paused: "warn" }[ch.status] || "";

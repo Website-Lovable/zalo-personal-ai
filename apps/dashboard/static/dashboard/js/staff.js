@@ -361,6 +361,8 @@ const AUDIT_ACTION = {
   "affiliate.payout_exported": "Xuất bảng chi hoa hồng",
   "tenant.trial_ended": "Hết thời gian dùng thử",
   "tenant.ai_turn_limit_reached": "Hết lượt AI của gói tháng này",
+  "tenant.free_period_ended": "Hết thời gian dùng miễn phí",
+  "operator.plan_changed": "Quản trị đổi giá / quyền lợi gói",
   "tenant.upgrade_requested": "Yêu cầu nâng cấp gói",
   "operator.tenant_created": "Quản trị nền tảng tạo tài khoản thuê",
   "operator.tenant_deleted": "Quản trị nền tảng xóa tài khoản thuê",

@@ -11,6 +11,8 @@ from apps.billing.operator_views import (
     OperatorConfirmPaymentView,
     OperatorGrantView,
     OperatorManualPaymentView,
+    OperatorPlanDetailView,
+    OperatorPlansView,
     OperatorRefundView,
     OperatorRevenueExportView,
     OperatorRevenueView,
@@ -86,6 +88,8 @@ urlpatterns = [
         name="operator-tenant-payment",
     ),
     path("operator/settings/", OperatorSettingsView.as_view(), name="operator-settings"),
+    path("operator/plans/", OperatorPlansView.as_view(), name="operator-plans"),
+    path("operator/plans/<str:tier>/", OperatorPlanDetailView.as_view(), name="operator-plan"),
     path("operator/revenue/", OperatorRevenueView.as_view(), name="operator-revenue"),
     path(
         "operator/revenue/<int:pk>/refund/",

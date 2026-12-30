@@ -39,6 +39,7 @@ const ROUTES = [
   [/^#\/operator$/, viewOperator],
   [/^#\/operator\/health$/, viewOperatorHealth],
   [/^#\/operator\/money$/, viewOperatorMoney],
+  [/^#\/operator\/plans$/, viewOperatorPlans],
   [/^#\/operator\/monitor(?:\?q=([^&]*))?$/, viewOperatorMonitor],
   [/^#\/health$/, viewHealth],
   [/^#\/settings\/alerts$/, viewSettingsAlerts],
