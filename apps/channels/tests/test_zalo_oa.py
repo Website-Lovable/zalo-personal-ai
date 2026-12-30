@@ -489,6 +489,7 @@ def test_parse_other_events(tenant_a):
 
 
 def test_webhook_end_to_end(client, oa_channel, fake_zalo, django_capture_on_commit_callbacks):
+    Channel.objects.filter(pk=oa_channel.pk).update(mode="assist")  # inbound storage only
     fake_zalo.add_user("u-1", "Chị Lan")
     with django_capture_on_commit_callbacks(execute=True):
         response = _post_oa(client, _text_event(fake_zalo))

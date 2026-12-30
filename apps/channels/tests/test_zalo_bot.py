@@ -56,7 +56,8 @@ def test_bot_connect_webhook(client_a, tenant_a, fake_zalo):
 def test_bot_connect_polling_then_poll(
     client_a, tenant_a, fake_zalo, django_capture_on_commit_callbacks
 ):
-    channel = ChannelFactory(tenant=tenant_a, channel_type="zalo_bot")
+    # This test counts stored messages: on "assist" the AI adds no outbound one.
+    channel = ChannelFactory(tenant=tenant_a, channel_type="zalo_bot", mode="assist")
     fake_zalo.bot_webhook = {"url": "https://old", "secret_token": "x" * 8}
     response = client_a.post(
         f"/api/channels/{channel.pk}/bot/connect/",
@@ -132,6 +133,7 @@ def test_bot_disconnect_tolerates_zalo_error(client_a, bot_channel, fake_zalo):
 
 
 def test_bot_webhook_end_to_end(client, bot_channel, fake_zalo, django_capture_on_commit_callbacks):
+    Channel.objects.filter(pk=bot_channel.pk).update(mode="assist")  # inbound storage only
     update = FakeZalo.bot_update("chat-42", "Xin chào", message_id="2d75", name="Ted")
     with django_capture_on_commit_callbacks(execute=True):
         response = _post_bot(client, bot_channel, update)
@@ -275,7 +277,7 @@ def test_http_errors_are_wrapped():
 def test_poll_task_and_command(bot_channel, fake_zalo, django_capture_on_commit_callbacks):
     from apps.channels.tasks import poll_bot_channels
 
-    Channel.objects.filter(pk=bot_channel.pk).update(config={"delivery": "polling"})
+    Channel.objects.filter(pk=bot_channel.pk).update(config={"delivery": "polling"}, mode="assist")
     fake_zalo.bot_updates = [FakeZalo.bot_update("c", "a", message_id="p1")["result"]]
     with django_capture_on_commit_callbacks(execute=True):
         assert poll_bot_channels() == 1

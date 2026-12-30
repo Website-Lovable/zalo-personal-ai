@@ -22,7 +22,7 @@ def test_create_contact_defaults(client_a, channel):
     )
     assert response.status_code == 201
     body = response.json()
-    assert body["reply_permission"] == "need_approval"
+    assert body["reply_permission"] == "follow_channel"
     assert body["consent_status"] == "unknown" and body["has_consent"] is False
     assert body["data_origin"] == "real"
 

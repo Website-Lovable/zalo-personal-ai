@@ -3294,3 +3294,9 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | 16.5.1 Công tắc dừng khẩn trả một câu ghi nhận | Công tắc hiện dừng hẳn, không trả câu nào | cần anh chọn |
 | 17.5, 18.4, 27.4 Chống hai AI nói chuyện, GIF, KPI | Chưa làm | chờ anh quyết (21.5 ghép ảnh khách: đã làm ở V5.3) |
 | 27-28 Nhật ký 14 trường, chỉ số M1-M12, chạy 36 ca | Chưa làm | TH-07 |
+
+## Bổ sung: quyền trả lời theo chế độ kênh (30/12/2026)
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| VH-3 | Liên hệ chưa ai đặt riêng ở mức "Theo chế độ kênh": kênh "Tự trả lời" thì AI tự gửi, kênh "Soạn nháp" thì chờ duyệt. Người đã đặt "Cần duyệt" hoặc "Không trả lời", quyền của nhóm liên hệ, quy tắc trả lời và nội dung nhạy cảm vẫn được ưu tiên như cũ | code `apps/permissions/checker.py::check_before_llm` (test_channel_mode_permission.py) |

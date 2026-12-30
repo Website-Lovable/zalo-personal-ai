@@ -11,6 +11,8 @@ Order of precedence (first match wins for "skip"; for actions the strictest wins
    contact has not written first).
 3. Active PermissionRules by priority (first rule whose conditions all match).
 4. Otherwise the strictest default of the contact's groups, else the contact's own setting.
+   A contact nobody has set ("Theo chế độ kênh") follows the channel: auto_reply on an
+   auto channel, need_approval otherwise.
 5. Floors that rules cannot lower: sensitive topics (price, contract, money, owner's
    topics_to_avoid) -> need_approval; contact asks for a person or sends non-text -> escalate.
 """
@@ -24,7 +26,8 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.ai_engine import safety
-from apps.channels.models import Channel
+from apps.channels.models import Channel, ChannelMode
+from apps.contacts.models import ContactReplyPermission
 
 from .models import PermissionRule, RuleAction
 
@@ -136,6 +139,10 @@ def check_before_llm(message, conversation, *, now=None) -> Decision:
                 action = stricter(action, other)
             decision.action = action
             decision.reasons.append("group_default")
+        elif contact.reply_permission == ContactReplyPermission.FOLLOW_CHANNEL:
+            auto = conversation.channel.mode == ChannelMode.AUTO
+            decision.action = AUTO if auto else APPROVAL
+            decision.reasons.append("channel_mode")
         else:
             decision.action = contact.reply_permission
             decision.reasons.append("contact_default")

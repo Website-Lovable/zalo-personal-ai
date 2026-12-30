@@ -9,6 +9,7 @@ REASONS = {
     "ok": "Tin bình thường, AI được phép tự trả lời.",
     "default_permission": "Áp dụng quyền trả lời mặc định của tài khoản.",
     "contact_default": "Áp dụng quyền trả lời đã đặt cho người này.",
+    "channel_mode": "Người này chưa đặt riêng, nên theo chế độ của kênh Zalo.",
     "group_default": "Áp dụng quyền trả lời của nhóm liên hệ chứa người này.",
     "contact_not_allowed": "Người này đang đặt là không trả lời (hoặc đã rút đồng ý).",
     "emergency_stop": "Đang bật Dừng khẩn cấp, AI không trả lời ai.",

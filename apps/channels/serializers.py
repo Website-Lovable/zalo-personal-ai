@@ -5,7 +5,7 @@ from rest_framework.exceptions import PermissionDenied
 from apps.accounts.rbac import role_at_least
 from common.tenancy import TenantScopedSerializer
 
-from .identity import channel_identity, normalize_phone
+from .identity import channel_identity, normalize_phone, running_elsewhere
 from .models import RISK_STATEMENT_TEXT, RISK_STATEMENT_VERSION, Channel, ChannelMode
 
 
@@ -16,6 +16,7 @@ class ChannelSerializer(TenantScopedSerializer):
     has_access_token = serializers.SerializerMethodField()
     risk_acknowledged = serializers.SerializerMethodField()
     identity = serializers.SerializerMethodField()
+    same_nick_channel = serializers.SerializerMethodField()
 
     class Meta:
         model = Channel
@@ -36,6 +37,7 @@ class ChannelSerializer(TenantScopedSerializer):
             "token_expires_at",
             "risk_acknowledged",
             "identity",
+            "same_nick_channel",
             "last_error",
             "connected_at",
             "data_origin",
@@ -66,6 +68,15 @@ class ChannelSerializer(TenantScopedSerializer):
     @extend_schema_field(serializers.DictField())
     def get_identity(self, obj) -> dict:
         return channel_identity(obj)
+
+    @extend_schema_field(serializers.CharField())
+    def get_same_nick_channel(self, obj) -> str:
+        """Name of the channel now running this channel's Zalo nick, "" when there is none."""
+        cache = self.context.setdefault("_siblings", {})
+        if obj.tenant_id not in cache:
+            cache[obj.tenant_id] = list(Channel.objects.for_tenant(obj.tenant_id).alive())
+        other = running_elsewhere(obj, cache[obj.tenant_id])
+        return other.name if other else ""
 
     @extend_schema_field(serializers.BooleanField())
     def get_risk_acknowledged(self, obj) -> bool:
