@@ -131,8 +131,10 @@ async function viewCheckout(tier) {
     // "request an upgrade" fallback (bug found 28/12 testing real SePay payments).
     if (!onePayOk && !sePayOk) return h("div", { class: "card stack" }, h("p", { text: billing.reason || "Chưa hỗ trợ thanh toán trực tuyến." }), h("a", { class: "btn", href: "#/plan", text: "Gửi yêu cầu nâng cấp" }));
     const months = select("co_months", Object.fromEntries(billing.month_options.map((m) => [String(m), m + " tháng"])), "1");
-    const total = h("strong", { class: "plan-price", text: fmtVnd(plan.price_vnd) });
-    months.addEventListener("change", () => { total.textContent = fmtVnd(plan.price_vnd * Number(months.value)); });
+    // The server's own totals: a longer period may cost less than month by month.
+    const totalFor = (m) => (plan.month_prices || {})[m] || plan.price_vnd * Number(m);
+    const total = h("strong", { class: "plan-price", text: fmtVnd(totalFor(months.value)) });
+    months.addEventListener("change", () => { total.textContent = fmtVnd(totalFor(months.value)); });
     const err = h("div", { class: "banner danger small hidden" });
     const carried = ((billing.offers || {})[tier] || {}).carried_days || 0;
     const panel = h("div", { class: "stack" }, h("div", { class: "card stack" }, h("h2", { text: "Thông tin đơn hàng" }),

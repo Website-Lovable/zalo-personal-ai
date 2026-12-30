@@ -230,6 +230,8 @@ ACTIVITY_LABELS = {
     "ai.emergency_stop": "Dừng khẩn cấp AI",
     "ai.resumed": "Bật lại AI",
     "tenant.ai_turn_limit_reached": "Hết lượt AI của gói tháng này",
+    "tenant.free_period_ended": "Hết thời gian dùng miễn phí",
+    "operator.plan_changed": "Quản trị đổi giá / quyền lợi gói",
     "conversation.takeover": "Tiếp quản hội thoại",
     "conversation.takeover_auto": "Chủ tự trả lời trong Zalo, AI tạm im",
     "conversation.takeover_released": "Trả hội thoại cho AI",

@@ -146,7 +146,11 @@ const limitLines = (l) => [
 function planCard(plan, opts) {
   const o = opts || {};
   const head = h("div", { class: "row spread" }, h("h2", { text: plan.name }), o.badge ? chip(o.badge, o.badgeKind || "info") : null);
-  const price = h("div", { class: "plan-price" }, h("strong", { text: plan.price_vnd ? fmtVnd(plan.price_vnd) : "0đ" }), h("span", { class: "muted small", text: plan.price_vnd ? " /tháng" : " miễn phí" }));
+  const price = h("div", { class: "plan-price" }, h("strong", { text: plan.price_vnd ? fmtVnd(plan.price_vnd) : "0đ" }), h("span", { class: "muted small", text: plan.price_vnd ? " /tháng" : plan.free_days ? " miễn phí " + plan.free_days + " ngày" : " miễn phí" }));
+  // Longer periods are only worth a line when they cost less than paying month by month.
+  const deals = Object.entries(plan.month_prices || {}).filter(([m, total]) => Number(m) > 1 && total < plan.price_vnd * Number(m))
+    .map(([m, total]) => m + " tháng " + fmtVnd(total));
+  if (deals.length) price.appendChild(h("div", { class: "muted small plan-deals", text: "Trả dài hạn: " + deals.join(" · ") }));
   const items = h("ul", { class: "plan-features" }, [...limitLines(plan.limits), ...plan.features].map((t) => h("li", { text: t })));
   return h("div", { class: "card plan" + (o.selected ? " selected" : "") + (plan.code === "pro" ? " featured" : ""), "data-plan": plan.code, onclick: o.onclick || null },
     head, price, h("p", { class: "muted small", text: plan.tagline }),
@@ -155,14 +159,20 @@ function planCard(plan, opts) {
 // What the price list promises about paying. Either channel being live is enough to promise
 // paying online; only with both off do we fall back to "we will contact you" (fixed 29/12:
 // the note looked only at OnePay, so it denied SePay even when SePay was the live channel).
-const PAY_FREE = "Gói Base miễn phí không giới hạn thời gian. ";
+const payFree = (freeDays) => (freeDays
+  ? "Gói Base miễn phí trong " + freeDays + " ngày kể từ ngày đăng ký. "
+  : "Gói Base miễn phí không giới hạn thời gian. ");
+// Added wherever the text promises a way back to Base: that way has an end when a limit is set.
+const freeLimitText = (freeDays) => (freeDays
+  ? " Gói Base miễn phí dùng được " + freeDays + " ngày kể từ ngày đăng ký; hết hạn AI tạm dừng tự trả lời, dữ liệu vẫn giữ."
+  : "");
 const PAY_SEPAY = "Nâng cấp Pro / Enterprise và thanh toán ngay bằng chuyển khoản ngân hàng: quét mã QR trong ứng dụng ngân hàng của bạn, hệ thống tự nhận và kích hoạt gói trong vài phút, không cần chờ ai liên hệ.";
 const PAY_ONEPAY = "Nâng cấp Pro / Enterprise và thanh toán trực tuyến qua cổng OnePay: thẻ ATM / tài khoản ngân hàng nội địa, thẻ VISA / Mastercard / JCB, Apple Pay, Google Pay, Samsung Pay hoặc quét mã QR. Gói mới có hiệu lực ngay khi thanh toán thành công.";
 const PAY_OFFLINE = "Gói Pro và Enterprise được kích hoạt sau khi chúng tôi liên hệ và xác nhận thanh toán.";
-const payText = (onepay, sepay) => PAY_FREE + (onepay && sepay
+const payText = (onepay, sepay, freeDays) => payFree(freeDays) + (onepay && sepay
   ? PAY_ONEPAY + " Hoặc chuyển khoản ngân hàng qua mã QR, hệ thống tự nhận trong vài phút."
   : onepay ? PAY_ONEPAY : sepay ? PAY_SEPAY : PAY_OFFLINE);
-const paymentNote = (onepay, sepay) => h("p", { class: "muted small", id: "payment-note", text: payText(onepay, sepay) });
+const paymentNote = (onepay, sepay, freeDays) => h("p", { class: "muted small", id: "payment-note", text: payText(onepay, sepay, freeDays) });
 // Real contact details of the service (SUPPORT_EMAIL / SUPPORT_PHONE on the server), or nothing.
 function supportLine(support) {
   const sp = support || {};
@@ -174,7 +184,7 @@ function supportLine(support) {
 const legalLinks = () => h("p", { class: "center small muted" }, h("a", { href: "/dieu-khoan/", target: "_blank", rel: "noopener", text: "Điều khoản sử dụng" }), " · ",
   h("a", { href: "/bao-mat/", target: "_blank", rel: "noopener", text: "Chính sách bảo mật" }));
 const trialText = (cfg) => (cfg.trial && cfg.trial.days
-  ? "Tài khoản mới được dùng thử gói " + cfg.trial.tier_name + " " + cfg.trial.days + " ngày, không cần thẻ, không tự trừ tiền. Hết hạn tự về gói Base miễn phí." : "");
+  ? "Tài khoản mới được dùng thử gói " + cfg.trial.tier_name + " " + cfg.trial.days + " ngày, không cần thẻ, không tự trừ tiền. Hết hạn tự về gói Base miễn phí." + freeLimitText(cfg.free_days) : "");
 const fmtVnd = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
 
 async function viewPricing() {
@@ -196,7 +206,7 @@ async function viewPricing() {
     h("div", { class: "center stack" }, h("h1", { text: "Chọn gói phù hợp" }), h("p", { class: "muted", text: "Trợ lý AI trả lời tin nhắn Zalo thay bạn. Bắt đầu miễn phí, nâng cấp khi cần." })),
     h("div", { class: "plan-grid" }, cards),
     trialText(cfg) && !state.me ? h("div", { class: "banner info small", id: "trial-note", text: trialText(cfg) }) : null,
-    paymentNote(cfg.online_payment, cfg.sepay_payment),
+    paymentNote(cfg.online_payment, cfg.sepay_payment, cfg.free_days),
     supportLine(cfg.support),
     cfg.signup_enabled || state.me ? null : h("div", { class: "banner warn small", text: "Hiện chưa mở đăng ký trực tuyến. Vui lòng liên hệ chúng tôi để được tạo tài khoản." }),
     h("div", { class: "center" }, state.me ? h("a", { class: "small", href: "#/plan", text: "← Về Gói và thanh toán" }) : backToLogin()), legalLinks())));
@@ -220,7 +230,8 @@ async function viewRegister(planCode) {
   })));
   const after = (cfg.email_verification ? "Sau khi kích hoạt email" : "Ngay sau khi đăng ký");
   const onTrial = !!(cfg.trial && cfg.trial.days);
-  const hintFor = (code) => onTrial
+  const hintFor = (code) => baseHint(code) + freeLimitText(cfg.free_days);
+  const baseHint = (code) => onTrial
     ? after + ", bạn được dùng thử gói " + cfg.trial.tier_name + " " + cfg.trial.days + " ngày. Không cần thẻ, không tự trừ tiền. "
       + (code === "basic" ? "Hết hạn tài khoản tự về gói Base miễn phí."
         : "Khi thấy cần dùng tiếp, vào Gói và thanh toán để mua gói " + cfg.plans.find((p) => p.code === code).name

@@ -185,6 +185,7 @@ function operatorTabs(active) {
   const tab = (key, href, text) => h("a", { class: "btn small" + (active === key ? " primary" : " ghost"), href, "aria-current": active === key ? "page" : null, text });
   return h("div", { class: "row tabs", role: "tablist" },
     tab("tenants", "#/operator", "Khách hàng"),
+    tab("plans", "#/operator/plans", "Bảng giá"),
     tab("money", "#/operator/money", "Thu tiền"),
     tab("monitor", "#/operator/monitor", "Theo dõi"),
     tab("health", "#/operator/health", "Sức khỏe"));

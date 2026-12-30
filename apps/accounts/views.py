@@ -648,6 +648,8 @@ class OperatorTenantDetailView(APIView):
             old = tenant.subscription_tier
             tenant.subscription_tier = tier
             billing = dict((tenant.settings or {}).get("billing") or {})
+            if old != tier and billing.pop("locked", None):
+                tenant.settings = {**(tenant.settings or {}), "billing": billing}
             if billing.get("auto_expire") or billing.get("gift"):
                 # Set by hand = no longer the trial / online / gifted period that ends by
                 # itself, even when the tier stays the same (paid by bank during a trial).

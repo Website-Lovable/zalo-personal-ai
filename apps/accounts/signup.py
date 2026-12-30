@@ -36,7 +36,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.affiliate.services import attribute_signup
-from apps.billing.platform import trial_days
+from apps.billing.platform import free_days, trial_days
 from apps.billing.services import sepay_available
 from apps.billing.trial import start_for_new_signup
 from apps.billing.trial_claims import normalize_phone
@@ -394,6 +394,7 @@ class PlansView(APIView):
                 # say "we will contact you" although SePay was already live).
                 "sepay_payment": sepay_available(None)[0],
                 "plans": plan_catalog(),
+                "free_days": free_days(),
                 "trial": {
                     "days": trial_days(),
                     "tier": settings.SIGNUP_TRIAL_TIER,

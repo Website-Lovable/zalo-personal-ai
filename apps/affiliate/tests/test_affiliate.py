@@ -214,7 +214,12 @@ def test_owner_switches_the_program_and_sets_the_trial_length(staff, owner_a):
     response = op.patch(
         "/api/operator/settings/", {"trial_days": 30, "affiliate_enabled": False}, format="json"
     )
-    assert response.data == {"trial_days": 30, "affiliate_enabled": False}
+    assert response.data == {
+        "trial_days": 30,
+        "affiliate_enabled": False,
+        "free_days": None,
+        "free_for_existing": False,
+    }
     assert APIClient().get("/api/auth/plans/").data["trial"]["days"] == 30
     assert auth_client(owner_a).get("/api/billing/status/").data["trial"]["days"] == 30
     assert auth_client(owner_a).patch("/api/operator/settings/", {}).status_code == 403

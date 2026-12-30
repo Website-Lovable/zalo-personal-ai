@@ -29,6 +29,7 @@
     .plan-card .tier { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
     .plan-card .price { font-size: 32px; font-weight: 800; margin: 8px 0 4px; }
     .plan-card .price small { font-size: 14px; font-weight: 400; color: var(--muted); }
+    .plan-card .deals { font-size: 13px; color: var(--muted); margin: 0; }
     .plan-card ul { list-style: none; padding: 0; margin: 16px 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
     .plan-card ul li::before { content: "✓ "; color: var(--ok); font-weight: 700; }
     .cta { text-align: center; padding: 64px 16px; }
@@ -82,12 +83,14 @@
 <section id="pricing" class="pricing">
   <h2>Bảng giá</h2>
   {% if trial_days %}<p class="trial-line">Tài khoản mới được dùng thử gói {{ trial_tier_name }} {{ trial_days }} ngày. Không cần thẻ, không tự trừ tiền, hết hạn tự về gói Base miễn phí.</p>{% endif %}
+  {% if free_days %}<p class="trial-line">Gói Base miễn phí trong {{ free_days }} ngày kể từ ngày đăng ký.</p>{% endif %}
   {# Prices and limits come from the same catalogue the app and OnePay use (common/limits.py). #}
   <div class="plans">
     {% for plan in plans %}
     <div class="plan-card{% if plan.code == "pro" %} featured{% endif %}" data-plan="{{ plan.code }}">
       <div class="tier">{{ plan.name }}</div>
-      <div class="price">{% if plan.price_vnd %}{{ plan.price_text }} <small>/ tháng</small>{% else %}Miễn phí{% endif %}</div>
+      <div class="price">{% if plan.price_vnd %}{{ plan.price_text }} <small>/ tháng</small>{% else %}Miễn phí{% if free_days %} <small>{{ free_days }} ngày</small>{% endif %}{% endif %}</div>
+      {% if plan.deals %}<p class="deals">Trả dài hạn: {{ plan.deals }}</p>{% endif %}
       <ul>
         {% for line in plan.lines %}<li>{{ line }}</li>
         {% endfor %}
