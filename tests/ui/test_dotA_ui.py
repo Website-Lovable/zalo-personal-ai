@@ -104,6 +104,19 @@ def test_down_channel_shows_the_health_sentence(ui, owner):
     assert page.js_errors == []
 
 
+def test_quiet_connected_channel_is_green_without_a_warning(ui, owner):
+    ch = ChannelFactory(
+        tenant=owner.tenant, name="Kênh vắng", status="active", connected_at=timezone.now()
+    )
+    page = ui(owner)
+    page.goto(page.base + "#/channels")
+    chip = page.locator(f"#status-chip-{ch.pk}")
+    expect(chip).to_have_text("Đang chạy", timeout=10000)
+    assert "ok" in chip.get_attribute("class").split()
+    expect(page.locator(f"#health-note-{ch.pk}")).to_have_count(0)
+    assert page.js_errors == []
+
+
 # --- 3. Thuật ngữ nội bộ không lọt ra giao diện khách -------------------------------------
 
 LEAKS = ["Claude API", "GROQ_API_KEY", "ElevenLabs", "Quy chế v3", "zalo_personal", "AIVA"]

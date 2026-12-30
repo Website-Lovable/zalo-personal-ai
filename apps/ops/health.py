@@ -22,7 +22,6 @@ from apps.channels.identity import channel_identity
 logger = logging.getLogger(__name__)
 
 LEVELS = ("off", "ok", "warn", "bad")
-SILENT_HOURS = 48  # an active channel with no message in this long gets a yellow note
 BACKUP_WARN_HOURS = 26  # daily backup + slack
 BACKUP_BAD_HOURS = 72
 WORKER_BAD_SECONDS = 5 * 60
@@ -94,7 +93,6 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
         and not settings.ZALO_PERSONAL_EMERGENCY_STOP
         and cluster.is_leader()
     )
-    now = timezone.now()
     rows = []
     for ch in channels:
         config = ch.config or {}
@@ -148,6 +146,7 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
                 fix_href="#/channels",
                 down_reason="paused",
             )
+        # How long nobody has written is deliberately not a warning: a quiet channel is fine.
         if ch.is_personal and ch.status == Channel.Status.ACTIVE and ch.is_active and can_probe:
             live = _session_live(ch)
             row["session_live"] = live
@@ -160,6 +159,13 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
                     since=_iso(last),
                     down_reason="session_lost",
                 )
+            elif live is None and sidecar()["level"] == "bad":
+                # No down_reason: a connector restart must not alert every owner.
+                row.update(
+                    level="warn",
+                    problem="Không liên lạc được bộ kết nối Zalo cá nhân nên chưa xác nhận được "
+                    "kênh có đang nhận tin.",
+                )
         if row["level"] == "ok" and ch.status == Channel.Status.ACTIVE and ch.connected_at is None:
             # Marked active but Zalo never actually connected: "Hoạt động" would be a lie.
             row.update(
@@ -169,15 +175,6 @@ def channel_rows(tenant, probe_sidecar: bool = True) -> list[dict]:
                 fix_href=f"#/channels/{ch.pk}/connect",
                 down_reason="never_connected",
             )
-        if row["level"] == "ok" and ch.status == Channel.Status.ACTIVE:
-            if last is None or now - last > timedelta(hours=SILENT_HOURS):
-                row.update(
-                    level="warn",
-                    problem=f"Không có tin nhắn đến trong {SILENT_HOURS} giờ qua. "
-                    "Nếu khách vẫn nhắn mà không thấy ở đây, hãy kết nối lại kênh.",
-                    fix_href=f"#/channels/{ch.pk}/connect" if ch.is_personal else "#/channels",
-                    fix="Kiểm tra kết nối",
-                )
         row["headline"], row["headline_kind"] = _headline(row)
         rows.append(row)
     return rows
@@ -202,8 +199,8 @@ def _headline(row: dict) -> tuple[str, str]:
     if row["level"] == "bad":
         return "Có sự cố", "danger"
     if row["level"] == "warn":
-        return "Hoạt động · cần xem", "warn"
-    return "Hoạt động", "ok"
+        return "Chưa kiểm tra được kết nối", "warn"
+    return "Đang chạy", "ok"
 
 
 # --- Failed sends ----------------------------------------------------------------------------

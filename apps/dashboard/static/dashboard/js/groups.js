@@ -358,6 +358,7 @@ function groupCard(g) {
     h("div", { class: "small", text: groupModeText(g) }),
     h("div", { class: "row small muted" },
       g.channel_name ? h("span", { text: `Kênh: ${g.channel_name} ·` }) : null,
+      roleChip(g.channel_identity),
       h("span", { text: limitText(g) }),
       h("span", { text: "· Gửi gần nhất: " + (g.last_sent_at ? fmtTime(g.last_sent_at) : "chưa có") }),
       originChip(g.data_origin)),
