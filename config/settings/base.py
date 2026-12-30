@@ -278,7 +278,7 @@ SEPAY_BANK_HOLDER = env("SEPAY_BANK_HOLDER", "")
 SEPAY_WEBHOOK_SECRET = env("SEPAY_WEBHOOK_SECRET", "")
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "Zalo Personal AI Assistant API",
+    "TITLE": "Zalova API",
     "DESCRIPTION": "Multi-tenant API (Phase 3: AI engine).",
     "VERSION": "1.0.0-rc1",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -562,7 +562,7 @@ EMAIL_PORT = int(env("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
-EMAIL_SUBJECT_PREFIX = "[Zalo AI] "
+EMAIL_SUBJECT_PREFIX = f"[{PRODUCT_NAME}] "
 # Sender of app e-mails (password reset, channel alerts). Many SMTP providers (Gmail, ...)
 # only accept the authenticated account as sender, so fall back to EMAIL_HOST_USER.
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "") or EMAIL_HOST_USER or SERVER_EMAIL

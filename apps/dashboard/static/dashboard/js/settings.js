@@ -191,7 +191,7 @@ async function viewSettingsAIVA() {
       h("td", { text: String(o.attempts) }), h("td", { text: fmtTime(o.created_at) }),
       h("td", {}, can("admin") && (o.status === "dead" || o.status === "failed") ? h("button", { class: "btn small", onclick: async () => { try { await api(`/api/integrations/aiva/outbox/${o.id}/retry/`, { method: "POST" }); toast("Đã xếp lại để gửi."); viewSettingsAIVA(); } catch (e) { toast(e.message, "error"); } }, text: "Gửi lại" }) : null)));
     const logRows = logs.results.map((l) => h("tr", {},
-      h("td", { text: l.direction === "inbound" ? "AIVA → Zalo AI" : "Zalo AI → AIVA" }), h("td", { text: l.event_type }),
+      h("td", { text: l.direction === "inbound" ? "AIVA → Zalova" : "Zalova → AIVA" }), h("td", { text: l.event_type }),
       h("td", {}, chip(l.success ? "OK" : "Lỗi", l.success ? "ok" : "danger")), h("td", { class: "small", text: l.detail }), h("td", { text: fmtTime(l.created_at) })));
     return h("div", { class: "stack" },
       h("div", { class: "banner " + (st.mode === "off" ? "info" : st.mode === "sandbox" ? "warn" : "danger") }, h("strong", { text: "Chế độ: " }), modeText),

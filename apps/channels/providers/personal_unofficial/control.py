@@ -194,7 +194,7 @@ def _complete_login(channel, user, status):
                 "đăng xuất kênh đó trước, rồi quét lại mã QR ở đây."
             )
         raise PersonalChannelError(
-            "Tài khoản Zalo này đang chạy ở một tài khoản Zalo AI khác. Hãy xóa hoặc đăng "
+            "Tài khoản Zalo này đang chạy ở một tài khoản Zalova khác. Hãy xóa hoặc đăng "
             "xuất kênh Zalo đó ở tài khoản kia trước, rồi quét lại mã QR ở đây."
         )
     # Channels whose session is dead (expired, kicked, logged out) do not keep the account.

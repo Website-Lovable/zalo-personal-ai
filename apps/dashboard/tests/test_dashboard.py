@@ -1,6 +1,9 @@
 """Phase 4: dashboard API, analytics, activity, real-time notifications, admin UI shell."""
 
+import json
+import re
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from asgiref.sync import async_to_sync, sync_to_async
@@ -117,7 +120,7 @@ def test_app_shell_and_static(client):
     assert "script-src 'self'" in response["Content-Security-Policy"]
     assert 'lang="vi"' in response.content.decode()
     assert client.get("/").url == "/app/"
-    for name in ("app.js", "app.css", "icon.svg"):
+    for name in ("app.js", "app.css", "manifest.webmanifest"):
         assert finders.find(f"dashboard/{name}")
 
 
@@ -129,6 +132,19 @@ def test_app_shell_versions_assets_so_updates_bypass_browser_cache(client):
     html = client.get("/app/").content.decode()
     assert f"dashboard/app.js?v={version}" in html
     assert f"dashboard/app.css?v={version}" in html
+
+
+def test_app_icons_exist_and_are_linked(client):
+    html = client.get("/app/").content.decode()
+    version = re.search(r"app\.js\?v=(\w+)", html).group(1)
+    for name in ("apple-touch-180", "head-32", "head-64"):
+        assert f"dashboard/icons/zalova-{name}.png?v={version}" in html
+    assert f"dashboard/manifest.webmanifest?v={version}" in html
+    manifest = json.loads(Path(finders.find("dashboard/manifest.webmanifest")).read_text())
+    for icon in manifest["icons"]:
+        assert finders.find(f"dashboard/{icon['src']}")
+    for name in ("head-96.png", "mascot.webp"):  # referenced from the page scripts
+        assert finders.find(f"dashboard/icons/zalova-{name}")
 
 
 # --- Real-time notifications -----------------------------------------------------------

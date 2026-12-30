@@ -1,6 +1,7 @@
 import time
 
 from celery import shared_task
+from django.conf import settings
 from django.core.cache import cache
 
 from .observability import HEARTBEAT_KEY
@@ -27,7 +28,6 @@ def alert_health_check():
     - 'personal_disconnect:<channel_id>': personal channel not seen for
        ALERT_PERSONAL_DISCONNECT_MINUTES → sidecar disconnected.
     """
-    from django.conf import settings
 
     from .observability import heartbeat_age_seconds
 
@@ -39,7 +39,7 @@ def alert_health_check():
 
     if age is None or age > limit_seconds:
         if not cache.get(alert_key):
-            subject = "[Zalo AI] ⚠️ Worker/Beat không phản hồi"
+            subject = f"[{settings.PRODUCT_NAME}] ⚠️ Worker/Beat không phản hồi"
             body = (
                 f"Celery heartbeat cuối cùng cách đây "
                 f"{int(age) if age is not None else '?'} giây "
@@ -70,7 +70,7 @@ def alert_health_check():
     ):
         disc_key = _ALERT_SENT_KEY.format(kind=f"personal_disconnect:{channel.pk}")
         if not cache.get(disc_key):
-            subject = f"[Zalo AI] ⚠️ Kênh Zalo cá nhân mất kết nối ({channel.name})"
+            subject = f"[{settings.PRODUCT_NAME}] ⚠️ Kênh Zalo cá nhân mất kết nối ({channel.name})"
             body = (
                 f"Kênh {channel.name} (ID {channel.pk}) đang ở trạng thái DISCONNECTED.\n"
                 "Vào ứng dụng → Kênh Zalo → Kết nối → Quét lại QR.\n"
@@ -108,17 +108,17 @@ def _send_alert_email(subject: str, body: str, settings) -> None:
 
 LLM_DOWN_ADVICE = {
     "billing": (
-        "[Zalo AI] Hết tiền API Claude - AI ngừng trả lời khách",
+        f"[{settings.PRODUCT_NAME}] Hết tiền API Claude - AI ngừng trả lời khách",
         "Tài khoản Anthropic (Claude API) đã hết số dư, mọi tin mới đều không trả lời được. "
         "Nạp tiền hoặc bật tự nạp tại https://console.anthropic.com/settings/billing",
     ),
     "auth": (
-        "[Zalo AI] Khóa API Claude không dùng được",
+        f"[{settings.PRODUCT_NAME}] Khóa API Claude không dùng được",
         "ANTHROPIC_API_KEY trong .env sai, hết hạn hoặc bị thu hồi. Tạo khóa mới tại "
         "https://console.anthropic.com/settings/keys rồi khởi động lại máy chủ.",
     ),
     "other": (
-        "[Zalo AI] AI tạm thời không trả lời được",
+        f"[{settings.PRODUCT_NAME}] AI tạm thời không trả lời được",
         "AI đã thử lại nhưng vẫn lỗi. Vui lòng kiểm tra API key hoặc liên hệ hỗ trợ.",
     ),
 }
@@ -130,7 +130,6 @@ def notify_llm_down(tenant_id: int, error: str, kind: str = "other") -> None:
 
     ``kind`` = billing means the Anthropic credit is used up: every reply fails until the
     owner tops up, so the mail says exactly that (09/12/2026)."""
-    from django.conf import settings
     from django.core.mail import send_mail
 
     from apps.accounts.models import User

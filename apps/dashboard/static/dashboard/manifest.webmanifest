@@ -1,0 +1,28 @@
+{
+  "name": "Zalova",
+  "short_name": "Zalova",
+  "lang": "vi",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "browser",
+  "theme_color": "#0b6bcb",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "icons/zalova-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/zalova-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/zalova-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
