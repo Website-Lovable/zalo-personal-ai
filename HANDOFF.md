@@ -1,44 +1,27 @@
-# BẢN BÀN GIAO — Zalova mua được bằng SePay ngay trên web (29/12/2026)
-Luồng nguồn: "Hoàn thiện Zalova end-to-end" | Trạng thái: PR nháp, CHỜ anh Sơn duyệt gộp.
-(Lịch sử bản bàn giao cũ nằm trong Git. Tiến độ chính thức: `PROGRESS.md`, `MASTER_ROADMAP.md`.)
+# BẢN BÀN GIAO — Affiliate, dùng thử, tặng gói, sổ doanh thu (30/12/2026)
+Trạng thái: PR nháp trên `claude/project-thread-u8h0sv`, CHỜ anh Sơn duyệt. Chưa gộp, chưa deploy.
+(Bản bàn giao cũ nằm trong Git. Tiến độ chính thức: `PROGRESS.md`, `MASTER_ROADMAP.md`.)
 
-## Mục tiêu
-Người lạ vào https://aitangtoc.com/kho-ung-dung/zalova/ phải xem được gói và trả tiền ngay
-bằng SePay (chuyển khoản QR) mà không phải chờ ai liên hệ.
+## Anh Sơn chốt 30/12
+Hoa hồng 10% tiền thực thu chưa VAT, mọi đơn trong 12 tháng đầu; chờ 14 ngày, chi ngày 15 tháng sau.
+Giá đã gồm VAT (mã đang trừ `BILLING_VAT_PERCENT=10`). Dùng thử chỉnh được trong quản trị.
+Số điện thoại bắt buộc khi đăng ký. Bật affiliate chỉ cần chủ ứng dụng xác nhận.
 
-## Đã xong (7 lỗi trong bản bàn giao 29/12 + 1 lỗi mới tìm thấy)
-1. Tên sản phẩm: mọi trang, email và thông báo nay gọi là **Zalova** (`settings.PRODUCT_NAME`,
-   `PRODUCT_NAME` trong `core.js`). Tiền tố email đổi từ `[Zalo AI]` sang `[Zalova]`.
-2. Điều khoản / Bảo mật: `LEGAL_PAGES_APPROVED` mặc định `true` (anh Sơn duyệt 29/12), hết nhãn
-   "bản dự thảo".
-3. Trang Bảo mật nói đúng cổng đang dùng: SePay đối soát chuyển khoản, nêu rõ không nhận và
-   không lưu thông tin đăng nhập ngân hàng / OTP / số thẻ. Mục OnePay chỉ hiện khi OnePay live.
-4. Bảng giá công khai hết câu "chúng tôi sẽ liên hệ để kích hoạt": `/api/auth/plans/` trả thêm
-   `sepay_payment`, giao diện hứa trả tiền ngay khi **một trong hai** cổng đang bật.
-5. Chống đơn trùng: mở lại cùng một đơn SePay chưa trả trong 24 giờ thì trả lại đúng đơn và
-   đúng mã QR cũ (`SEPAY_ORDER_REUSE_HOURS`), không đẻ thêm đơn pending.
-6. Thông tin liên hệ: mặc định là thông tin AIVA GROUP đã công khai trên aitangtoc.com
-   (hotline 0987 68 3080, địa chỉ Golden Field). `SUPPORT_EMAIL` vẫn trống — chờ anh Sơn.
-7. Đăng ký xong, kích hoạt email: gói đã chọn không còn bị mất — `/api/auth/register/verify/`
-   trả `requested_tier`, app mở thẳng "Gói và thanh toán" với gói đó.
-8. (Mới tìm thấy) Trang Thanh toán: khi OnePay chưa live, nút chuyển khoản thành nút chính và
-   danh sách "Phương thức thanh toán hỗ trợ" không còn liệt kê thẻ / Apple Pay / Google Pay là
-   thứ khách không dùng được. Khách chưa đăng nhập vào thẳng `#/checkout/pro` từ trang bán hàng
-   nay thấy một dòng giải thích thay vì ô đăng nhập trống không.
+## Đã làm
+- Một email / số điện thoại chỉ dùng thử một lần, kể cả sau khi xóa tài khoản (`TrialClaim`, chỉ lưu mã băm).
+- Giới hạn đăng ký: 30 tài khoản/giờ toàn hệ thống, 3 tài khoản/IP công khai/24 giờ.
+- Nâng gói giữa kỳ: ngày còn lại quy đổi theo giá. Một luật mua gói (`services.buy_state`).
+- Sổ doanh thu (`RevenueEntry`), xác nhận chuyển khoản tay, ghi thu tay, ghi hoàn tiền, tặng/thu hồi gói (`PlanGrant`).
+- Affiliate (`apps/affiliate`), tắt mặc định, bật ở Quản trị nền tảng › Thu tiền.
+- Migration: billing 0003–0007 (có chép dữ liệu cũ vào `TrialClaim` và sổ doanh thu), affiliate 0001.
 
-## Kiểm thử
-`ruff check .` và `ruff format --check .` sạch. `pytest`: **2054 passed, 2 skipped**, coverage
-94.61%. Thêm 8 test mới (`apps/billing/tests/test_sepay.py`, `apps/accounts/tests/test_signup.py`).
-Chụp lại giao diện thật ở 320 / 390 / 768 / 1440 px trên bản chạy cục bộ.
+## Khi deploy
+1. Sao lưu DB trước; chạy `migrate`.
+2. Đặt `TRUSTED_PROXY_COUNT` đúng sau Cloudflare Tunnel, nếu không giới hạn theo IP không có tác dụng.
+3. `ENCRYPTION_KEY` phải có (hồ sơ nhận tiền được mã hóa). Sửa `.env` bằng cách thêm, không ghi đè.
 
-## Anh Sơn chốt 29/12
-- Duyệt gộp PR này.
-- `SEPAY_ENABLED=true` trên máy thật: đã xác nhận.
-- `SUPPORT_EMAIL=theson1505@gmail.com` (đặt làm mặc định trong `config/settings/base.py`).
-
-## Chờ anh Sơn
-1. Triển khai bản đã gộp lên máy chạy appzalo.aitangtoc.com (CI không tự deploy kho này).
+## Chưa làm
+Link mời doanh nghiệp mới kèm sẵn gói tặng. Trang bán hàng aitangtoc.com chưa nhắc affiliate.
 
 ## Cần tránh
-- Không thử thanh toán bằng tiền thật để kiểm tra; dùng test hoặc tài khoản thử.
-- Chuỗi khách nhìn thấy phải lấy từ `settings.PRODUCT_NAME` / `PRODUCT_NAME`, đừng gõ tay tên sản phẩm.
+Không nhắc tên sản phẩm tham khảo trong mã/giao diện. Không bật affiliate hay thử tiền thật khi anh chưa đồng ý.

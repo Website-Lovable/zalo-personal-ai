@@ -36,6 +36,7 @@ function viewSettings() {
   const bizGroup = [
     ["#/settings/account", "Tài khoản & người dùng", "Thông tin của bạn, đổi mật khẩu, tổ chức và người dùng", "people"],
     ["#/plan", "Gói và thanh toán", "Gói hiện tại, so sánh gói, nâng cấp", "wallet"],
+    state.affiliateOn ? ["#/affiliate", "Giới thiệu bạn bè", "Mã giới thiệu, hoa hồng, hồ sơ nhận tiền", "people"] : null,
     can("owner") ? ["#/settings/kpi", "KPI và hiệu quả", "Đo hiệu quả trợ lý AI theo tuần", "chart"] : null,
     // Đợt C: mô tả đúng việc trang này làm được. Giao kênh cho từng nhân viên chưa có trong
     // ứng dụng (dữ liệu có, nhưng chưa khóa quyền theo kênh), nên không hứa ở đây.

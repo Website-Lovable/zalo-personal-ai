@@ -34,6 +34,7 @@ async function viewOperator() {
       return h("td", { "data-label": "Gói", class: "tier-cell" }, h("div", { class: "row" }, sel, save),
         t.trial && t.trial.active ? h("div", {}, chip("Dùng thử, còn " + t.trial.days_left + " ngày", "info")) : null,
         t.requested_tier ? h("div", {}, chip("Yêu cầu: " + ({ pro: "Pro", enterprise: "Enterprise" }[t.requested_tier] || t.requested_tier), "warn")) : null,
+        giftChip(t),
         t.self_signup ? h("div", { class: "muted small", text: "Tự đăng ký" }) : null);
     };
     // Disable = soft: users cannot log in and the AI stops replying, data and Zalo sessions are kept.
@@ -69,6 +70,7 @@ async function viewOperator() {
             : h("button", { class: "btn small", text: "Kích hoạt lại", "aria-label": "Kích hoạt lại " + t.name, onclick: () => setActive(t, true) }),
           h("button", { class: "btn small ghost", text: "Xem với tư cách khách", "aria-label": "Xem giao diện của " + t.name + " với tư cách khách", onclick: () => viewAs(t) }),
           h("a", { class: "btn small ghost", href: `#/operator/tenants/${t.id}/skills`, text: "Kỹ năng AI", "aria-label": "Kỹ năng AI của " + t.name })),
+        operatorMoneyButtons(t, viewOperator),
         h("details", { class: "danger-zone small", id: "danger-" + t.id },
           h("summary", { text: "Thao tác nguy hiểm" }),
           h("div", { class: "row" },
@@ -146,7 +148,7 @@ async function operatorPayments() {
     h("td", {}, h("span", { text: o.tenant_name }), h("div", { class: "muted small", text: "/" + o.tenant_slug + (o.created_by ? " · " + o.created_by : "") })),
     h("td", { text: (TIER_NAME[o.tier] || o.tier) + " · " + o.months + " tháng" }),
     h("td", { class: "num", text: fmtVND(o.amount_vnd) }),
-    h("td", {}, chip(...(PAY_STATUS[o.status] || [o.status, ""])), o.response_code && o.status !== "paid" ? h("div", { class: "muted small", text: "Mã " + o.response_code + (o.response_message ? ": " + o.response_message : "") }) : null),
+    h("td", {}, chip(...(PAY_STATUS[o.status] || [o.status, ""])), confirmOrderButton(o, viewOperator), o.response_code && o.status !== "paid" ? h("div", { class: "muted small", text: "Mã " + o.response_code + (o.response_message ? ": " + o.response_message : "") }) : null),
     h("td", { class: "mono small", text: o.provider_txn_no || "—" }),
     h("td", { class: "small", text: o.period_end ? new Date(o.period_end).toLocaleDateString("vi-VN") : "—" }));
   let seq = 0;
@@ -169,7 +171,7 @@ async function operatorPayments() {
   await load();
   return h("div", { class: "card stack", id: "op-payments" },
     h("h2", { text: "Thanh toán" }),
-    h("p", { class: "muted small", text: "Đơn thanh toán của tất cả tài khoản. Chỉ xem, không sửa. Hệ thống không lưu thông tin thẻ (thẻ nhập trên trang OnePay)." }),
+    h("p", { class: "muted small", text: "Đơn thanh toán của tất cả tài khoản. Đơn chưa trả có nút xác nhận tay khi bạn đã thấy tiền về. Hệ thống không lưu thông tin thẻ (thẻ nhập trên trang OnePay)." }),
     h("div", { class: "row" }, statusSel, h("div", { class: "grow" }, search)),
     summary, body);
 }
@@ -183,6 +185,7 @@ function operatorTabs(active) {
   const tab = (key, href, text) => h("a", { class: "btn small" + (active === key ? " primary" : " ghost"), href, "aria-current": active === key ? "page" : null, text });
   return h("div", { class: "row tabs", role: "tablist" },
     tab("tenants", "#/operator", "Khách hàng"),
+    tab("money", "#/operator/money", "Thu tiền"),
     tab("monitor", "#/operator/monitor", "Theo dõi"),
     tab("health", "#/operator/health", "Sức khỏe"));
 }

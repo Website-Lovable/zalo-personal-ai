@@ -32,11 +32,13 @@ const ROUTES = [
   [/^#\/settings\/aiva$/, viewSettingsAIVA],
   [/^#\/settings\/account$/, viewSettingsAccount],
   [/^#\/plan$/, viewPlan],
+  [/^#\/affiliate$/, viewAffiliate],
   [/^#\/settings\/staff$/, viewSettingsStaff],
   [/^#\/settings\/audit$/, viewSettingsAudit],
   [/^#\/settings\/kpi(?:\?week=(\d{4}-\d{2}-\d{2}))?$/, viewSettingsKPI],
   [/^#\/operator$/, viewOperator],
   [/^#\/operator\/health$/, viewOperatorHealth],
+  [/^#\/operator\/money$/, viewOperatorMoney],
   [/^#\/operator\/monitor(?:\?q=([^&]*))?$/, viewOperatorMonitor],
   [/^#\/health$/, viewHealth],
   [/^#\/settings\/alerts$/, viewSettingsAlerts],
@@ -104,6 +106,7 @@ async function boot() {
     let stats;
     [state.tenant, stats] = await Promise.all([api("/api/tenant/"), api("/api/dashboard/stats/")]);
     setStats(stats);
+    state.affiliateOn = await affiliateTerms().then((t) => !!t.enabled).catch(() => false);
   } catch (e) {
     state.me = null;
     if (e.status === 401 && publicRoute()) return;

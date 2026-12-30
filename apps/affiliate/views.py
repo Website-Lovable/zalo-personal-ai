@@ -5,7 +5,7 @@ import csv
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Q, Sum
 from django.http import HttpResponse
 from django.utils import timezone
 from drf_spectacular.openapi import OpenApiTypes
@@ -94,7 +94,7 @@ def _my_summary(request) -> dict:
         "code": row.code if row else "",
         "link": public_url(f"/app/?ref={row.code}#/register", request) if row else "",
         "invited": Referral.objects.filter(referrer=user).count(),
-        "bought": mine.values("tenant_name").annotate(n=Count("id")).count(),
+        "bought": mine.values("tenant_id", "tenant_name").distinct().order_by().count(),
         "pending_vnd": money["pending"] or 0,
         "paid_vnd": money["paid"] or 0,
         "last_paid_at": last.paid_at.isoformat() if last else None,

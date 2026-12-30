@@ -93,7 +93,7 @@ async function viewSettingsAccount() {
         h("div", { class: "row" }, h("strong", { text: tierLabel[plan.tier] || plan.tier }), chip(((catalog.plans.find((p) => p.code === plan.tier) || {}).price_label) || (plan.tier === "basic" ? "Miễn phí" : ""), plan.tier === "basic" ? "" : "ok"),
           plan.requested_tier && !online ? chip("Đã yêu cầu nâng cấp: " + (tierLabel[plan.requested_tier] || plan.requested_tier), "warn") : null),
         billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") }),
-          online && can("owner") && plan.tier !== "basic" ? h("a", { class: "btn small", style: "margin-left:8px", href: "#/checkout/" + plan.tier, text: "Gia hạn" }) : null) : null,
+          online && can("owner") && ["buy", "renew"].includes(((billing.offers || {})[plan.tier] || {}).state) ? h("a", { class: "btn small", style: "margin-left:8px", href: "#/checkout/" + plan.tier, text: "Gia hạn" }) : null) : null,
         h("div", { class: "bars", style: null }, Object.entries({ channels: "Kênh", users: "Người dùng", contacts: "Liên hệ", ai_turns_month: "Lượt AI/tháng" }).map(([k, lbl]) => usageBar(plan.usage[k] || 0, plan.limits["max_" + k], lbl)))),
       h("a", { class: "btn block primary", id: "plan-link", href: "#/plan", text: "Xem gói, nâng cấp và lịch sử thanh toán" }),
       users.results.length ? h("div", { class: "card" }, h("h2", { text: "Người dùng" }), h("div", { class: "list" }, users.results.map((u) => h("div", { class: "row small user-row" },
@@ -134,11 +134,13 @@ async function viewCheckout(tier) {
     const total = h("strong", { class: "plan-price", text: fmtVnd(plan.price_vnd) });
     months.addEventListener("change", () => { total.textContent = fmtVnd(plan.price_vnd * Number(months.value)); });
     const err = h("div", { class: "banner danger small hidden" });
+    const carried = ((billing.offers || {})[tier] || {}).carried_days || 0;
     const panel = h("div", { class: "stack" }, h("div", { class: "card stack" }, h("h2", { text: "Thông tin đơn hàng" }),
       h("dl", { class: "kv" },
         h("dt", { text: "Gói" }), h("dd", { text: plan.name + " · " + plan.price_label }),
         h("dt", { text: "Doanh nghiệp" }), h("dd", { text: state.tenant ? state.tenant.name : "" })),
       field("Thời hạn", months),
+      carried > 0 ? h("p", { class: "small", id: "carried-days" }, "Phần còn lại của gói đang dùng được quy đổi thành ", h("strong", { text: carried + " ngày " + plan.name }), ", cộng thêm vào thời hạn bạn mua.") : null,
       h("div", { class: "row spread" }, h("span", { class: "muted", text: "Số tiền thanh toán" }), total),
       err,
       onePayOk ? h("button", { class: "btn primary block", id: "pay-onepay", text: "Thanh toán qua OnePay" }) : null,

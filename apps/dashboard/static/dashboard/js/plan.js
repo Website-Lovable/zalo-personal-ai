@@ -22,7 +22,7 @@ function trialCard(billing, after) {
   if (t.active) return h("div", { class: "card stack", id: "trial-card" },
     h("h2", { text: "Bạn đang dùng thử gói " + t.tier_name }),
     h("p", {}, "Còn ", h("strong", { text: t.days_left + " ngày" }), ", đến hết ngày " + trialEnd(t) + "."),
-    h("p", { class: "muted small", text: TRIAL_PROMISE + " Mua gói trong lúc dùng thử thì những ngày còn lại được cộng thêm." }));
+    h("p", { class: "muted small", text: TRIAL_PROMISE + " Mua gói trong lúc dùng thử thì những ngày còn lại được cộng thêm (gói cao hơn thì quy đổi theo giá)." }));
   const btn = h("button", { class: "btn primary", id: "trial-start", text: "Dùng thử " + t.tier_name + " " + t.days + " ngày miễn phí" });
   btn.addEventListener("click", async () => {
     btn.disabled = true;
@@ -87,8 +87,10 @@ async function viewPlan() {
     const mine = catalog.plans.find((p) => p.code === plan.tier);
     const cards = catalog.plans.map((p) => {
       const idx = PLAN_ORDER.indexOf(p.code);
+      // The server says what may be bought (services.buy_state); the fallback is for an old reply.
+      const offer = (billing.offers || {})[p.code] || { state: idx > myIdx ? "buy" : "", carried_days: 0 };
       let action = null;
-      if (idx > myIdx && owner) {
+      if (offer.state === "buy" && owner) {
         if (online) action = h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: (onTrial && p.code === plan.tier ? "Mua gói " : "Nâng cấp lên ") + p.name });
         else {
           const requested = plan.requested_tier === p.code;
@@ -99,9 +101,11 @@ async function viewPlan() {
             catch (e) { toast(e.message, "error"); action.disabled = false; }
           });
         }
-      } else if (idx === myIdx && idx > 0 && owner && online) {
+      } else if (offer.state === "renew" && owner && online) {
         action = h("a", { class: "btn block", href: "#/checkout/" + p.code, text: "Gia hạn" });
       }
+      if (action && offer.carried_days > 0) action = h("div", { class: "stack-tight" }, action,
+        h("p", { class: "small muted", text: "Được cộng thêm " + offer.carried_days + " ngày từ gói đang dùng." }));
       return planCard(p, { badge: p.code === plan.tier ? (onTrial ? "Đang dùng thử" : "Gói hiện tại") : p.code === "pro" ? "Phổ biến" : null, badgeKind: p.code === plan.tier ? "ok" : "info", action });
     });
     const usage = state.quota ? quotaCard(state.quota) : null;
@@ -113,7 +117,8 @@ async function viewPlan() {
           plan.requested_tier
             ? chip((online ? "Bạn đã chọn gói " : "Đã yêu cầu nâng cấp: ") + (TIER_NAME[plan.requested_tier] || plan.requested_tier), "warn")
             : null),
-        billing.paid_until ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") })) : null,
+        billing.gift && billing.gift.active ? h("p", { class: "small", id: "plan-gift" }, chip("Gói được tặng", "info"), " " + (billing.gift.ends_at ? "Dùng đến hết ngày " + new Date(billing.gift.ends_at).toLocaleDateString("vi-VN") + "." : "Không thời hạn.")) : null,
+        billing.paid_until && !(billing.gift && billing.gift.active) ? h("p", { class: "small" }, h("span", { class: "muted", text: "Có hiệu lực đến: " }), h("strong", { text: new Date(billing.paid_until).toLocaleDateString("vi-VN") })) : null,
         // Said once, plainly: the plan is the whole bill. Cost per AI call is the platform's
         // own supplier cost and is not charged on (UI review 23/12, "hai cách tính tiền").
         h("p", { class: "small", id: "plan-is-all-you-pay", text: "Giá gói là toàn bộ số tiền bạn trả hằng tháng. Không tính thêm theo số tin nhắn, số lượt AI trả lời hay số lượt dùng kỹ năng." }),
