@@ -7,6 +7,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from apps.channels.models import Channel
 from apps.gifts.models import GiftItem, GiftPost, GiftPostItem, GiftProgram
 from apps.gifts.rotation import week_start
 from apps.groups.models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
@@ -168,3 +169,19 @@ def test_nut_duyet_qua_chi_sang_khi_co_bai_de_duyet(ui, owner, owner_without_gif
     expect(page2.get_by_role("button", name="Duyệt 3 bài tuần sau")).to_be_enabled()
     expect(page2.get_by_role("button", name="Soạn lịch tuần sau")).to_be_disabled()
     assert page.js_errors == [] and page2.js_errors == []
+
+
+def test_nhom_hien_nhan_vai_tro_nick(ui, owner):
+    """Nhãn "Nick quản trị"/"Nick trợ lý (khách)" phải thấy ở trang Nhóm như các trang khác
+    (Kênh Zalo, Liên hệ, Hội thoại) — bị rớt mất khi gộp nhánh máy live (PR #105)."""
+    Channel.objects.filter(tenant=owner.tenant).update(
+        config={"speak_as": "consultant", "zalo_display_name": "Tro Ly Sonai"}
+    )
+    page = ui(owner)
+    page.goto(page.base + "#/groups")
+    _tabs(page).nth(1).click()
+    row = page.locator("details.group-row").first
+    expect(row).to_be_visible()
+    row.locator("summary").click()  # the nick label sits in the row's body, open by clicking it
+    expect(row.get_by_text("Nick trợ lý (khách)")).to_be_visible()
+    assert page.js_errors == []
