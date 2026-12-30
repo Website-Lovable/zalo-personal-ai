@@ -136,6 +136,7 @@ urlpatterns = [
     path("zalo_verifier<str:code>.html", zalo_site_verification, name="zalo-site-verification"),
     path("api/auth/", include(auth_urlpatterns)),
     path("api/billing/", include("apps.billing.urls")),
+    path("api/affiliate/", include("apps.affiliate.urls")),
     path("api/kpi/", include("apps.kpi.urls")),
     path("api/ops/", include("apps.ops.urls")),
     path("api/ai/profile/", OwnerProfileView.as_view(), name="ai-profile"),

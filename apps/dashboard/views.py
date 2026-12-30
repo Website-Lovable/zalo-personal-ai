@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
+from apps.billing.platform import affiliate_enabled, trial_days
 from apps.billing.services import sepay_available
 from common.audit import log_action
 from common.limits import TIER_DISPLAY, feature_state, format_vnd, has_feature, plan_catalog
@@ -218,6 +219,8 @@ UI_PAGES = (
     "groups",
     "analytics",
     "settings",
+    "affiliate",
+    "operator-money",
     "ai-settings",
     "account",
     "plan",
@@ -286,7 +289,9 @@ def _public_page(request, template: str, **extra):
         "company_address": settings.COMPANY_ADDRESS,
         "support_email": settings.SUPPORT_EMAIL,
         "support_phone": settings.SUPPORT_PHONE,
-        "trial_days": settings.SIGNUP_TRIAL_DAYS,
+        "trial_days": trial_days(),
+        "affiliate_enabled": affiliate_enabled(),
+        "affiliate_cookie_days": settings.AFFILIATE_COOKIE_DAYS,
         "trial_tier": settings.SIGNUP_TRIAL_TIER,
         "trial_tier_name": TIER_DISPLAY[settings.SIGNUP_TRIAL_TIER],
         **extra,

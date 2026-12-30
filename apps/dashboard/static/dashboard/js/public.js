@@ -182,11 +182,12 @@ async function viewPricing() {
   let cfg;
   try { cfg = await loadPlans(); } catch (e) { mount(h("div", { class: "login" }, h("div", { class: "card stack" }, h("h1", { text: "Bảng giá" }), h("p", { class: "muted", text: "Không tải được bảng giá. Vui lòng thử lại." }), backToLogin()))); return; }
   const myTier = state.tenant ? state.tenant.subscription_tier : null;
-  const rank = { basic: 0, pro: 1, enterprise: 2 };
+  // Logged in: the server's one buy rule decides which button shows (services.buy_state).
+  const offers = state.me ? ((await api("/api/billing/status/").catch(() => null)) || {}).offers || {} : {};
   const cards = cfg.plans.map((p) => planCard(p, {
     badge: p.code === "pro" ? "Phổ biến" : myTier === p.code ? "Gói hiện tại" : null,
     action: state.me
-      ? (p.code !== "basic" && rank[p.code] >= (rank[myTier] || 0) && can("owner") ? h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: myTier === p.code ? "Gia hạn" : "Nâng cấp ngay" }) : null)
+      ? (["buy", "renew"].includes((offers[p.code] || {}).state) && can("owner") ? h("a", { class: "btn block primary", href: "#/checkout/" + p.code, text: offers[p.code].state === "renew" ? "Gia hạn" : "Nâng cấp ngay" }) : null)
       : cfg.signup_enabled
       ? h("a", { class: "btn block" + (p.code === "basic" ? " primary" : ""), href: "#/register?plan=" + p.code, text: p.code === "basic" ? "Dùng miễn phí" : "Đăng ký " + p.name })
       : null,
@@ -234,18 +235,21 @@ async function viewRegister(planCode) {
 
   const fullName = h("input", { id: "su_name", autocomplete: "name", required: true, maxlength: "150", placeholder: "Nguyễn Văn A" });
   const email = h("input", { id: "su_email", type: "email", autocomplete: "email", required: true, placeholder: "ten@congty.vn" });
-  const phone = h("input", { id: "su_phone", type: "tel", autocomplete: "tel", placeholder: "0901 234 567 (không bắt buộc)" });
+  const phone = h("input", { id: "su_phone", type: "tel", autocomplete: "tel", required: true, placeholder: "0901 234 567" });
   const company = h("input", { id: "su_company", autocomplete: "organization", required: true, maxlength: "255", placeholder: "VD: Cửa hàng Hoa Mai" });
   const user = h("input", { id: "su_username", autocomplete: "username", required: true, maxlength: "150", pattern: "[A-Za-z0-9_.@+\\-]+", placeholder: "Không dấu, không dấu cách" });
   const pass = h("input", { id: "su_password", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
   const pass2 = h("input", { id: "su_password2", type: "password", autocomplete: "new-password", required: true, minlength: "8" });
   const terms = h("input", { id: "su_terms", type: "checkbox", required: true });
+  const ref = h("input", { id: "su_ref", autocomplete: "off", maxlength: "7", value: storedRef(), placeholder: "7 ký tự" });
+  const refField = h("div", { class: storedRef() ? "" : "hidden" }, field("Mã giới thiệu, nếu có", ref));
+  affiliateTerms().then((t) => refField.classList.toggle("hidden", !t.enabled)).catch(() => {});
   const err = h("div", { class: "banner danger small hidden" });
   const btn = h("button", { class: "btn primary block", type: "submit", text: "Tạo tài khoản" });
   const form = h("form", { class: "stack", novalidate: false },
     h("h2", { text: "2. Thông tin của bạn" }),
     field("Họ và tên", fullName), field("Email (để kích hoạt tài khoản)", email), field("Số điện thoại", phone),
-    field("Tên doanh nghiệp / cửa hàng", company), field("Tên đăng nhập", user),
+    field("Tên doanh nghiệp / cửa hàng", company), field("Tên đăng nhập", user), refField,
     pwField("Mật khẩu (tối thiểu 8 ký tự)", pass), pwField("Nhập lại mật khẩu", pass2),
     h("label", { class: "check" }, terms, h("span", {}, "Tôi đồng ý với ", h("a", { href: "/dieu-khoan/", target: "_blank", rel: "noopener", text: "Điều khoản sử dụng" }), " và ", h("a", { href: "/bao-mat/", target: "_blank", rel: "noopener", text: "Chính sách bảo mật" }), ".")),
     err, btn);
@@ -258,7 +262,7 @@ async function viewRegister(planCode) {
       const data = await postPublic("/api/auth/register/", {
         full_name: fullName.value.trim(), email: email.value.trim(), phone: phone.value.trim(),
         tenant_name: company.value.trim(), username: user.value.trim(), password: pass.value,
-        plan: chosen, accept_terms: terms.checked,
+        plan: chosen, accept_terms: terms.checked, ref: ref.value.trim(),
       });
       if (!data.verification_required) {
         state.access = data.access; state.refresh = data.refresh; store.set("zai.refresh", data.refresh);

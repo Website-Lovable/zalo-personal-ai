@@ -351,7 +351,7 @@ const NAV = [
   { href: "#/health", name: "Sức khỏe hệ thống", icon: "pulse", match: /^#\/health/, desktop: true, min: "admin" },
   { href: "#/settings", name: "Cài đặt", icon: "gear", match: /^#\/(settings|start|help|plan)/, desktop: true },
   { href: "#/operator", name: "Quản trị nền tảng", icon: "shield", match: /^#\/operator/, desktop: true, staff: true },
-  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|health|settings|start|help|plan|operator)/, mobile: true },
+  { href: "#/more", name: "Thêm", icon: "more", match: /^#\/(more|leads|library|channels|groups|analytics|health|settings|start|help|plan|operator|affiliate)/, mobile: true },
 ];
 // `staff` items (the platform operator area) are only for platform staff, never for a tenant.
 const navItems = () => NAV.filter((item) => (!item.min || can(item.min)) && (!item.staff || (state.me && state.me.is_staff)));

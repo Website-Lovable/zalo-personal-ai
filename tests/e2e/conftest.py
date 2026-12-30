@@ -34,6 +34,7 @@ class Stack:
                 "username": username,
                 "email": f"{username}@example.com",
                 "password": password,
+                "phone": "0901234567",
                 "accept_terms": True,
             },
             format="json",

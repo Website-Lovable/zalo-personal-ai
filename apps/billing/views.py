@@ -77,8 +77,15 @@ class CheckoutSerializer(serializers.Serializer):
     tier = serializers.ChoiceField(choices=PAID_TIERS)
     months = serializers.IntegerField(default=1, min_value=1, max_value=36)
     provider = serializers.ChoiceField(
-        choices=PaymentOrder.Provider.choices, default=PaymentOrder.Provider.ONEPAY
+        # A customer can only pay through a gateway; "manual" is the operator's own record.
+        choices=[PaymentOrder.Provider.ONEPAY, PaymentOrder.Provider.SEPAY],
+        default=PaymentOrder.Provider.ONEPAY,
     )
+
+
+def _gift_state(tenant, info: dict) -> dict:
+    active = bool(info.get("gift") and info.get("plan") == tenant.subscription_tier)
+    return {"active": active, "ends_at": info.get("paid_until") if active else None}
 
 
 class BillingStatusView(APIView):
@@ -107,6 +114,8 @@ class BillingStatusView(APIView):
                 else None,
                 "grace_days": settings.BILLING_GRACE_DAYS,
                 "trial": trial.state(tenant),
+                "offers": services.offers(tenant),
+                "gift": _gift_state(tenant, info),
                 "ai_turns": ai_usage.state(tenant),
             }
         )

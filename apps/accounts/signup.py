@@ -15,7 +15,9 @@ OnePay) and the tier switches on payment; otherwise the operator switches it aft
 """
 
 import hashlib
+import ipaddress
 import logging
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import password_validation
@@ -27,16 +29,20 @@ from django.utils.text import slugify
 from drf_spectacular.openapi import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, serializers
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, Throttled, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.affiliate.services import attribute_signup
+from apps.billing.platform import trial_days
 from apps.billing.services import sepay_available
 from apps.billing.trial import start_for_new_signup
-from common.audit import log_action
+from apps.billing.trial_claims import normalize_phone
+from common.audit import client_ip, log_action
 from common.limits import PAID_TIERS, TIER_DISPLAY, plan_catalog
+from common.models import AuditLog
 from common.tenancy import get_request_tenant
 
 from .models import Tenant, User
@@ -144,6 +150,47 @@ def _notify_upgrade(tenant, user, tier: str, origin: str) -> bool:
     )
 
 
+# --- Abuse limits -----------------------------------------------------------------------
+
+
+def signup_blocked_reason(request) -> str:
+    """Why no further account may be created right now ("" = go ahead).
+
+    Counts accounts actually created (DRF's throttle only counts requests, per address).
+    Two caps: all self-signups in the last hour, and accounts from one address in 24 hours.
+    The second needs a public address: behind a proxy that is not configured
+    (TRUSTED_PROXY_COUNT) everyone shows up as one private IP, and capping that would close
+    signup for every customer at once.
+    """
+    now = timezone.now()
+    cap = settings.SIGNUP_MAX_PER_HOUR
+    if cap > 0:
+        recent = Tenant.objects.filter(
+            created_at__gte=now - timedelta(hours=1), settings__signup__source="self_signup"
+        ).count()
+        if recent >= cap:
+            return "Đang có quá nhiều lượt đăng ký. Vui lòng thử lại sau một giờ."
+    cap = settings.SIGNUP_MAX_PER_IP_PER_DAY
+    ip = client_ip(request)
+    if cap > 0 and ip and _is_public_ip(ip):
+        made = AuditLog.objects.filter(
+            action="tenant.registered", ip_address=ip, timestamp__gte=now - timedelta(hours=24)
+        ).count()
+        if made >= cap:
+            return (
+                "Mạng này đã tạo đủ số tài khoản cho phép trong 24 giờ. "
+                "Vui lòng thử lại vào ngày mai hoặc liên hệ chúng tôi."
+            )
+    return ""
+
+
+def _is_public_ip(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value).is_global
+    except ValueError:
+        return False
+
+
 # --- Serializers -------------------------------------------------------------------------
 
 
@@ -160,13 +207,21 @@ class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
     phone = serializers.RegexField(
         r"^\+?[0-9 .-]{8,20}\Z",
-        required=False,
-        allow_blank=True,
-        error_messages={"invalid": "Số điện thoại không hợp lệ."},
+        error_messages={
+            "invalid": "Số điện thoại không hợp lệ.",
+            "required": "Vui lòng nhập số điện thoại.",
+            "blank": "Vui lòng nhập số điện thoại.",
+        },
     )
+    ref = serializers.CharField(max_length=20, required=False, allow_blank=True)
     password = serializers.CharField(write_only=True, min_length=8, max_length=128)
     plan = serializers.ChoiceField(choices=TIER_CODES, default="basic")
     accept_terms = serializers.BooleanField()
+
+    def validate_phone(self, value):
+        if not normalize_phone(value):
+            raise serializers.ValidationError("Số điện thoại không hợp lệ.")
+        return value
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -225,13 +280,15 @@ class RegisterSerializer(serializers.Serializer):
             email=validated_data["email"],
             first_name=first[:150],
             last_name=last[:150],
-            phone=validated_data.get("phone", "").strip(),
+            phone=validated_data["phone"].strip(),
             tenant=tenant,
             role=User.Role.OWNER,
             is_active=not verify,
         )
         user.set_password(validated_data["password"])
         user.save()
+        # A wrong or old referral code never blocks a signup, it just credits nobody.
+        attribute_signup(tenant, user, validated_data.get("ref", ""))
         log_action(
             "tenant.registered",
             tenant=tenant,
@@ -338,7 +395,7 @@ class PlansView(APIView):
                 "sepay_payment": sepay_available(None)[0],
                 "plans": plan_catalog(),
                 "trial": {
-                    "days": settings.SIGNUP_TRIAL_DAYS,
+                    "days": trial_days(),
                     "tier": settings.SIGNUP_TRIAL_TIER,
                     "tier_name": TIER_DISPLAY[settings.SIGNUP_TRIAL_TIER],
                 },
@@ -359,6 +416,8 @@ class RegisterView(generics.CreateAPIView):
         # Closed by default: tenants are created by the operator, users join by invitation.
         if not settings.SELF_SIGNUP_ENABLED:
             raise NotFound()
+        if reason := signup_blocked_reason(request):
+            raise Throttled(detail=reason)
         return super().create(request, *args, **kwargs)
 
 

@@ -10,6 +10,7 @@ Plan period state lives in tenant.settings["billing"]:
     sandbox       the last payment came from the OnePay test gateway
     reminded_for  paid_until value the renewal reminder was already sent for
     trial, trial_started_at   the running period is a free trial (see trial.py)
+    gift          True while the running plan was given free by the operator (see grants.py)
 """
 
 from __future__ import annotations
@@ -28,9 +29,9 @@ from common.audit import log_action
 from common.limits import PAID_TIERS, TIER_DISPLAY, format_vnd, price_vnd
 from common.models import DataOrigin
 
-from . import onepay
+from . import grants, ledger, onepay
 from . import sepay as sepay_gateway
-from .models import PaymentOrder
+from .models import PaymentOrder, PlanGrant, RevenueEntry
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,65 @@ def online_payment_available(tenant) -> tuple[bool, str]:
     return True, ""
 
 
+# --- One rule for "may this tenant buy this plan" ---------------------------------------
+# The server and every button in the UI (billing status -> "offers") read the same answer.
+
+BUY, RENEW, LOWER, NO_EXPIRY = "buy", "renew", "lower", "no_expiry"
+
+
+def buy_state(tenant, tier: str, now=None) -> str:
+    """BUY, RENEW, LOWER (a smaller plan than the running one) or NO_EXPIRY (the running plan
+    was set by the operator without an end date: there is nothing to renew)."""
+    current = tenant.subscription_tier
+    if current == Tenant.Tier.BASIC:
+        return BUY
+    info = billing_info(tenant)
+    until = _parse(info.get("paid_until"))
+    rank, mine = TIER_RANK.get(tier, 0), TIER_RANK.get(current, 0)
+    if info.get("trial"):
+        return BUY  # a trial never blocks buying any plan
+    if not info.get("auto_expire"):
+        if info.get("gift"):  # open-ended gift: the same plan may be bought, and becomes paid
+            return BUY if rank >= mine else LOWER
+        return BUY if rank > mine else NO_EXPIRY if rank == mine else LOWER
+    if until is None or until <= (now or timezone.now()):
+        return BUY
+    return BUY if rank > mine else RENEW if rank == mine else LOWER
+
+
+def carried_days(tenant, tier: str, now=None) -> int:
+    """Extra days of ``tier`` for what is left of another plan, by the ratio of list prices.
+
+    Same plan: 0, the new months are simply added after the running ones. A gift is not money,
+    so nothing is carried. Trial days are free, so they are never worth more than 1:1."""
+    now = now or timezone.now()
+    info = billing_info(tenant)
+    old = tenant.subscription_tier
+    until = _parse(info.get("paid_until"))
+    if old == tier or info.get("gift") or info.get("plan") != old:
+        return 0
+    if not (info.get("auto_expire") and until and until > now):
+        return 0
+    old_price, new_price = price_vnd(old), price_vnd(tier)
+    if old_price <= 0 or new_price <= 0:
+        return 0
+    ratio = old_price / new_price
+    if info.get("trial"):
+        ratio = min(1.0, ratio)
+    return int((until - now).total_seconds() * ratio // 86400)
+
+
+def offers(tenant) -> dict:
+    now = timezone.now()
+    return {
+        tier: {
+            "state": buy_state(tenant, tier, now),
+            "carried_days": carried_days(tenant, tier, now),
+        }
+        for tier in PAID_TIERS
+    }
+
+
 def _new_order_code() -> str:
     alphabet = string.ascii_uppercase + string.digits
     stamp = timezone.localtime().strftime("%y%m%d%H%M")
@@ -101,12 +161,12 @@ def _validate_order(tenant, tier: str, months: int) -> int:
     if months not in settings.BILLING_MONTH_OPTIONS:
         raise CheckoutError("Số tháng không hợp lệ.")
     current = tenant.subscription_tier
-    until = paid_until(tenant)
-    on_trial = bool(billing_info(tenant).get("trial"))  # a trial never blocks buying any plan
-    active_paid = until is not None and until > timezone.now() and not on_trial
-    if TIER_RANK.get(tier, 0) < TIER_RANK.get(current, 0) and (
-        active_paid or not billing_info(tenant).get("auto_expire")
-    ):
+    state = buy_state(tenant, tier)
+    if state == NO_EXPIRY:
+        raise CheckoutError(
+            f"Gói {TIER_DISPLAY[tier]} của bạn đang dùng không có ngày hết hạn, chưa cần mua thêm."
+        )
+    if state == LOWER:
         raise CheckoutError(
             f"Bạn đang dùng gói {TIER_DISPLAY.get(current, current)}, cao hơn gói "
             f"{TIER_DISPLAY[tier]}. Vui lòng liên hệ chúng tôi nếu muốn đổi gói."
@@ -274,6 +334,7 @@ def settle(params: dict, via: str) -> tuple[bool, PaymentOrder | None]:
             order.paid_at = timezone.now()
             order.response_message = onepay.response_message("0")
             _activate_plan(order)
+            ledger.record_payment(order)
         else:
             order.status = PaymentOrder.Status.FAILED
             order.response_message = (
@@ -348,6 +409,7 @@ def settle_sepay(payload: dict) -> tuple[bool, PaymentOrder | None]:
             order.response_message = "Đã nhận chuyển khoản qua SePay."
             order.provider_txn_no = sepay_txn_id[:40]
             _activate_plan(order)
+            ledger.record_payment(order)
         else:
             order.status = PaymentOrder.Status.FAILED
             order.response_message = (
@@ -382,7 +444,8 @@ def _activate_plan(order: PaymentOrder) -> None:
     until = _parse(info.get("paid_until"))
     same_tier_running = tenant.subscription_tier == order.tier and until is not None and until > now
     start = until if same_tier_running else now
-    end = start + timedelta(days=settings.BILLING_PERIOD_DAYS * order.months)
+    bonus = carried_days(tenant, order.tier, now)
+    end = start + timedelta(days=settings.BILLING_PERIOD_DAYS * order.months + bonus)
     old_tier = tenant.subscription_tier
     tenant.subscription_tier = order.tier
     info.update(
@@ -390,6 +453,7 @@ def _activate_plan(order: PaymentOrder) -> None:
         paid_until=end.isoformat(),
         auto_expire=True,
         trial=False,
+        gift=False,
         last_order=order.order_code,
         sandbox=order.sandbox,
         reminded_for=None,
@@ -411,8 +475,75 @@ def _activate_plan(order: PaymentOrder) -> None:
             "paid_until": end.isoformat(),
             "order": order.order_code,
             "sandbox": order.sandbox,
+            "carried_days": bonus,
         },
     )
+    grants.close_open(tenant, PlanGrant.EndReason.BOUGHT)
+
+
+# --- Manual confirmation (operator) -----------------------------------------------------
+
+
+def confirm_manually(
+    order_code: str, *, actor, note: str, amount_vnd: int | None = None, request=None
+) -> PaymentOrder:
+    """The operator saw the money: mark the order paid and switch the plan on."""
+    with transaction.atomic():
+        order = (
+            PaymentOrder.objects.select_for_update()
+            .select_related("tenant")
+            .filter(order_code=order_code)
+            .first()
+        )
+        if order is None:
+            raise CheckoutError("Không tìm thấy đơn thanh toán.")
+        if order.status == PaymentOrder.Status.PAID:
+            raise CheckoutError("Đơn này đã được ghi nhận thanh toán rồi.")
+        order.status = PaymentOrder.Status.PAID
+        order.paid_at = timezone.now()
+        order.confirmed_via = "manual"
+        order.response_message = "Đã xác nhận thủ công."
+        _activate_plan(order)
+        ledger.record_payment(
+            order, amount_vnd=amount_vnd, method=RevenueEntry.Method.MANUAL, actor=actor, note=note
+        )
+        order.save()
+        log_action(
+            "billing.order_confirmed_manually",
+            tenant=order.tenant,
+            user=actor,
+            obj=order,
+            changes={
+                "amount_vnd": order.amount_vnd if amount_vnd is None else amount_vnd,
+                "tier": order.tier,
+                "months": order.months,
+                "note": note,
+            },
+            request=request,
+        )
+        transaction.on_commit(lambda: _notify_paid(order.pk))
+    return order
+
+
+def record_manual_payment(
+    tenant, *, tier: str, months: int, amount_vnd: int, note: str, actor, request=None
+) -> PaymentOrder:
+    """Money received outside any checkout (bank transfer, cash, contract)."""
+    if tier not in PAID_TIERS:
+        raise CheckoutError("Gói không hợp lệ.")
+    with transaction.atomic():
+        order = PaymentOrder.objects.create(
+            tenant=tenant,
+            data_origin=DataOrigin.REAL,
+            order_code=_new_order_code(),
+            provider=PaymentOrder.Provider.MANUAL,
+            sandbox=False,
+            tier=tier,
+            months=months,
+            amount_vnd=amount_vnd,
+            created_by=actor,
+        )
+        return confirm_manually(order.order_code, actor=actor, note=note, request=request)
 
 
 # --- E-mails -----------------------------------------------------------------------------
@@ -495,16 +626,18 @@ def expire_paid_plans(now=None) -> dict:
         if not (info.get("auto_expire") and until) or tenant.subscription_tier != info.get("plan"):
             continue  # tier set by the operator by hand: never touch it
         trial = bool(info.get("trial"))
-        # Grace days are for customers who paid; a trial ends on the day it said it would.
-        if now >= until + (timedelta(0) if trial else grace):
+        gift = bool(info.get("gift"))
+        # Grace days are for customers who paid; a trial or gift ends on the day it said.
+        if now >= until + (timedelta(0) if trial or gift else grace):
             with transaction.atomic():
                 locked = Tenant.objects.select_for_update().get(pk=tenant.pk)
                 info = billing_info(locked)
                 old = locked.subscription_tier
                 locked.subscription_tier = Tenant.Tier.BASIC
-                info.update(auto_expire=False, trial=False, expired_at=now.isoformat())
+                info.update(auto_expire=False, trial=False, gift=False, expired_at=now.isoformat())
                 locked.settings = {**(locked.settings or {}), "billing": info}
                 locked.save(update_fields=["subscription_tier", "settings", "updated_at"])
+                grants.close_open(locked, PlanGrant.EndReason.EXPIRED)
                 log_action(
                     "tenant.trial_ended" if trial else "tenant.plan_expired",
                     tenant=locked,
@@ -512,7 +645,11 @@ def expire_paid_plans(now=None) -> dict:
                     changes={"from": old, "to": "basic", "paid_until": until.isoformat()},
                 )
             _send(
-                "Đã hết thời gian dùng thử" if trial else "Gói dịch vụ đã hết hạn",
+                "Đã hết thời gian dùng thử"
+                if trial
+                else "Gói được tặng đã hết hạn"
+                if gift
+                else "Gói dịch vụ đã hết hạn",
                 [
                     f"Thời gian dùng thử gói {TIER_DISPLAY.get(old, old)} của {tenant.name} đã "
                     "kết thúc. Bạn không bị trừ tiền và đang ở gói Base miễn phí."
@@ -533,7 +670,11 @@ def expire_paid_plans(now=None) -> dict:
             tier_name = TIER_DISPLAY.get(tenant.subscription_tier, "")
             day = timezone.localtime(until).strftime("%d/%m/%Y")
             _send(
-                "Sắp hết thời gian dùng thử" if trial else "Gói dịch vụ sắp hết hạn",
+                "Sắp hết thời gian dùng thử"
+                if trial
+                else "Gói được tặng sắp hết hạn"
+                if gift
+                else "Gói dịch vụ sắp hết hạn",
                 [
                     f"Thời gian dùng thử gói {tier_name} của {tenant.name} kết thúc ngày {day}. "
                     "Sau ngày đó tài khoản tự về gói Base miễn phí, không trừ tiền, không mất "

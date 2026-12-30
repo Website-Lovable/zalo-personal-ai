@@ -22,6 +22,8 @@ from apps.accounts.models import Tenant
 from common.audit import log_action
 from common.limits import TIER_DISPLAY
 
+from . import platform, trial_claims
+
 
 class TrialNotAvailable(Exception):
     """Shown to the owner as is (Vietnamese)."""
@@ -31,12 +33,14 @@ def _unavailable_reason(tenant) -> str:
     from .services import billing_info
 
     info = billing_info(tenant)
-    if settings.SIGNUP_TRIAL_DAYS <= 0:
+    if platform.trial_days() <= 0:
         return "Hiện chưa có chương trình dùng thử."
     if info.get("trial_started_at"):
         return "Mỗi tài khoản chỉ được dùng thử một lần."
     if info.get("last_order") or tenant.subscription_tier != Tenant.Tier.BASIC:
         return "Chỉ tài khoản đang ở gói Base và chưa từng trả phí mới được dùng thử."
+    if trial_claims.already_claimed(tenant):
+        return "Email hoặc số điện thoại này đã được dùng thử trước đây."
     return ""
 
 
@@ -64,7 +68,7 @@ def state(tenant) -> dict:
     return {
         "active": active,
         "available": not _unavailable_reason(tenant),
-        "days": settings.SIGNUP_TRIAL_DAYS,
+        "days": platform.trial_days(),
         "tier": tier,
         "tier_name": TIER_DISPLAY.get(tier, tier),
         "ends_at": until.isoformat() if until else None,
@@ -82,19 +86,22 @@ def start(tenant, *, user=None, request=None, origin: str = "account") -> Tenant
         if reason:
             raise TrialNotAvailable(reason)
         now = timezone.now()
-        until = now + timedelta(days=settings.SIGNUP_TRIAL_DAYS)
+        days = platform.trial_days()
+        until = now + timedelta(days=days)
         info = billing_info(locked)
         info.update(
             plan=settings.SIGNUP_TRIAL_TIER,
             paid_until=until.isoformat(),
             auto_expire=True,
             trial=True,
+            gift=False,
             trial_started_at=now.isoformat(),
             reminded_for=None,
         )
         locked.subscription_tier = settings.SIGNUP_TRIAL_TIER
         locked.settings = {**(locked.settings or {}), "billing": info}
         locked.save(update_fields=["subscription_tier", "settings", "updated_at"])
+        trial_claims.record(locked)
         log_action(
             "tenant.trial_started",
             tenant=locked,
@@ -102,7 +109,7 @@ def start(tenant, *, user=None, request=None, origin: str = "account") -> Tenant
             obj=locked,
             changes={
                 "tier": settings.SIGNUP_TRIAL_TIER,
-                "days": settings.SIGNUP_TRIAL_DAYS,
+                "days": days,
                 "ends_at": until.isoformat(),
                 "origin": origin,
             },

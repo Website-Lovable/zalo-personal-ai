@@ -17,6 +17,7 @@ SIGNUP = {
     "username": "Phuongdongaiva",
     "email": "phuong@example.com",
     "password": "S3cure-pass-99",
+    "phone": "0901234567",
     "accept_terms": True,
 }
 

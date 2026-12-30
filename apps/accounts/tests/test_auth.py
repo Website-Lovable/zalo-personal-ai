@@ -18,6 +18,7 @@ def test_register_creates_tenant_and_owner():
             "username": "boss",
             "email": "boss@example.com",
             "password": "Very-strong-pass-1",
+            "phone": "0901234567",
             "accept_terms": True,
         },
         format="json",
@@ -38,6 +39,7 @@ def test_register_slug_is_unique_and_username_checked():
         "username": "u1",
         "email": "u1@example.com",
         "password": "Very-strong-pass-1",
+        "phone": "0901234567",
         "accept_terms": True,
     }
     assert client.post("/api/auth/register/", payload, format="json").status_code == 201
@@ -56,6 +58,7 @@ def test_register_rejects_weak_password():
             "username": "weak",
             "email": "weak@example.com",
             "password": "12345678",
+            "phone": "0901234567",
             "accept_terms": True,
         },
         format="json",
