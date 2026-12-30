@@ -1,6 +1,13 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from apps.billing.operator_views import (
+    OperatorConfirmPaymentView,
+    OperatorGrantView,
+    OperatorManualPaymentView,
+    OperatorRevenueExportView,
+    OperatorRevenueView,
+)
 from apps.billing.views import OperatorPaymentsView
 
 from . import password_reset, profile, signup, views
@@ -55,5 +62,26 @@ urlpatterns = [
         name="operator-impersonate-exit",
     ),
     path("operator/payments/", OperatorPaymentsView.as_view(), name="operator-payments"),
+    path(
+        "operator/payments/<str:order_code>/confirm/",
+        OperatorConfirmPaymentView.as_view(),
+        name="operator-payment-confirm",
+    ),
+    path(
+        "operator/tenants/<int:pk>/grant/",
+        OperatorGrantView.as_view(),
+        name="operator-tenant-grant",
+    ),
+    path(
+        "operator/tenants/<int:pk>/payments/",
+        OperatorManualPaymentView.as_view(),
+        name="operator-tenant-payment",
+    ),
+    path("operator/revenue/", OperatorRevenueView.as_view(), name="operator-revenue"),
+    path(
+        "operator/revenue/export/",
+        OperatorRevenueExportView.as_view(),
+        name="operator-revenue-export",
+    ),
     *router.urls,
 ]

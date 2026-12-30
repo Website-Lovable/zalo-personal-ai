@@ -18,6 +18,7 @@ class PaymentOrder(TenantScopedModel):
     class Provider(models.TextChoices):
         ONEPAY = "onepay", "OnePay"
         SEPAY = "sepay", "SePay (chuyển khoản ACB)"
+        MANUAL = "manual", "Ghi nhận tay"
 
     order_code = models.CharField(max_length=40, unique=True)  # vpc_MerchTxnRef / SePay content
     provider = models.CharField(max_length=20, choices=Provider.choices, default=Provider.ONEPAY)
@@ -37,7 +38,7 @@ class PaymentOrder(TenantScopedModel):
     response_code = models.CharField(max_length=10, blank=True)
     response_message = models.CharField(max_length=255, blank=True)
     provider_txn_no = models.CharField(max_length=40, blank=True)  # vpc_TransactionNo
-    confirmed_via = models.CharField(max_length=10, blank=True)  # return | ipn | sepay_wh
+    confirmed_via = models.CharField(max_length=10, blank=True)  # return|ipn|sepay_wh|manual
     # SePay's own transaction id (its "id" field), for dedup across repeat webhook deliveries.
     sepay_txn_id = models.CharField(max_length=40, null=True, blank=True, unique=True)
     raw_response = models.JSONField(default=dict, blank=True)
@@ -69,4 +70,87 @@ class TrialClaim(TimestampMixin, DataOriginMixin):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["kind", "digest"], name="billing_trialclaim_once")
+        ]
+
+
+class RevenueEntry(TimestampMixin, DataOriginMixin):
+    """The revenue ledger: one line per money received or plan given away.
+
+    Kept when the tenant is deleted (accounting needs it), hence SET_NULL plus a name copy.
+    Only the operator reads it. A gift is always 0 đồng, so it can never inflate revenue."""
+
+    class Kind(models.TextChoices):
+        NEW = "new", "Mua mới"
+        RENEW = "renew", "Gia hạn"
+        CHANGE = "change", "Đổi gói"
+        GIFT = "gift", "Tặng"
+
+    class Method(models.TextChoices):
+        ONEPAY = "onepay", "OnePay"
+        SEPAY = "sepay", "SePay"
+        MANUAL = "manual", "Xác nhận tay"
+        GIFT = "gift", "Tặng"
+
+    tenant = models.ForeignKey(
+        "accounts.Tenant", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    tenant_name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=6, choices=Kind.choices)
+    method = models.CharField(max_length=6, choices=Method.choices)
+    tier = models.CharField(max_length=20)
+    months = models.PositiveSmallIntegerField(default=0)
+    amount_vnd = models.PositiveBigIntegerField(default=0)
+    order = models.OneToOneField(
+        PaymentOrder, null=True, blank=True, on_delete=models.SET_NULL, related_name="revenue"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    note = models.CharField(max_length=500, blank=True)
+    sandbox = models.BooleanField(default=False)
+    period_start = models.DateTimeField(null=True, blank=True)
+    period_end = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(kind="gift") | models.Q(amount_vnd=0),
+                name="billing_gift_is_free",
+            )
+        ]
+
+
+class PlanGrant(TimestampMixin, DataOriginMixin):
+    """A plan the operator gave free (big-customer trial, goodwill): who, why, until when, and
+    how it ended."""
+
+    class EndReason(models.TextChoices):
+        EXPIRED = "expired", "Hết hạn"
+        REVOKED = "revoked", "Thu hồi"
+        BOUGHT = "bought", "Khách đã mua"
+        REPLACED = "replaced", "Đổi gói khác"
+
+    tenant = models.ForeignKey(
+        "accounts.Tenant", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    tenant_name = models.CharField(max_length=255)
+    tier = models.CharField(max_length=20)
+    ends_at = models.DateTimeField(null=True, blank=True)  # None = no end date
+    reason = models.CharField(max_length=500)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    extensions = models.PositiveSmallIntegerField(default=0)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(max_length=8, choices=EndReason.choices, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant"],
+                condition=models.Q(ended_at__isnull=True),
+                name="billing_one_open_grant",
+            )
         ]

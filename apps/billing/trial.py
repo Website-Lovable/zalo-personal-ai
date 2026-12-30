@@ -93,6 +93,7 @@ def start(tenant, *, user=None, request=None, origin: str = "account") -> Tenant
             paid_until=until.isoformat(),
             auto_expire=True,
             trial=True,
+            gift=False,
             trial_started_at=now.isoformat(),
             reminded_for=None,
         )

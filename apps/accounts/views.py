@@ -471,6 +471,7 @@ class OperatorTenantsView(APIView):
 
     def get(self, request):
         from apps.billing import usage as ai_usage
+        from apps.billing.models import PlanGrant
         from apps.billing.trial import state as trial_state
         from apps.channels.models import Channel
 
@@ -490,6 +491,16 @@ class OperatorTenantsView(APIView):
             u.tenant_id: u
             for u in User.objects.filter(tenant__in=qs[offset : offset + limit], role="owner").only(
                 "tenant_id", "first_name", "last_name", "email", "phone"
+            )
+        }
+        gifts = {
+            g.tenant_id: {
+                "tier": g.tier,
+                "ends_at": g.ends_at.isoformat() if g.ends_at else None,
+                "reason": g.reason,
+            }
+            for g in PlanGrant.objects.filter(
+                tenant__in=qs[offset : offset + limit], ended_at__isnull=True
             )
         }
         rows = []
@@ -512,6 +523,7 @@ class OperatorTenantsView(APIView):
                     "created_at": t.created_at.isoformat(),
                     "protected": t.id in protected,
                     "trial": trial_state(t),
+                    "gift": gifts.get(t.id),
                     "ai_turns": ai_usage.state(t),
                     "owner_name": owner.get_full_name() if owner else "",
                     "owner_email": owner.email if owner else "",
@@ -623,6 +635,9 @@ class OperatorTenantDetailView(APIView):
     def patch(self, request, pk: int):
         if "is_active" in request.data:
             return self._set_active(request, pk)
+        from apps.billing import grants
+        from apps.billing.models import PlanGrant
+
         tier = str(request.data.get("tier", ""))
         if tier not in Tenant.Tier.values:
             raise ValidationError({"tier": ["Gói không hợp lệ."]})
@@ -633,10 +648,11 @@ class OperatorTenantDetailView(APIView):
             old = tenant.subscription_tier
             tenant.subscription_tier = tier
             billing = dict((tenant.settings or {}).get("billing") or {})
-            if billing.get("auto_expire"):
-                # Set by hand = no longer the trial / online period that ends by itself, even
-                # when the tier stays the same (customer paid by bank transfer during a trial).
-                billing.update(auto_expire=False, trial=False)
+            if billing.get("auto_expire") or billing.get("gift"):
+                # Set by hand = no longer the trial / online / gifted period that ends by
+                # itself, even when the tier stays the same (paid by bank during a trial).
+                billing.update(auto_expire=False, trial=False, gift=False)
+                grants.close_open(tenant, PlanGrant.EndReason.REPLACED)
                 tenant.settings = {**(tenant.settings or {}), "billing": billing}
             signup = dict((tenant.settings or {}).get("signup") or {})
             if signup.get("requested_tier"):
