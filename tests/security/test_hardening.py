@@ -55,6 +55,7 @@ def test_register_and_refresh_are_throttled():
                 "username": f"u{i}",
                 "email": f"u{i}@example.com",
                 "password": "Str0ng-pass-2026",
+                "phone": "0901234567",
                 "accept_terms": True,
             },
             format="json",

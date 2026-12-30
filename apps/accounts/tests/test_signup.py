@@ -304,12 +304,22 @@ def _register_from(ip, n):
             "tenant_name": f"Cty {n}",
             "username": f"khach{n}",
             "email": f"khach{n}@cty.vn",
+            "phone": f"09010000{n:02d}",
             "password": "S3cure-pass-123",
             "accept_terms": True,
         },
         format="json",
         REMOTE_ADDR=ip,
     )
+
+
+@pytest.mark.parametrize("phone", [None, "", "12 34 56 7"])
+def test_phone_is_required(phone, django_capture_on_commit_callbacks):
+    body = _payload(phone=phone)
+    if phone is None:
+        del body["phone"]
+    response = APIClient().post(REGISTER_URL, body, format="json")
+    assert response.status_code == 400 and "phone" in response.data
 
 
 def test_accounts_per_address_are_capped_for_a_day(settings, django_capture_on_commit_callbacks):

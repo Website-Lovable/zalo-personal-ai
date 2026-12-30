@@ -16,10 +16,11 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import Tenant
 from common.api_input import int_param
+from common.audit import log_action
 from common.limits import PAID_TIERS
 
-from . import grants, services
-from .models import PlanGrant, RevenueEntry
+from . import grants, ledger, services
+from .models import PlanGrant, PlatformSetting, RevenueEntry
 
 
 class GrantSerializer(serializers.Serializer):
@@ -142,6 +143,7 @@ def _revenue_queryset():
 
 def _revenue_row(e: RevenueEntry) -> dict:
     return {
+        "id": e.pk,
         "at": e.created_at.isoformat(),
         "tenant_id": e.tenant_id,
         "tenant_name": e.tenant_name,
@@ -155,6 +157,8 @@ def _revenue_row(e: RevenueEntry) -> dict:
         "actor": e.actor.username if e.actor else "",
         "note": e.note,
         "sandbox": e.sandbox,
+        "refunded_at": e.refunded_at.isoformat() if e.refunded_at else "",
+        "refund_reason": e.refund_reason,
     }
 
 
@@ -169,7 +173,10 @@ class OperatorRevenueView(APIView):
         offset = int_param(request, "offset", 0)
         qs = _revenue_queryset()
         summary = RevenueEntry.objects.aggregate(
-            total_vnd=Sum("amount_vnd", filter=Q(sandbox=False, data_origin="real")),
+            total_vnd=Sum(
+                "amount_vnd",
+                filter=Q(sandbox=False, data_origin="real", refunded_at__isnull=True),
+            ),
             paid=Count("id", filter=~Q(kind="gift")),
             gifts=Count("id", filter=Q(kind="gift")),
         )
@@ -195,6 +202,8 @@ CSV_COLUMNS = (
     "actor",
     "note",
     "sandbox",
+    "refunded_at",
+    "refund_reason",
 )
 
 
@@ -220,3 +229,59 @@ class OperatorRevenueExportView(APIView):
             row = _revenue_row(entry)
             out.writerow([csv_safe(row[c]) for c in CSV_COLUMNS])
         return response
+
+
+class PlatformSettingSerializer(serializers.Serializer):
+    trial_days = serializers.IntegerField(min_value=0, max_value=365, required=False)
+    affiliate_enabled = serializers.BooleanField(required=False)
+
+
+def _platform_row(row: PlatformSetting) -> dict:
+    return {"trial_days": row.effective_trial_days, "affiliate_enabled": row.affiliate_enabled}
+
+
+class OperatorSettingsView(APIView):
+    """Trial length and the affiliate switch."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        return Response(_platform_row(PlatformSetting.load()))
+
+    @extend_schema(request=PlatformSettingSerializer, responses={200: OpenApiTypes.OBJECT})
+    def patch(self, request):
+        data = PlatformSettingSerializer(data=request.data, partial=True)
+        data.is_valid(raise_exception=True)
+        row = PlatformSetting.load()
+        before = _platform_row(row)
+        for key, value in data.validated_data.items():
+            setattr(row, key, value)
+        row.save()
+        log_action(
+            "operator.platform_settings_changed",
+            user=request.user,
+            changes={"from": before, "to": _platform_row(row)},
+            request=request,
+        )
+        return Response(_platform_row(row))
+
+
+class RefundSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500)
+
+
+class OperatorRefundView(APIView):
+    """Record that a payment was given back."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(request=RefundSerializer, responses={204: None})
+    def post(self, request, pk: int):
+        data = RefundSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            ledger.refund(pk, actor=request.user, request=request, **data.validated_data)
+        except ledger.RefundError as exc:
+            raise ValidationError({"detail": str(exc)}) from None
+        return Response(status=204)

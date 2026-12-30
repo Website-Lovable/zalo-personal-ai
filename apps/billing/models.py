@@ -110,6 +110,8 @@ class RevenueEntry(TimestampMixin, DataOriginMixin):
     sandbox = models.BooleanField(default=False)
     period_start = models.DateTimeField(null=True, blank=True)
     period_end = models.DateTimeField(null=True, blank=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)  # money given back
+    refund_reason = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]
@@ -154,3 +156,18 @@ class PlanGrant(TimestampMixin, DataOriginMixin):
                 name="billing_one_open_grant",
             )
         ]
+
+
+class PlatformSetting(TimestampMixin):
+    """What the platform operator changes without a deploy. A single row (pk=1)."""
+
+    trial_days = models.PositiveSmallIntegerField(null=True, blank=True)  # None = .env value
+    affiliate_enabled = models.BooleanField(default=False)  # off until the owner turns it on
+
+    @classmethod
+    def load(cls) -> "PlatformSetting":
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    @property
+    def effective_trial_days(self) -> int:
+        return settings.SIGNUP_TRIAL_DAYS if self.trial_days is None else self.trial_days

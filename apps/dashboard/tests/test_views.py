@@ -1,3 +1,7 @@
+import pytest
+
+
+@pytest.mark.django_db  # the terms page reads the operator-set trial length
 def test_legal_pages_keep_the_support_email_readable(client, settings):
     """Cloudflare's email obfuscation needs a script, and these pages ship script-src 'none',
     so the address must be wrapped in Cloudflare's opt-out or visitors read "[email protected]"

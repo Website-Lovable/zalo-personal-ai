@@ -35,8 +35,11 @@ from rest_framework.throttling import ScopedRateThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.affiliate.services import attribute_signup
+from apps.billing.platform import trial_days
 from apps.billing.services import sepay_available
 from apps.billing.trial import start_for_new_signup
+from apps.billing.trial_claims import normalize_phone
 from common.audit import client_ip, log_action
 from common.limits import PAID_TIERS, TIER_DISPLAY, plan_catalog
 from common.models import AuditLog
@@ -204,13 +207,21 @@ class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
     phone = serializers.RegexField(
         r"^\+?[0-9 .-]{8,20}\Z",
-        required=False,
-        allow_blank=True,
-        error_messages={"invalid": "Số điện thoại không hợp lệ."},
+        error_messages={
+            "invalid": "Số điện thoại không hợp lệ.",
+            "required": "Vui lòng nhập số điện thoại.",
+            "blank": "Vui lòng nhập số điện thoại.",
+        },
     )
+    ref = serializers.CharField(max_length=20, required=False, allow_blank=True)
     password = serializers.CharField(write_only=True, min_length=8, max_length=128)
     plan = serializers.ChoiceField(choices=TIER_CODES, default="basic")
     accept_terms = serializers.BooleanField()
+
+    def validate_phone(self, value):
+        if not normalize_phone(value):
+            raise serializers.ValidationError("Số điện thoại không hợp lệ.")
+        return value
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -269,13 +280,15 @@ class RegisterSerializer(serializers.Serializer):
             email=validated_data["email"],
             first_name=first[:150],
             last_name=last[:150],
-            phone=validated_data.get("phone", "").strip(),
+            phone=validated_data["phone"].strip(),
             tenant=tenant,
             role=User.Role.OWNER,
             is_active=not verify,
         )
         user.set_password(validated_data["password"])
         user.save()
+        # A wrong or old referral code never blocks a signup, it just credits nobody.
+        attribute_signup(tenant, user, validated_data.get("ref", ""))
         log_action(
             "tenant.registered",
             tenant=tenant,
@@ -382,7 +395,7 @@ class PlansView(APIView):
                 "sepay_payment": sepay_available(None)[0],
                 "plans": plan_catalog(),
                 "trial": {
-                    "days": settings.SIGNUP_TRIAL_DAYS,
+                    "days": trial_days(),
                     "tier": settings.SIGNUP_TRIAL_TIER,
                     "tier_name": TIER_DISPLAY[settings.SIGNUP_TRIAL_TIER],
                 },

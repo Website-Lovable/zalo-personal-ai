@@ -22,7 +22,7 @@ from apps.accounts.models import Tenant
 from common.audit import log_action
 from common.limits import TIER_DISPLAY
 
-from . import trial_claims
+from . import platform, trial_claims
 
 
 class TrialNotAvailable(Exception):
@@ -33,7 +33,7 @@ def _unavailable_reason(tenant) -> str:
     from .services import billing_info
 
     info = billing_info(tenant)
-    if settings.SIGNUP_TRIAL_DAYS <= 0:
+    if platform.trial_days() <= 0:
         return "Hiện chưa có chương trình dùng thử."
     if info.get("trial_started_at"):
         return "Mỗi tài khoản chỉ được dùng thử một lần."
@@ -68,7 +68,7 @@ def state(tenant) -> dict:
     return {
         "active": active,
         "available": not _unavailable_reason(tenant),
-        "days": settings.SIGNUP_TRIAL_DAYS,
+        "days": platform.trial_days(),
         "tier": tier,
         "tier_name": TIER_DISPLAY.get(tier, tier),
         "ends_at": until.isoformat() if until else None,
@@ -86,7 +86,8 @@ def start(tenant, *, user=None, request=None, origin: str = "account") -> Tenant
         if reason:
             raise TrialNotAvailable(reason)
         now = timezone.now()
-        until = now + timedelta(days=settings.SIGNUP_TRIAL_DAYS)
+        days = platform.trial_days()
+        until = now + timedelta(days=days)
         info = billing_info(locked)
         info.update(
             plan=settings.SIGNUP_TRIAL_TIER,
@@ -108,7 +109,7 @@ def start(tenant, *, user=None, request=None, origin: str = "account") -> Tenant
             obj=locked,
             changes={
                 "tier": settings.SIGNUP_TRIAL_TIER,
-                "days": settings.SIGNUP_TRIAL_DAYS,
+                "days": days,
                 "ends_at": until.isoformat(),
                 "origin": origin,
             },

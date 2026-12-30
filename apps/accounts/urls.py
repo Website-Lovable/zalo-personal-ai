@@ -1,12 +1,20 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from apps.affiliate.views import (
+    OperatorCommissionExportView,
+    OperatorCommissionPayView,
+    OperatorCommissionsView,
+    OperatorCommissionVoidView,
+)
 from apps.billing.operator_views import (
     OperatorConfirmPaymentView,
     OperatorGrantView,
     OperatorManualPaymentView,
+    OperatorRefundView,
     OperatorRevenueExportView,
     OperatorRevenueView,
+    OperatorSettingsView,
 )
 from apps.billing.views import OperatorPaymentsView
 
@@ -77,11 +85,33 @@ urlpatterns = [
         OperatorManualPaymentView.as_view(),
         name="operator-tenant-payment",
     ),
+    path("operator/settings/", OperatorSettingsView.as_view(), name="operator-settings"),
     path("operator/revenue/", OperatorRevenueView.as_view(), name="operator-revenue"),
+    path(
+        "operator/revenue/<int:pk>/refund/",
+        OperatorRefundView.as_view(),
+        name="operator-revenue-refund",
+    ),
     path(
         "operator/revenue/export/",
         OperatorRevenueExportView.as_view(),
         name="operator-revenue-export",
+    ),
+    path("operator/commissions/", OperatorCommissionsView.as_view(), name="operator-commissions"),
+    path(
+        "operator/commissions/export/",
+        OperatorCommissionExportView.as_view(),
+        name="operator-commissions-export",
+    ),
+    path(
+        "operator/commissions/<int:pk>/pay/",
+        OperatorCommissionPayView.as_view(),
+        name="operator-commission-pay",
+    ),
+    path(
+        "operator/commissions/<int:pk>/void/",
+        OperatorCommissionVoidView.as_view(),
+        name="operator-commission-void",
     ),
     *router.urls,
 ]

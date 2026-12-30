@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.rbac import IsTenantMember, RolePermission, role_at_least
+from apps.billing.platform import trial_days
 from apps.billing.services import sepay_available
 from common.audit import log_action
 from common.limits import TIER_DISPLAY, feature_state, format_vnd, has_feature, plan_catalog
@@ -286,7 +287,7 @@ def _public_page(request, template: str, **extra):
         "company_address": settings.COMPANY_ADDRESS,
         "support_email": settings.SUPPORT_EMAIL,
         "support_phone": settings.SUPPORT_PHONE,
-        "trial_days": settings.SIGNUP_TRIAL_DAYS,
+        "trial_days": trial_days(),
         "trial_tier": settings.SIGNUP_TRIAL_TIER,
         "trial_tier_name": TIER_DISPLAY[settings.SIGNUP_TRIAL_TIER],
         **extra,

@@ -88,6 +88,7 @@ def test_new_signup_starts_on_the_trial(settings):
             "username": "hoamai",
             "email": "hoamai@example.com",
             "password": "Mat-khau-tot-99",
+            "phone": "0901234567",
             "accept_terms": True,
         },
         format="json",
@@ -104,6 +105,7 @@ def test_trial_starts_when_the_email_is_confirmed(settings, django_capture_on_co
         "username": "hoamai",
         "email": "hoamai@example.com",
         "password": "Mat-khau-tot-99",
+        "phone": "0901234567",
         "accept_terms": True,
     }
     with django_capture_on_commit_callbacks(execute=True):

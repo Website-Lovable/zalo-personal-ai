@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.integrations.aiva",
     "apps.integrations.crs",
     "apps.billing",
+    "apps.affiliate",
     "apps.kpi",
     "apps.knowledge",
     "apps.ops",
@@ -176,6 +177,7 @@ REST_FRAMEWORK = {
         "auth_signup_verify": env("THROTTLE_SIGNUP_VERIFY", "20/hour"),
         "plan_upgrade_request": env("THROTTLE_PLAN_UPGRADE_REQUEST", "5/hour"),
         "billing_checkout": env("THROTTLE_BILLING_CHECKOUT", "10/hour"),
+        "affiliate_click": env("THROTTLE_AFFILIATE_CLICK", "30/hour"),
         "auth_change_password": env("THROTTLE_CHANGE_PASSWORD", "10/hour"),
         "auth_invite": env("THROTTLE_INVITE_ACCEPT", "30/hour"),
         "auth_refresh": env("THROTTLE_AUTH_REFRESH", "30/min"),
@@ -263,6 +265,17 @@ BILLING_PRICES_VND = {
 }
 BILLING_MONTH_OPTIONS = tuple(int(m) for m in env_list("BILLING_MONTH_OPTIONS", "1,3,6,12"))
 BILLING_PERIOD_DAYS = int(env("BILLING_PERIOD_DAYS", "30"))
+# VAT already included in the prices above; taken out before a commission is computed.
+BILLING_VAT_PERCENT = int(env("BILLING_VAT_PERCENT", "10"))
+
+# --- Referral commission (apps/affiliate). Switched on in the Operator Console, not here ----
+AFFILIATE_RATE_PERCENT = int(env("AFFILIATE_RATE_PERCENT", "10"))
+AFFILIATE_WINDOW_MONTHS = int(env("AFFILIATE_WINDOW_MONTHS", "12"))  # from the signup
+AFFILIATE_HOLD_DAYS = int(env("AFFILIATE_HOLD_DAYS", "14"))  # refund window
+AFFILIATE_PAYOUT_DAY = int(env("AFFILIATE_PAYOUT_DAY", "15"))  # of the following month
+AFFILIATE_COOKIE_DAYS = int(env("AFFILIATE_COOKIE_DAYS", "60"))
+if not (0 <= AFFILIATE_RATE_PERCENT <= 50 and 1 <= AFFILIATE_PAYOUT_DAY <= 28):
+    raise ImproperlyConfigured("AFFILIATE_RATE_PERCENT 0-50, AFFILIATE_PAYOUT_DAY 1-28")
 # Days a paid plan keeps working after its period ends before falling back to Base.
 BILLING_GRACE_DAYS = int(env("BILLING_GRACE_DAYS", "3"))
 # Owner is e-mailed this many days before the paid period ends.
