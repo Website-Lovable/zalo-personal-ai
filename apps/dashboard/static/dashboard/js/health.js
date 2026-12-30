@@ -108,7 +108,7 @@ async function viewHealth() {
           h("div", { class: "row spread" },
             h("strong", { class: "ellipsis", text: r.name }),
             roleChip(r.identity),
-            levelChip(r.level, r.level === "ok" ? "Đang chạy" : null)),
+            levelChip(r.level, r.level === "ok" ? r.headline : null)),
           h("div", { class: "muted small", text: label("channel_type", r.channel_type) + (r.identity && r.identity.phone_masked ? " · " + r.identity.phone_masked : "") + " · " + label("channel_status", r.status) + " · " + label("mode", r.mode) +
             " · Tin đến gần nhất: " + ago(r.last_inbound_at) }),
           r.problem ? h("p", { class: "small", text: r.problem + (r.since ? " Từ: " + fmtTime(r.since) + "." : "") }) : null,

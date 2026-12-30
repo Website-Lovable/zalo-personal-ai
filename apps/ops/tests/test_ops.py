@@ -81,7 +81,9 @@ def test_health_lists_each_channel_problem_with_a_fix():
     assert rows["Kênh bị chặn"]["level"] == "bad"
     assert rows["Kênh bị chặn"]["since"].startswith("2026-12-07")
     assert "kicked" in rows["Kênh bị chặn"]["problem"]
-    assert rows["Kênh im"]["level"] == "warn"  # no message for 48 h
+    # Nobody wrote to it: quiet is not a fault (chủ, 30/12).
+    assert rows["Kênh im"]["level"] == "ok" and rows["Kênh im"]["fix"] == ""
+    assert rows["Kênh im"]["headline"] == "Hoạt động · Bình thường"
     assert data["channels"]["level"] == "bad" and data["level"] == "bad"
     assert stopped.pk and quiet.pk
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from django.conf import settings
 
@@ -180,6 +180,21 @@ class SidecarStandby(SidecarError):
     Temporary by nature: never a restriction sign, never counted as a failed send."""
 
 
+#: A closed socket is normal for a minute while the sidecar reopens it. A healthy one hears
+#: from Zalo every probe (2 min), so closed and silent this long means messages are not coming.
+DEAD_SOCKET_SECONDS = 5 * 60
+
+
+def _socket_dead(state: dict) -> bool:
+    if state.get("connected") is not False:
+        return False
+    try:
+        last = datetime.fromisoformat(str(state.get("last_alive_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return False  # never heard yet (just attached): the socket may still be opening
+    return (datetime.now(UTC) - last).total_seconds() > DEAD_SOCKET_SECONDS
+
+
 class SidecarAdapter(PersonalSessionAdapter):
     """Talks to the Node sidecar (``sidecar/zalo-personal``, zca-js 2.4.0) over HTTP.
 
@@ -311,9 +326,10 @@ class SidecarAdapter(PersonalSessionAdapter):
 
     def session_live(self, channel) -> bool:
         """Read-only: does the sidecar hold a live session for this channel? (health page;
-        unlike ``ensure_session`` this never restores anything)."""
+        unlike ``ensure_session`` this never restores anything). A session the sidecar still
+        holds but whose socket has stayed closed counts as not live."""
         status, data = self._request("POST", f"/v1/sessions/{self._key(channel)}/state", timeout=3)
-        return bool(status == 200 and data.get("live"))
+        return bool(status == 200 and data.get("live")) and not _socket_dead(data)
 
     def logout(self, channel) -> None:
         self._request("DELETE", f"/v1/sessions/{self._key(channel)}")

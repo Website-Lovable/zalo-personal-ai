@@ -33,7 +33,7 @@ def test_connected_and_busy_channel_is_green():
     )
     MessageFactory(conversation=ConversationFactory(contact=ContactFactory(channel=ch)))
     row = _row(tenant, "Kênh chạy")
-    assert (row["headline"], row["headline_kind"]) == ("Hoạt động", "ok")
+    assert (row["headline"], row["headline_kind"]) == ("Hoạt động · Bình thường", "ok")
 
 
 @pytest.mark.parametrize(
@@ -74,3 +74,27 @@ def test_session_probe_is_asked_once_for_a_few_seconds(monkeypatch):
     assert health._session_live(ch) is True
     assert health._session_live(ch) is True
     assert calls == [ch.pk]
+
+
+def test_connected_channel_nobody_has_written_to_is_still_normal():
+    tenant = TenantFactory()
+    ChannelFactory(tenant=tenant, name="Kênh vắng", status="active", connected_at=timezone.now())
+    row = _row(tenant, "Kênh vắng")
+    assert (row["level"], row["headline_kind"]) == ("ok", "ok")
+    assert row["headline"] == "Hoạt động · Bình thường"
+    assert (row["problem"], row["fix"], row["fix_href"]) == ("", "", "")
+
+
+def test_unreachable_connector_is_not_called_normal(monkeypatch, settings):
+    settings.ZALO_PERSONAL_UNOFFICIAL_ENABLED = True
+    settings.ZALO_PERSONAL_EMERGENCY_STOP = False
+    tenant = TenantFactory()
+    ch = ChannelFactory(
+        tenant=tenant, channel_type="zalo_personal", name="Zalo", connected_at=timezone.now()
+    )
+    Channel.objects.filter(pk=ch.pk).update(status="active")
+    monkeypatch.setattr(health, "_session_live", lambda c: None)
+    monkeypatch.setattr(health, "sidecar", lambda: {"level": "bad"})
+    row = health.channel_rows(tenant)[0]
+    assert (row["headline"], row["headline_kind"]) == ("Chưa kiểm tra được kết nối", "warn")
+    assert row["down_reason"] is None  # no alert storm while the connector restarts
