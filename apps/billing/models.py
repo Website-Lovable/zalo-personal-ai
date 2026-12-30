@@ -3,7 +3,7 @@
 from django.conf import settings
 from django.db import models
 
-from common.models import TenantScopedModel
+from common.models import DataOriginMixin, TenantScopedModel, TimestampMixin
 
 
 class PaymentOrder(TenantScopedModel):
@@ -52,3 +52,21 @@ class PaymentOrder(TenantScopedModel):
 
     def __str__(self):
         return f"{self.order_code} {self.tier} {self.amount_vnd} {self.status}"
+
+
+class TrialClaim(TimestampMixin, DataOriginMixin):
+    """ "This e-mail / phone has had its free trial". Deliberately NOT tied to a tenant or user:
+    it must outlive a deleted account, otherwise delete-and-register-again is a new trial.
+    Only a keyed hash is kept, never the address or number itself."""
+
+    class Kind(models.TextChoices):
+        EMAIL = "email", "Email"
+        PHONE = "phone", "Số điện thoại"
+
+    kind = models.CharField(max_length=5, choices=Kind.choices)
+    digest = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["kind", "digest"], name="billing_trialclaim_once")
+        ]

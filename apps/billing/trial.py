@@ -22,6 +22,8 @@ from apps.accounts.models import Tenant
 from common.audit import log_action
 from common.limits import TIER_DISPLAY
 
+from . import trial_claims
+
 
 class TrialNotAvailable(Exception):
     """Shown to the owner as is (Vietnamese)."""
@@ -37,6 +39,8 @@ def _unavailable_reason(tenant) -> str:
         return "Mỗi tài khoản chỉ được dùng thử một lần."
     if info.get("last_order") or tenant.subscription_tier != Tenant.Tier.BASIC:
         return "Chỉ tài khoản đang ở gói Base và chưa từng trả phí mới được dùng thử."
+    if trial_claims.already_claimed(tenant):
+        return "Email hoặc số điện thoại này đã được dùng thử trước đây."
     return ""
 
 
@@ -95,6 +99,7 @@ def start(tenant, *, user=None, request=None, origin: str = "account") -> Tenant
         locked.subscription_tier = settings.SIGNUP_TRIAL_TIER
         locked.settings = {**(locked.settings or {}), "billing": info}
         locked.save(update_fields=["subscription_tier", "settings", "updated_at"])
+        trial_claims.record(locked)
         log_action(
             "tenant.trial_started",
             tenant=locked,

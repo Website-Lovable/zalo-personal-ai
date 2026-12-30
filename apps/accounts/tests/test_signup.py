@@ -295,3 +295,41 @@ def test_operator_changes_tier_and_clears_request(owner_a):
     assert owner_a.tenant.subscription_tier == "pro"
     assert owner_a.tenant.settings["signup"]["requested_tier"] is None
     assert AuditLog.objects.filter(action="operator.tenant_tier_changed").exists()
+
+
+def _register_from(ip, n):
+    return APIClient().post(
+        "/api/auth/register/",
+        {
+            "tenant_name": f"Cty {n}",
+            "username": f"khach{n}",
+            "email": f"khach{n}@cty.vn",
+            "password": "S3cure-pass-123",
+            "accept_terms": True,
+        },
+        format="json",
+        REMOTE_ADDR=ip,
+    )
+
+
+def test_accounts_per_address_are_capped_for_a_day(settings, django_capture_on_commit_callbacks):
+    settings.SIGNUP_MAX_PER_IP_PER_DAY = 2
+    with django_capture_on_commit_callbacks(execute=True):
+        assert [_register_from("8.8.8.8", n).status_code for n in range(3)] == [201, 201, 429]
+        assert _register_from("1.1.1.1", 9).status_code == 201
+
+
+def test_a_private_address_is_never_capped(settings, django_capture_on_commit_callbacks):
+    """An unconfigured proxy shows every visitor as one private IP: do not shut signup."""
+    settings.SIGNUP_MAX_PER_IP_PER_DAY = 1
+    with django_capture_on_commit_callbacks(execute=True):
+        assert [_register_from("172.18.0.5", n).status_code for n in range(3)] == [201] * 3
+
+
+def test_accounts_per_hour_are_capped_across_addresses(
+    settings, django_capture_on_commit_callbacks
+):
+    settings.SIGNUP_MAX_PER_HOUR = 2
+    with django_capture_on_commit_callbacks(execute=True):
+        codes = [_register_from(f"8.8.4.{n}", n).status_code for n in range(3)]
+    assert codes == [201, 201, 429]

@@ -210,6 +210,11 @@ SIGNUP_VERIFY_TIMEOUT = int(env("SIGNUP_VERIFY_TIMEOUT_SECONDS", str(3 * 24 * 36
 # Who is told about new signups and Pro/Enterprise upgrade requests (empty = ERROR_EMAIL_TO).
 SIGNUP_NOTIFY_EMAILS = env_list("SIGNUP_NOTIFY_EMAILS") or env_list("ERROR_EMAIL_TO")
 
+# Caps on accounts actually created by self-signup (0 = no cap). The per-address one only
+# works when TRUSTED_PROXY_COUNT lets the app see the visitor's real IP.
+SIGNUP_MAX_PER_HOUR = int(env("SIGNUP_MAX_PER_HOUR", "30"))
+SIGNUP_MAX_PER_IP_PER_DAY = int(env("SIGNUP_MAX_PER_IP_PER_DAY", "3"))
+
 # --- Free trial of a paid plan (apps/billing/trial.py) -------------------------------------
 # Every new self-signup gets this many days of SIGNUP_TRIAL_TIER, once per tenant, no card and
 # no automatic charge: when it ends the tenant goes back to the free Base plan. 0 = no trial.
