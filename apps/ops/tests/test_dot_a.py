@@ -33,7 +33,7 @@ def test_connected_and_busy_channel_is_green():
     )
     MessageFactory(conversation=ConversationFactory(contact=ContactFactory(channel=ch)))
     row = _row(tenant, "Kênh chạy")
-    assert (row["headline"], row["headline_kind"]) == ("Hoạt động · Bình thường", "ok")
+    assert (row["headline"], row["headline_kind"]) == ("Đang chạy", "ok")
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_connected_channel_nobody_has_written_to_is_still_normal():
     ChannelFactory(tenant=tenant, name="Kênh vắng", status="active", connected_at=timezone.now())
     row = _row(tenant, "Kênh vắng")
     assert (row["level"], row["headline_kind"]) == ("ok", "ok")
-    assert row["headline"] == "Hoạt động · Bình thường"
+    assert row["headline"] == "Đang chạy"
     assert (row["problem"], row["fix"], row["fix_href"]) == ("", "", "")
 
 

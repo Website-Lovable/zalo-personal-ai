@@ -200,7 +200,7 @@ def _headline(row: dict) -> tuple[str, str]:
         return "Có sự cố", "danger"
     if row["level"] == "warn":
         return "Chưa kiểm tra được kết nối", "warn"
-    return "Hoạt động · Bình thường", "ok"
+    return "Đang chạy", "ok"
 
 
 # --- Failed sends ----------------------------------------------------------------------------
