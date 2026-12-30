@@ -231,7 +231,14 @@ UI_PAGES = (
     "public",
 )
 UI_SCRIPTS = tuple(f"dashboard/js/{name}.js" for name in UI_PAGES) + ("dashboard/app.js",)
-UI_ASSETS = UI_SCRIPTS + ("dashboard/app.css",)
+# Icons are part of the version too, so replacing a picture changes every icon URL.
+UI_ICONS = (
+    "dashboard/manifest.webmanifest",
+    "dashboard/icons/zalova-head-32.png",
+    "dashboard/icons/zalova-head-64.png",
+    "dashboard/icons/zalova-apple-touch-180.png",
+)
+UI_ASSETS = UI_SCRIPTS + ("dashboard/app.css",) + UI_ICONS
 
 
 @lru_cache(maxsize=1)

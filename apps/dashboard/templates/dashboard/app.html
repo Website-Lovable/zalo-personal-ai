@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b6bcb">
   <title>{{ product_name }}</title>
-  <link rel="icon" href="{% static 'dashboard/icon.svg' %}" type="image/svg+xml">
+  {% include "dashboard/_icons.html" %}
+  <link rel="manifest" href="{% static 'dashboard/manifest.webmanifest' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v={{ asset_version }}">
 </head>
 <body>

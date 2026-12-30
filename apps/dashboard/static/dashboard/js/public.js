@@ -53,7 +53,7 @@ function viewLogin(errorText, noticeText) {
       err.textContent = e.message; err.classList.remove("hidden"); btn.disabled = false;
     }
   });
-  const logo = h("img", { class: "logo", src: document.querySelector("link[rel=icon]").href, alt: "" });
+  const logo = h("img", { class: "logo", src: "/static/dashboard/icons/zalova-mascot.webp", alt: "" });
   const forgot = h("a", { class: "small", href: "#/forgot-password", text: "Quên mật khẩu?" });
   // Shown only when public signup is open (SELF_SIGNUP_ENABLED).
   const signupBox = h("div", { class: "stack signup-cta hidden" },

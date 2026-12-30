@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b6bcb">
   <title>{{ product_name }} — Tự động hóa chăm sóc khách hàng Zalo</title>
   <meta name="description" content="Trợ lý AI soạn và trả lời tin nhắn Zalo theo quy tắc của bạn, nhận ra khách muốn mua, chuyển cho người khi cần. Dùng thử miễn phí.">
-  <link rel="icon" href="{% static 'dashboard/icon.svg' %}" type="image/svg+xml">
+  {% include "dashboard/_icons.html" %}
   <link rel="stylesheet" href="{% static 'dashboard/app.css' %}?v={{ asset_version }}">
   <style>
     .landing-hero { text-align: center; padding: 64px 16px 48px; }

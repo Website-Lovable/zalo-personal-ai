@@ -65,7 +65,7 @@ async function aiTabProfile() {
   if (!can("admin")) readOnly(Object.values(f));
   if (!can("owner")) readOnly(Object.values(c));
   return h("div", { class: "stack" },
-    h("div", { class: "banner info" }, "Bộ não Zalo AI (trả lời tự nhiên, xưng hô, an toàn, khi nào chờ bạn duyệt) đã áp dụng sẵn. Ở đây bạn chỉ cho AI biết bạn là ai và AI nói với vai trò gì."),
+    h("div", { class: "banner info" }, "Bộ não Zalova (trả lời tự nhiên, xưng hô, an toàn, khi nào chờ bạn duyệt) đã áp dụng sẵn. Ở đây bạn chỉ cho AI biết bạn là ai và AI nói với vai trò gì."),
     h("div", { class: "card" }, h("h2", { text: "Bạn là ai" }),
       field("Tên của bạn (AI dùng khi nhắc tới bạn với người nhắn)", f.owner_name),
       field("Giới tính (để AI xưng bố/mẹ, anh/chị cho đúng)", f.owner_gender),

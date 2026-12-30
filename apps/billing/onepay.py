@@ -130,7 +130,7 @@ def build_payment_url(
     again_url: str,
     client_ip: str,
     locale: str = "vn",
-    title: str = "Tro ly Zalo AI",
+    title: str = "Zalova",
 ) -> str:
     params = {
         "vpc_Version": "2",

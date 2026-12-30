@@ -361,7 +361,7 @@ function shell(title, body) {
   loadQuota();
   const hash = location.hash || "#/";
   const nav = h("nav", { class: "nav", "aria-label": "Điều hướng chính" },
-    h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icon.svg", alt: "" }), h("span", { text: PRODUCT_NAME })),
+    h("div", { class: "brand desktop-only" }, h("img", { src: "/static/dashboard/icons/zalova-head-96.png", alt: "" }), h("span", { text: PRODUCT_NAME })),
     navItems().map((item) => {
       const count = item.badge && state.stats ? state.stats[item.badge] : 0;
       return h("a", {
