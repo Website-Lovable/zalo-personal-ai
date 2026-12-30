@@ -4,6 +4,7 @@ payment confirmation, gifted plans."""
 import csv
 from datetime import datetime, time
 
+from django.conf import settings
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.utils import timezone
@@ -17,9 +18,15 @@ from rest_framework.views import APIView
 from apps.accounts.models import Tenant
 from common.api_input import int_param
 from common.audit import log_action
-from common.limits import PAID_TIERS
+from common.limits import (
+    PAID_TIERS,
+    PLAN_CATALOG,
+    TIER_ORDER,
+    plan_overrides,
+    plan_values,
+)
 
-from . import grants, ledger, services
+from . import free_period, grants, ledger, plans, services
 from .models import PlanGrant, PlatformSetting, RevenueEntry
 
 
@@ -234,14 +241,38 @@ class OperatorRevenueExportView(APIView):
 class PlatformSettingSerializer(serializers.Serializer):
     trial_days = serializers.IntegerField(min_value=0, max_value=365, required=False)
     affiliate_enabled = serializers.BooleanField(required=False)
+    # None = the free plan has no end date.
+    free_days = serializers.IntegerField(
+        min_value=1, max_value=3650, required=False, allow_null=True
+    )
+    free_for_existing = serializers.BooleanField(required=False)
+    confirm_pause = serializers.BooleanField(required=False)
 
 
 def _platform_row(row: PlatformSetting) -> dict:
-    return {"trial_days": row.effective_trial_days, "affiliate_enabled": row.affiliate_enabled}
+    return {
+        "trial_days": row.effective_trial_days,
+        "affiliate_enabled": row.affiliate_enabled,
+        "free_days": row.free_days,
+        "free_for_existing": row.free_existing_since is not None,
+    }
+
+
+def _set_free_period(row: PlatformSetting, data: dict) -> None:
+    now = timezone.now()
+    for_existing = data.pop("free_for_existing", row.free_existing_since is not None)
+    if "free_days" in data:
+        row.free_days = data.pop("free_days")
+    if row.free_days is None:
+        row.free_since = row.free_existing_since = None
+        return
+    row.free_since = row.free_since or now
+    # Counted from the moment existing accounts are opted in, so nobody is cut off on the spot.
+    row.free_existing_since = (row.free_existing_since or now) if for_existing else None
 
 
 class OperatorSettingsView(APIView):
-    """Trial length and the affiliate switch."""
+    """Trial length, how long the free plan lasts, and the affiliate switch."""
 
     permission_classes = [permissions.IsAdminUser]
 
@@ -251,11 +282,26 @@ class OperatorSettingsView(APIView):
 
     @extend_schema(request=PlatformSettingSerializer, responses={200: OpenApiTypes.OBJECT})
     def patch(self, request):
-        data = PlatformSettingSerializer(data=request.data, partial=True)
-        data.is_valid(raise_exception=True)
+        serializer = PlatformSettingSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        confirmed = data.pop("confirm_pause", False)
         row = PlatformSetting.load()
         before = _platform_row(row)
-        for key, value in data.validated_data.items():
+        paused_before = free_period.paused_count(row)
+        if "free_days" in data or "free_for_existing" in data:
+            _set_free_period(row, data)
+            newly_paused = free_period.paused_count(row) - paused_before
+            if newly_paused > 0 and not confirmed:
+                return Response(
+                    {
+                        "code": "confirm_pause",
+                        "detail": f"Lưu thay đổi này sẽ tạm dừng AI ngay cho {newly_paused} "
+                        "khách miễn phí.",
+                    },
+                    status=409,
+                )
+        for key, value in data.items():
             setattr(row, key, value)
         row.save()
         log_action(
@@ -265,6 +311,84 @@ class OperatorSettingsView(APIView):
             request=request,
         )
         return Response(_platform_row(row))
+
+
+class PlanChangeSerializer(serializers.Serializer):
+    """One tier's price, limits and price-page lines. A blank limit = không giới hạn."""
+
+    price_vnd = serializers.IntegerField(min_value=1000, max_value=10**9, required=False)
+    period_prices = serializers.DictField(
+        child=serializers.IntegerField(min_value=1000, max_value=10**10, allow_null=True),
+        required=False,
+    )
+    max_channels = serializers.IntegerField(min_value=1, max_value=10**6, required=False)
+    max_users = serializers.IntegerField(min_value=1, max_value=10**6, required=False)
+    max_contacts = serializers.IntegerField(min_value=1, max_value=10**8, required=False)
+    max_ai_turns_month = serializers.IntegerField(
+        min_value=0, max_value=10**8, required=False, allow_null=True
+    )
+    max_groups = serializers.IntegerField(
+        min_value=0, max_value=10**6, required=False, allow_null=True
+    )
+    tagline = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    features = serializers.ListField(
+        child=serializers.CharField(max_length=200), max_length=20, required=False
+    )
+
+    def validate_period_prices(self, value):
+        options = {str(m) for m in settings.BILLING_MONTH_OPTIONS if m != 1}
+        if set(value) - options:
+            raise serializers.ValidationError("Kỳ hạn không hợp lệ.")
+        return {months: price for months, price in value.items() if price}
+
+
+def _plan_rows() -> list[dict]:
+    overrides = plan_overrides()
+    return [
+        {
+            "code": plan["code"],
+            "name": plan["name"],
+            "paid": plan["code"] in PAID_TIERS,
+            **plan_values(plan["code"], overrides),
+        }
+        for plan in PLAN_CATALOG
+    ]
+
+
+def _plans_payload() -> dict:
+    return {
+        "tiers": _plan_rows(),
+        "month_options": list(settings.BILLING_MONTH_OPTIONS),
+        **_platform_row(PlatformSetting.load()),
+    }
+
+
+class OperatorPlansView(APIView):
+    """ "Bảng giá": what each plan costs and gives."""
+
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        return Response(_plans_payload())
+
+
+class OperatorPlanDetailView(APIView):
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(request=PlanChangeSerializer, responses={200: OpenApiTypes.OBJECT})
+    def patch(self, request, tier: str):
+        if tier not in TIER_ORDER:
+            raise NotFound()
+        data = PlanChangeSerializer(data=request.data, partial=True)
+        data.is_valid(raise_exception=True)
+        changes = dict(data.validated_data)
+        if tier not in PAID_TIERS:
+            # Base is the free plan the others fall back to: it never gets a price.
+            changes.pop("price_vnd", None)
+            changes.pop("period_prices", None)
+        plans.update_plan(tier, changes, actor=request.user, request=request)
+        return Response(_plans_payload())
 
 
 class RefundSerializer(serializers.Serializer):

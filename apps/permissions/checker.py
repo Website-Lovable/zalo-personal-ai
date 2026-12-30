@@ -86,8 +86,11 @@ def skip_reason(conversation, *, now=None) -> str | None:
         return "ai_engine_disabled"
     if AIControl.for_tenant(conversation.tenant).emergency_stop:
         return "emergency_stop"
+    from apps.billing import free_period
     from apps.billing import usage as billing_usage
 
+    if free_period.is_over(conversation.tenant, now):
+        return "free_period_ended"
     if billing_usage.over_limit(conversation.tenant):
         return "ai_turn_limit_reached"
     if not conversation.tenant.is_active:

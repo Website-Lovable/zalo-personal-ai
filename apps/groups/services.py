@@ -12,15 +12,14 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
+from common.limits import get_limits
 
-#: Số nhóm đang chạy tối đa theo gói (mục "Thương mại hóa" của phương án); ``None`` = không
-#: giới hạn. Một tenant không có trong bảng (dữ liệu cũ, gói lạ) coi như Basic.
-PLAN_MAX_ACTIVE_GROUPS = {"basic": 1, "pro": 5, "enterprise": None}
+from .models import GroupMessage, GroupReplyDraft, GroupStatus, ZaloGroup
 
 
 def max_active_groups(tenant) -> int | None:
-    return PLAN_MAX_ACTIVE_GROUPS.get(tenant.subscription_tier, 1)
+    """Số nhóm đang chạy tối đa theo gói (quản trị sửa ở Bảng giá); ``None`` = không giới hạn."""
+    return get_limits(tenant)["max_groups"]
 
 
 #: ``GroupMessage.idempotency_key`` prefix of a reply this app sent (vs. Zalo's echo of it).

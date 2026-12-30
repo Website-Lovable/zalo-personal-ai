@@ -16,6 +16,28 @@ function trialBanner(billing) {
     h("strong", { text: "Đang dùng thử gói " + t.tier_name + ": " }),
     h("span", { class: "grow", text: "còn " + t.days_left + " ngày, đến " + trialEnd(t) + ". Hết hạn tự về gói Base, không trừ tiền. Xem gói →" }));
 }
+// Free plan with a time limit (billing.free_period, only on Base and only when a limit applies).
+const freeEnd = (f) => new Date(f.ends_at).toLocaleDateString("vi-VN");
+function freeBanner(billing) {
+  const f = billing && billing.free_period;
+  if (!f || (!f.ended && f.days_left > 7)) return null;
+  return h("a", { class: "banner " + (f.ended ? "danger" : "warn"), href: "#/plan", id: "free-banner" },
+    h("strong", { text: f.ended ? "Đã hết thời gian dùng miễn phí: " : "Sắp hết thời gian dùng miễn phí: " }),
+    h("span", { class: "grow", text: f.ended
+      ? "AI đang tạm dừng tự trả lời. Bạn vẫn trả lời được bằng tay. Mua gói →"
+      : "còn " + f.days_left + " ngày, đến " + freeEnd(f) + ". Xem gói →" }));
+}
+function freeCard(billing) {
+  const f = billing && billing.free_period;
+  if (!f) return null;
+  return h("div", { class: "card stack", id: "free-card" },
+    h("h2", { text: f.ended ? "Đã hết thời gian dùng miễn phí" : "Thời gian dùng miễn phí" }),
+    h("p", { text: f.ended
+      ? "Hết hạn từ ngày " + freeEnd(f) + ". AI đang tạm dừng tự trả lời."
+      : "Còn " + f.days_left + " ngày, đến hết ngày " + freeEnd(f) + "." }),
+    h("p", { class: "muted small", text: "Bạn vẫn đăng nhập, trả lời khách bằng tay và giữ nguyên dữ liệu. Mua gói là AI tự trả lời tiếp ngay." }));
+}
+
 function trialCard(billing, after) {
   const t = billing && billing.trial;
   if (!t || (!t.active && !t.available) || (!t.active && !can("owner"))) return null;
@@ -113,7 +135,7 @@ async function viewPlan() {
       h("div", { class: "card stack", id: "plan-current" },
         h("h2", { text: "Gói của bạn" }),
         h("div", { class: "row" }, h("strong", { class: "plan-name", text: TIER_NAME[plan.tier] || plan.tier }),
-          billing.trial && billing.trial.active ? chip("Đang dùng thử miễn phí", "ok") : chip(mine ? (mine.price_vnd ? mine.price_label : "Miễn phí") : "", plan.tier === "basic" ? "" : "ok"),
+          billing.free_period && billing.free_period.ended ? chip("Hết hạn miễn phí", "danger") : billing.trial && billing.trial.active ? chip("Đang dùng thử miễn phí", "ok") : chip(mine ? (mine.price_vnd ? mine.price_label : "Miễn phí") : "", plan.tier === "basic" ? "" : "ok"),
           plan.requested_tier
             ? chip((online ? "Bạn đã chọn gói " : "Đã yêu cầu nâng cấp: ") + (TIER_NAME[plan.requested_tier] || plan.requested_tier), "warn")
             : null),
@@ -123,12 +145,13 @@ async function viewPlan() {
         // own supplier cost and is not charged on (UI review 23/12, "hai cách tính tiền").
         h("p", { class: "small", id: "plan-is-all-you-pay", text: "Giá gói là toàn bộ số tiền bạn trả hằng tháng. Không tính thêm theo số tin nhắn, số lượt AI trả lời hay số lượt dùng kỹ năng." }),
         owner ? null : h("p", { class: "muted small", text: "Chỉ chủ tài khoản được nâng cấp hoặc thanh toán." })),
+      freeCard(billing),
       trialCard(billing, viewPlan),
       aiTurnsCard(billing),
       usage,
       h("div", { class: "card stack" }, h("h2", { text: "So sánh các gói" }), planCompareTable(catalog.plans, plan.tier)),
       h("div", { class: "plan-grid", id: "plan-cards" }, cards),
-      paymentNote(!!billing.online_payment, !!billing.sepay_online_payment),
+      paymentNote(!!billing.online_payment, !!billing.sepay_online_payment, catalog.free_days),
       supportLine(catalog.support),
       !online && billing.reason && billing.reason.indexOf("chạy thử") >= 0 ? h("p", { class: "muted small", text: billing.reason }) : null,
       orders.results.length ? h("div", { class: "card stack" }, h("h2", { text: "Lịch sử thanh toán" }), paymentTable(orders.results)) : h("div", { class: "card flat muted small", text: can("admin") ? "Chưa có giao dịch thanh toán nào." : "Lịch sử thanh toán chỉ hiện cho quản trị viên." }));

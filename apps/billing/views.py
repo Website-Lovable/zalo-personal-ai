@@ -20,8 +20,8 @@ from common.audit import client_ip
 from common.limits import PAID_TIERS
 from common.tenancy import get_request_tenant
 
+from . import free_period, services, trial
 from . import sepay as sepay_gateway
-from . import services, trial
 from . import usage as ai_usage
 from .models import PaymentOrder
 from .onepay import IPN_BAD, IPN_OK
@@ -114,6 +114,7 @@ class BillingStatusView(APIView):
                 else None,
                 "grace_days": settings.BILLING_GRACE_DAYS,
                 "trial": trial.state(tenant),
+                "free_period": free_period.state(tenant),
                 "offers": services.offers(tenant),
                 "gift": _gift_state(tenant, info),
                 "ai_turns": ai_usage.state(tenant),

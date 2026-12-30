@@ -158,11 +158,25 @@ class PlanGrant(TimestampMixin, DataOriginMixin):
         ]
 
 
+class PlanConfig(TimestampMixin):
+    """What the operator changed about one plan in "Bảng giá". Only values that differ from the
+    defaults in common.limits are stored, so an untouched plan keeps following the code/.env."""
+
+    tier = models.CharField(max_length=20, unique=True)
+    values = models.JSONField(default=dict, blank=True)
+
+
 class PlatformSetting(TimestampMixin):
     """What the platform operator changes without a deploy. A single row (pk=1)."""
 
     trial_days = models.PositiveSmallIntegerField(null=True, blank=True)  # None = .env value
     affiliate_enabled = models.BooleanField(default=False)  # off until the owner turns it on
+    # How long the free Base plan may be used (see free_period.py). None = no limit.
+    free_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    free_since = models.DateTimeField(null=True, blank=True)  # when the limit was switched on
+    # Set only when the operator chose to apply it to accounts older than ``free_since`` too;
+    # their free days are counted from this moment, so nobody is cut off on the spot.
+    free_existing_since = models.DateTimeField(null=True, blank=True)
 
     @classmethod
     def load(cls) -> "PlatformSetting":

@@ -40,7 +40,7 @@ async function viewDashboard() {
               : "Chưa có kênh Zalo nào đang chạy nên AI chưa trả lời ai." })),
       h("span", { class: "muted", text: "›" }));
     // "Cần làm ngay" comes first: waiting work, then anything that stops the AI answering.
-    const urgent = [workCard, trialBanner(billing), healthBanner || restricted, healthBanner ? null : idle, quota ? quotaCard(quota, { compact: true }) : null].filter(Boolean);
+    const urgent = [workCard, freeBanner(billing), trialBanner(billing), healthBanner || restricted, healthBanner ? null : idle, quota ? quotaCard(quota, { compact: true }) : null].filter(Boolean);
     return h("div", { class: "stack" },
       h("section", { class: "stack today-now", id: "today-now", "aria-label": "Cần làm ngay" },
         h("h2", { class: "today-now-title", text: work || urgent.length > 1 ? "Cần làm ngay" : "Cần làm ngay: không có việc nào" }), ...urgent),

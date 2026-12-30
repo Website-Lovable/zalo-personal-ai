@@ -3075,6 +3075,7 @@ chỉ thêm một mức nữa cho câu hỏi "AI có được làm việc trên 
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
 | VH-1 | Mỗi kênh có ba mức: Tắt AI, Soạn nháp, Tự trả lời. Ở mức Tắt AI, trợ lý không trả lời, không soạn nháp, không thả tim, không lên tiếng và không đăng quà trong nhóm của kênh đó; tin đến vẫn được lưu và người vẫn tự nhắn được. Bật lại không trả lời bù tin cũ. Quản trị viên tắt được, chỉ chủ tài khoản bật lại được. Mỗi kênh đặt riêng, nhiều kênh trợ lý chạy cùng lúc được | code `ChannelMode.OFF`, `apps/permissions/checker.py::skip_reason`, `apps/ai_engine/pipeline.py`, `apps/groups`, `apps/gifts` |
+| VH-2 Hết thời gian dùng miễn phí (30/12/2026): khi quản trị đặt số ngày cho gói Base và khách đã quá hạn, AI không tự trả lời, không soạn nháp nhóm; chủ vẫn trả lời tay, mua gói là AI chạy lại. Mặc định không giới hạn | code `apps/billing/free_period.py`, `checker.skip_reason` | (code, test_plans.py) |
 
 ## Bổ sung V5.24 (24/12/2026): bộ não Zalo Bot nạp theo lớp, chỉ cho tài khoản được bật
 
