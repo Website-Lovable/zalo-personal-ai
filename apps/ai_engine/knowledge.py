@@ -87,7 +87,7 @@ def html_to_text(html: str) -> str:
     return text
 
 
-def _check_public(url: str) -> None:
+def check_public(url: str) -> None:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise FetchError("chỉ nhận địa chỉ http(s)")
@@ -104,13 +104,13 @@ def _check_public(url: str) -> None:
 def fetch_bytes(url: str, max_bytes: int = MAX_BYTES) -> tuple[bytes, str]:
     """The body of a public page and its encoding. Raises FetchError.
 
-    Redirects are followed by hand so every hop is checked against ``_check_public`` again:
+    Redirects are followed by hand so every hop is checked against ``check_public`` again:
     a public address may redirect to a private one, and httpx's own redirect following would
     hide that hop from the check.
     """
     with httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
-            _check_public(url)
+            check_public(url)
             try:
                 with client.stream(
                     "GET", url, headers={"User-Agent": "ZaloAI-knowledge/1.0"}

@@ -176,6 +176,9 @@ REST_FRAMEWORK = {
         "auth_signup_resend_email": env("THROTTLE_SIGNUP_RESEND_EMAIL", "3/hour"),
         "auth_signup_verify": env("THROTTLE_SIGNUP_VERIFY", "20/hour"),
         "plan_upgrade_request": env("THROTTLE_PLAN_UPGRADE_REQUEST", "5/hour"),
+        # "Khách để lại số": test sends per user, and the customers' own tools per IP
+        "lead_test": env("THROTTLE_LEAD_TEST", "10/hour"),
+        "lead_api": env("THROTTLE_LEAD_API", "120/min"),
         "billing_checkout": env("THROTTLE_BILLING_CHECKOUT", "10/hour"),
         "affiliate_click": env("THROTTLE_AFFILIATE_CLICK", "30/hour"),
         "auth_change_password": env("THROTTLE_CHANGE_PASSWORD", "10/hour"),
@@ -451,6 +454,11 @@ CRS_EXTERNAL_LEADS_KEY = env("CRS_EXTERNAL_LEADS_KEY", "")
 # One CRS push + one owner notice per phone in this window; later messages only update the
 # stored lead (07/12/2026: the same lead was pushed and announced three times).
 CRS_LEAD_REPEAT_HOURS = int(env("CRS_LEAD_REPEAT_HOURS", "24"))
+# "Khách để lại số": how long after a message with a phone number the safety net looks,
+# so that the reply pipeline records it first (with the need the model understood).
+LEAD_CAPTURE_DELAY_SECONDS = int(env("LEAD_CAPTURE_DELAY_SECONDS", "180"))
+# Customers type their own CRS webhook address; private/internal addresses are refused.
+CRS_WEBHOOK_ALLOW_PRIVATE = env_bool("CRS_WEBHOOK_ALLOW_PRIVATE", False)
 
 # --- Zalobot pilot (website Zalo button -> in-house AI training consult -> CRS aitangtoc). ---
 # Channels (ids) that answer the website's Zalobot button; empty = pilot rules nowhere.

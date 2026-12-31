@@ -24,3 +24,10 @@ def zalobot_handoff_task(lead_id: int):
     from .services import zalobot_handoff
 
     zalobot_handoff(lead_id)
+
+
+@shared_task(ignore_result=True)
+def capture_typed_phone_task(message_id: int):
+    from .services import capture_typed_phone
+
+    capture_typed_phone(message_id)

@@ -215,6 +215,7 @@ UI_PAGES = (
     "owner-sends",
     "contacts",
     "customers",
+    "lead-delivery",
     "channels",
     "groups",
     "analytics",

@@ -395,17 +395,12 @@ def _skill_on(tenant, skill: str) -> bool:
 
 
 def _crs_on(tenant) -> bool:
-    """Leads from this tenant reach the owner through the CRS connector."""
+    """Leads from this tenant reach the owner (CRS push or lead e-mail)."""
     if tenant is None:
         return False
     from apps.integrations.crs import services as crs
-    from apps.integrations.crs.models import CRSSettings
 
-    return (
-        crs.enabled()
-        and _skill_on(tenant, "crs_leads")
-        and CRSSettings.objects.for_tenant(tenant).filter(enabled=True).exists()
-    )
+    return crs.delivery_on(tenant, counting=False)
 
 
 def speaks_as(channel) -> str:

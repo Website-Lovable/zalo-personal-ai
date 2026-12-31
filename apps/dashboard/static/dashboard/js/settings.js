@@ -43,6 +43,7 @@ function viewSettings() {
     can("admin") ? ["#/settings/staff", "Nhân viên", "Mời nhân viên, đổi vai, khóa đăng nhập hoặc xóa tài khoản", "people"] : null,
   ].filter(Boolean);
   const techGroup = [
+    can("admin") ? ["#/settings/leads", "Chuyển khách mới (email, CRS, API)", "Nhận báo khách để lại số, nối phần mềm quản lý khách và công cụ AI của bạn", "send"] : null,
     // Đợt A: AIVA is the platform's own back office, not something a renting customer sets up.
     isPlatformStaff() ? ["#/settings/aiva", "Tích hợp AIVA (chỉ quản trị nền tảng)", "Chế độ, hàng đợi sự kiện, nhật ký trao đổi", "channel"] : null,
     can("admin") ? ["#/settings/alerts", "Cảnh báo khẩn", "Báo qua Zalo và trình duyệt khi có sự cố", "pulse"] : null,

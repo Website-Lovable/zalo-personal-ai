@@ -352,7 +352,7 @@ AUDIT_GROUPS = {
     "kenh": ["channel.", "zalo_group."],
     "tro_ly": ["ai.", "ai_", "permission_rule.", "memory.", "design.", "music.", "knowledge_"],
     "tin_nhan": ["message.", "reply.", "approval.", "conversation.", "owner_send."],
-    "khach_hang": ["contact.", "contact_group.", "crs.", "lead."],
+    "khach_hang": ["contact.", "contact_group.", "crs.", "lead.", "lead_"],
     "goi_thanh_toan": ["billing.", "tenant.", "operator.", "affiliate."],
     "he_thong": ["ops.", "aiva.", "dashboard.", "kpi.", "gift_program.", "cluster."],
 }

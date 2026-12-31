@@ -5,12 +5,12 @@
 "use strict";
 
 Object.assign(L, {
-  lead_status: { pending: "Chờ chuyển", sent: "Đã chuyển", failed: "Lỗi khi chuyển", held: "Giữ lại" },
+  lead_status: { pending: "Chờ chuyển", sent: "Đã chuyển", failed: "Lỗi khi chuyển", held: "Giữ lại", saved: "Đã lưu" },
   lead_action: { created: "Tạo khách mới", updated: "Thêm ghi chú (khách cũ)" },
   design_kind: { card: "Thiệp", poem: "Ảnh kèm thơ", illustration: "Ảnh minh hoạ", banner: "Banner" },
   media_status: { pending: "Đang chuẩn bị", sent: "Đã gửi khách", failed: "Lỗi", blocked: "Bị chặn", over_limit: "Hết hạn mức ngày", dropped: "Không gửi" },
 });
-const LEAD_CHIP = { sent: "ok", failed: "danger", held: "warn", pending: "info" };
+const LEAD_CHIP = { sent: "ok", failed: "danger", held: "warn", pending: "info", saved: "info" };
 // Why a lead did not reach the customer-management software, in words the owner understands.
 function leadReason(err) {
   if (!err) return "";
@@ -31,15 +31,19 @@ async function apiBlobUrl(path, retried = false) {
 }
 
 // --- Khách để lại số (leads) ----------------------------------------------------------
-const LEAD_TABS = [["all", "Tất cả"], ["call_now", "📞 Gọi ngay"], ["sent", "Đã chuyển"], ["pending", "Chờ chuyển"], ["failed", "Lỗi"], ["held", "Giữ lại"]];
+const LEAD_TABS = [["all", "Tất cả"], ["call_now", "📞 Gọi ngay"], ["saved", "Đã lưu"], ["sent", "Đã chuyển"], ["pending", "Chờ chuyển"], ["failed", "Lỗi"], ["held", "Giữ lại"]];
 let leadQuery = "";
+let leadCrsOn = false; // a CRS is connected for this tenant (set by the list page)
 async function viewLeads(tabParam) {
   const tab = LEAD_TABS.some(([k]) => k === tabParam) ? tabParam : "all";
   current = { live: () => viewLeads(tab) };
   await page("Khách để lại số", async () => {
     const counts = await api("/api/leads/counts/");
+    leadCrsOn = !!counts.crs_connected;
+    // Without a CRS the push tabs only show when there is something in them.
+    const shown = LEAD_TABS.filter(([k]) => k === "all" || k === "call_now" || leadCrsOn || counts[k]);
     const tabs = h("div", { class: "tabs", role: "group", "aria-label": "Lọc khách" },
-      LEAD_TABS.map(([k, t]) => {
+      shown.map(([k, t]) => {
         const n = counts[k] || 0;
         return h("button", { type: "button", class: "btn small" + (k === "failed" && n ? " has-count" : ""), "aria-pressed": String(k === tab),
           onclick: () => { location.hash = "#/leads" + (k === "all" ? "" : "?tab=" + k); }, text: `${t} (${fmtNum(n)})` });
@@ -51,9 +55,19 @@ async function viewLeads(tabParam) {
       row: leadRow,
       emptyText: (q) => (q ? "Không tìm thấy khách nào khớp." : counts.all ? "Không có khách nào ở mục này." : "Chưa có khách nào để lại số điện thoại. Khi khách nhắn số điện thoại cho trợ lý, khách sẽ hiện ở đây."),
     });
+    const actions = can("admin") ? h("div", { class: "row wrap" },
+      h("a", { class: "btn small", href: "#/settings/leads", text: "Cài đặt chuyển khách (email, CRS, API)" }),
+      h("button", { type: "button", class: "btn small ghost", text: "Tìm số trong tin cũ", onclick: async (ev) => {
+        ev.target.disabled = true;
+        try {
+          const r = await api("/api/leads/backfill/", { method: "POST" });
+          toast(r.added ? "Đã thêm " + r.added + " khách từ tin nhắn cũ." : "Không có số nào mới trong 90 ngày qua.");
+          refreshPage();
+        } catch (e) { toast(e.message, "error"); ev.target.disabled = false; }
+      } })) : null;
     return h("div", { class: "stack" },
-      h("p", { class: "muted small", text: "Khách nhắn số điện thoại cho trợ lý được lưu ở đây" + (counts.crs_enabled ? " và chuyển sang phần mềm quản lý khách của bạn" : "") + ". Bấm vào khách để xem chi tiết và gọi." }),
-      tabs, list);
+      h("p", { class: "muted small", text: "Khách nhắn số điện thoại cho trợ lý được lưu ở đây" + (leadCrsOn ? " và chuyển sang phần mềm quản lý khách của bạn" : "") + ". Bấm vào khách để xem chi tiết và gọi." }),
+      actions, tabs, list);
   });
 }
 
@@ -83,7 +97,7 @@ function leadRow(lead) {
 function leadDetail(lead) {
   const kv = [["Công ty", lead.company], ["Vai trò", lead.role], ["Lĩnh vực", lead.field], ["Quy mô", lead.scale],
     ["Vấn đề", lead.problem], ["Tóm tắt", lead.summary], ["Nguồn", lead.source],
-    ["Phần mềm quản lý khách", lead.status === "sent" ? label("lead_action", lead.action) + (lead.crs_lead_id ? " · mã " + lead.crs_lead_id : "") : leadReason(lead.last_error) || label("lead_status", lead.status)],
+    ["Phần mềm quản lý khách", lead.status === "saved" ? "" : lead.status === "sent" ? label("lead_action", lead.action) + (lead.crs_lead_id ? " · mã " + lead.crs_lead_id : "") : leadReason(lead.last_error) || label("lead_status", lead.status)],
     ["Báo chủ", lead.notify_status]].filter(([, v]) => v);
   const actions = h("div", { class: "row wrap" },
     h("a", { class: "btn small primary", href: telHref(lead.phone), text: "Gọi " + lead.phone }),
@@ -91,7 +105,7 @@ function leadDetail(lead) {
     h("button", { type: "button", class: "btn small ghost", text: "Chép số", onclick: async () => {
       try { await navigator.clipboard.writeText(lead.phone); toast("Đã chép " + lead.phone); } catch (e) { toast("Không chép được, hãy chọn số và chép tay.", "error"); }
     } }),
-    can("admin") && (lead.status === "failed" || lead.status === "held")
+    can("admin") && (lead.status === "failed" || lead.status === "held" || (lead.status === "saved" && leadCrsOn))
       ? h("button", { type: "button", class: "btn small", text: "Chuyển lại", onclick: async (ev) => {
         ev.target.disabled = true;
         try { await api(`/api/leads/${lead.id}/retry/`, { method: "POST" }); toast("Đã đưa vào hàng chờ chuyển."); refreshPage(); }
