@@ -144,7 +144,11 @@ class AnthropicProvider(LLMProvider):
         effort: str | None = None,
         thinking: str | None = None,
     ) -> LLMResult:
-        model_id = model or self.default_model
+        model_id = self.model_for(model)
+        if self.pinned_model:
+            # effort/thinking are tuned to the platform's models; an older or different model
+            # picked by the tenant may refuse them. "Kiểm tra kết nối" does not send them either.
+            effort = thinking = None
         params: dict[str, Any] = {
             "model": model_id,
             "max_tokens": max_tokens,

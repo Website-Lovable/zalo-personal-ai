@@ -77,6 +77,15 @@ class LLMError(Exception):
 
 class LLMProvider(ABC):
     name: str = ""
+    default_model: str = ""
+    # True on a tenant's own key with its own model: callers name the platform's Claude models
+    # (routing, format fix), which such a key must not be asked for.
+    pinned_model: bool = False
+
+    def model_for(self, requested: str | None) -> str:
+        if self.pinned_model:
+            return self.default_model
+        return requested or self.default_model
 
     @abstractmethod
     def generate(

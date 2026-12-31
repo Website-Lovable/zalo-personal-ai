@@ -3301,3 +3301,4 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
 | VH-3 | Liên hệ chưa ai đặt riêng ở mức "Theo chế độ kênh": kênh "Tự trả lời" thì AI tự gửi, kênh "Soạn nháp" thì chờ duyệt. Người đã đặt "Cần duyệt" hoặc "Không trả lời", quyền của nhóm liên hệ, quy tắc trả lời và nội dung nhạy cảm vẫn được ưu tiên như cũ | code `apps/permissions/checker.py::check_before_llm` (test_channel_mode_permission.py) |
+| VH-4 | Khóa AI riêng của khách được gọi đúng model của khách (OpenAI, cổng tương thích: luôn vậy; Claude: khi khách ghi tên model, để trống thì theo phân luồng của nền tảng). Khóa lỗi thì khóa chung trả lời, nhật ký máy chủ ghi loại lỗi | code `apps/ai_engine/llm` (test_llm_byok.py) |
