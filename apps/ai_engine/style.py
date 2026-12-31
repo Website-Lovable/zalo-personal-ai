@@ -131,13 +131,21 @@ def polish(reply: str, result_text: str, request: str, provider, tenant) -> tupl
         "tin, không markdown, không gạch đầu dòng, không dấu gạch dài. Giữ nguyên ý chính, "
         "xưng hô, tên riêng và mọi con số; không thêm thông tin mới."
     )
+    # A short rewrite is simple work: fast model, thinking off (cost plan 13/12/2026) — but
+    # that's a platform (Claude) cost tier, meaningless to a tenant's own BYOK provider (its
+    # one configured model_name, not a Claude name, would be overridden and always fail;
+    # 28/12/2026 bug found after deploy, see zalo-byok-llm-design).
+    fast_model = (
+        settings.LLM_MODEL_FAST
+        if getattr(provider, "key_source", "platform") == "platform"
+        else None
+    )
     try:
         fixed = provider.generate(
             [LLMMessage("user", ask)],
             system="Bạn biên tập tin nhắn Zalo tiếng Việt cho ngắn gọn, tự nhiên.",
             max_tokens=800,
-            # A short rewrite is simple work: fast model, thinking off (cost plan 13/12/2026).
-            model=settings.LLM_MODEL_FAST,
+            model=fast_model,
             json_schema=_FIX_SCHEMA,
             effort=settings.LLM_EFFORT_FAST,
             thinking="disabled" if settings.LLM_FAST_REPLY_THINKING_OFF else None,

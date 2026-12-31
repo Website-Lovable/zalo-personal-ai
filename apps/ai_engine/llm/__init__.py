@@ -118,7 +118,14 @@ def generate_with_fallback(kind: str, tenant, messages, **kwargs) -> tuple[LLMRe
         if config is not None:
             try:
                 provider = build_tenant_provider(config)
-                return provider.generate(messages, **kwargs), "tenant"
+                # `kwargs["model"]` is the PLATFORM's routing choice (a Claude model name,
+                # Haiku vs Sonnet) — meaningless to a tenant's own provider, which already has
+                # its own configured model baked in; forwarding it would send a Claude model
+                # name to OpenAI/a compatible gateway and always fail (28/12/2026 bug found
+                # after deploy — OpenAI key never actually worked, silently fell back every
+                # time, see zalo-byok-llm-design).
+                tenant_kwargs = {k: v for k, v in kwargs.items() if k != "model"}
+                return provider.generate(messages, **tenant_kwargs), "tenant"
             except LLMError:
                 pass  # falls back to the platform key below
     return _platform_provider(kind).generate(messages, **kwargs), "platform"

@@ -238,6 +238,41 @@ def test_generate_with_fallback_uses_tenant_key_when_it_works(tenant_a, settings
     assert result.text == "Dạ vâng ạ."
 
 
+def test_generate_with_fallback_does_not_forward_platform_model_to_tenant_provider(
+    tenant_a, settings
+):
+    """Lỗi 31/12/2026: ``route.model`` là tên model Claude (Haiku/Sonnet) do platform routing
+    chọn, không liên quan gì tới model của khách — gửi nhầm sang OpenAI khiến mọi lượt dùng
+    khóa riêng OpenAI luôn lỗi model_not_found rồi âm thầm rơi về khóa chung (phát hiện sau
+    khi deploy PR #127/#128, xem bộ nhớ dự án zalo-byok-llm-design)."""
+    settings.LLM_PROVIDER = "mock"
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a, provider=TenantLLMConfig.Provider.OPENAI, enabled=True, api_key="sk-x"
+    )
+    seen: dict = {}
+
+    def handler(kwargs):
+        seen.update(kwargs)
+        return _Response("Dạ vâng ạ.")
+
+    provider = _provider_with(handler)
+    import apps.ai_engine.llm as llm_module
+
+    original = llm_module.build_tenant_provider
+    llm_module.build_tenant_provider = lambda config: provider
+    try:
+        result, key_source = llm_module.generate_with_fallback(
+            "main", tenant_a, [LLMMessage("user", "chào")], model="claude-sonnet-5-5"
+        )
+    finally:
+        llm_module.build_tenant_provider = original
+    assert key_source == "tenant"
+    assert result.text == "Dạ vâng ạ."
+    # OpenAIProvider was built with default_model="gpt-5.1" (_provider_with) — this must be
+    # what gets sent, never the Claude name the platform's routing passed in.
+    assert seen["model"] == "gpt-5.1"
+
+
 def test_generate_with_fallback_falls_back_on_call_time_error(tenant_a, settings):
     """Khóa khách build được nhưng gọi thật thì lỗi (sai khóa/hết tiền) -> rơi về khóa chung,
     lượt đó vẫn tính vào trần của khách (key_source="platform", quyết định anh Sơn #3)."""
@@ -444,3 +479,26 @@ def test_pipeline_reply_falls_back_to_platform_key_source_on_call_time_error(
     assert result.provider == "mock"  # trả lời được bằng khóa chung, không vỡ cả lượt
     row = LLMUsage.objects.filter(tenant=tenant, purpose="reply").latest("id")
     assert row.key_source == "platform"
+
+
+# --- style.polish: cùng lỗi tên model, nhưng ở lượt chỉnh định dạng (31/12/2026) -------------
+
+
+def test_style_polish_does_not_forward_platform_fast_model_to_tenant_provider(tenant_a, settings):
+    from apps.ai_engine import style
+
+    provider = MockProvider(model="mock-main", canned_json={"reply": "Anh khỏe không ạ?"})
+    provider.key_source = "tenant"
+    reply = "Anh khỏe không? Dạo này sao?"  # 2 câu hỏi -> có lỗi định dạng, kích hoạt chỉnh sửa
+    style.polish(reply, reply, "", provider, tenant_a)
+    assert provider.calls[-1]["model"] is None
+
+
+def test_style_polish_forwards_platform_fast_model_for_platform_provider(tenant_a, settings):
+    from apps.ai_engine import style
+
+    provider = MockProvider(model="mock-main", canned_json={"reply": "Anh khỏe không ạ?"})
+    provider.key_source = "platform"
+    reply = "Anh khỏe không? Dạo này sao?"
+    style.polish(reply, reply, "", provider, tenant_a)
+    assert provider.calls[-1]["model"] == settings.LLM_MODEL_FAST
