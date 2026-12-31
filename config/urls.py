@@ -60,6 +60,14 @@ from apps.integrations.aiva.views import (
     LiveStatusView,
     OutboxViewSet,
 )
+from apps.integrations.crs.api import (
+    ExternalLeadDetailView,
+    ExternalLeadListView,
+    LeadApiKeyDetailView,
+    LeadApiKeyListView,
+    LeadDeliveryTestView,
+    LeadDeliveryView,
+)
 from apps.knowledge.views import (
     KnowledgeDocViewSet,
     KnowledgeSourceViewSet,
@@ -189,6 +197,13 @@ urlpatterns = [
         LiveActionView.as_view(),
         name="aiva-live-action",
     ),
+    # "Khách để lại số": where new leads go, API keys, and the read API for customers' tools
+    path("api/lead-delivery/", LeadDeliveryView.as_view(), name="lead-delivery"),
+    path("api/lead-delivery/test/", LeadDeliveryTestView.as_view(), name="lead-delivery-test"),
+    path("api/lead-api-keys/", LeadApiKeyListView.as_view(), name="lead-api-keys"),
+    path("api/lead-api-keys/<int:pk>/", LeadApiKeyDetailView.as_view(), name="lead-api-key"),
+    path("api/v1/leads/", ExternalLeadListView.as_view(), name="external-leads"),
+    path("api/v1/leads/<int:pk>/", ExternalLeadDetailView.as_view(), name="external-lead"),
     path("api/", include("apps.accounts.urls")),
     path("api/", include(router.urls)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

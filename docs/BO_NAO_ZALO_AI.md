@@ -3301,3 +3301,10 @@ Mỗi dòng: mục V5.0, nơi thực thi, câu khoá có nguyên văn trong prom
 | Mã | Quy tắc mới | Nơi thực thi |
 |---|---|---|
 | VH-3 | Liên hệ chưa ai đặt riêng ở mức "Theo chế độ kênh": kênh "Tự trả lời" thì AI tự gửi, kênh "Soạn nháp" thì chờ duyệt. Người đã đặt "Cần duyệt" hoặc "Không trả lời", quyền của nhóm liên hệ, quy tắc trả lời và nội dung nhạy cảm vẫn được ưu tiên như cũ | code `apps/permissions/checker.py::check_before_llm` (test_channel_mode_permission.py) |
+
+## Bổ sung: khách để lại số luôn được ghi nhận (31/12/2026)
+
+| Mã | Quy tắc mới | Nơi thực thi |
+|---|---|---|
+| LEAD-1 | Mọi số điện thoại khách tự gõ trong chat riêng đều vào mục "Khách để lại số", kể cả khi chưa nối CRS hay AI đang tắt. Số do người nhà, bạn bè, đồng nghiệp gõ thì không tính là khách | code `apps/integrations/crs/services.py::capture_typed_phone` + `signals.py` (test_delivery.py) |
+| LEAD-2 | Trợ lý tư vấn chỉ được nói "đã chuyển" khi lead thật sự tới được người: đã bật email báo khách mới hoặc đã nối CRS. Chỉ lưu trong danh sách thì chưa tính là đã chuyển | code `services.delivery_on`, `lead_reaches_owner`, `recently_captured`; prompt `_crs_on` (test_delivery.py) |

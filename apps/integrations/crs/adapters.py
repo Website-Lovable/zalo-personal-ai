@@ -23,6 +23,8 @@ import httpx
 from django.conf import settings
 from django.utils import timezone
 
+from apps.ai_engine.knowledge import FetchError, check_public
+
 from .models import CRSLead, CRSSettings
 
 SIGNATURE_HEADER = "X-ZaloAI-Signature"
@@ -75,6 +77,16 @@ def payload(lead: CRSLead) -> dict:
 def external_id(lead: CRSLead) -> str:
     """One id per push: resending the same push is ignored by the CRS, a new push is not."""
     return f"zalo-ai-lead-{lead.pk}"
+
+
+def check_webhook_url(url: str) -> None:
+    """A customer types this address: it must be a public one (no calls into our network)."""
+    if getattr(settings, "CRS_WEBHOOK_ALLOW_PRIVATE", False):
+        return
+    try:
+        check_public(url)
+    except FetchError as exc:
+        raise CRSError(f"webhook_url: {exc}", retry=False) from exc
 
 
 class CRSAdapter:
@@ -149,6 +161,7 @@ class WebhookAdapter(CRSAdapter):
     def _send(self, event: str, data: dict) -> dict:
         if not self.config.webhook_url:
             raise CRSError("webhook_url is empty", retry=False)
+        check_webhook_url(self.config.webhook_url)
         body = json.dumps({"event": event, "lead": data}, ensure_ascii=False).encode()
         headers = {"Content-Type": "application/json; charset=utf-8"}
         if self.config.webhook_secret:

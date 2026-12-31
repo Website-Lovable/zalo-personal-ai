@@ -29,6 +29,7 @@ const ROUTES = [
   [/^#\/settings$/, viewSettings],
   [/^#\/settings\/ai(?:\?tab=(\w+))?$/, viewSettingsAI],
   [/^#\/settings\/rules$/, viewSettingsRules],
+  [/^#\/settings\/leads$/, viewLeadDelivery],
   [/^#\/settings\/aiva$/, viewSettingsAIVA],
   [/^#\/settings\/account$/, viewSettingsAccount],
   [/^#\/plan$/, viewPlan],

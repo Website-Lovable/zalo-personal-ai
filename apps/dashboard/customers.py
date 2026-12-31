@@ -94,7 +94,7 @@ class LeadViewSet(TenantReadOnlyViewSet):
     queryset = CRSLead.objects.select_related("contact", "channel")
     serializer_class = LeadSerializer
     read_role = "staff"  # phone numbers: not for read-only viewers
-    action_roles = {"retry": "admin"}
+    action_roles = {"retry": "admin", "backfill": "admin"}
     filterset_fields = ["status", "call_now", "action", "data_origin"]
     search_fields = ["phone", "full_name", "company", "need_group", "problem", "summary"]
 
@@ -111,9 +111,24 @@ class LeadViewSet(TenantReadOnlyViewSet):
         # Đợt A: with no customer-management software connected, the UI hides the tabs that
         # only talk about pushing leads there.
         from apps.integrations.crs import services
+        from apps.integrations.crs.models import CRSSettings
 
-        data["crs_enabled"] = services.enabled()
+        tenant = get_request_tenant(request)
+        config = CRSSettings.objects.for_tenant(tenant).first()
+        data["crs_enabled"] = services.enabled()  # the platform switch
+        data["crs_connected"] = services.push_on(tenant, config, counting=False)
+        data["email_enabled"] = config is not None and config.notify_email
         return Response(data)
+
+    @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["post"])
+    def backfill(self, request):
+        """List numbers typed in earlier chats. Nothing is sent anywhere."""
+        from apps.integrations.crs import services
+
+        added = services.backfill_leads(get_request_tenant(request))
+        log_action("crs.leads_backfilled", request=request, changes={"added": added})
+        return Response({"added": added})
 
     @extend_schema(request=None, responses=LeadSerializer)
     @action(detail=True, methods=["post"])
@@ -122,8 +137,13 @@ class LeadViewSet(TenantReadOnlyViewSet):
         from apps.integrations.crs import services
 
         lead = self.get_object()
-        if lead.status not in (CRSLead.Status.FAILED, CRSLead.Status.HELD):
-            raise ValidationError({"status": "Chỉ gửi lại lead bị lỗi hoặc đang giữ lại."})
+        if lead.status == CRSLead.Status.SENT or lead.status == CRSLead.Status.PENDING:
+            raise ValidationError({"status": "Lead này đã hoặc đang được chuyển."})
+        from apps.integrations.crs.models import CRSSettings
+
+        config = CRSSettings.objects.for_tenant(lead.tenant).first()
+        if lead.status == CRSLead.Status.SAVED and not services.push_on(lead.tenant, config):
+            raise ValidationError({"status": "Chưa nối phần mềm quản lý khách."})
         lead.status, lead.attempts, lead.last_error = CRSLead.Status.PENDING, 0, ""
         lead.save(update_fields=["status", "attempts", "last_error", "updated_at"])
         log_action("crs.lead_retry", obj=lead, request=request, changes={"lead_id": lead.pk})

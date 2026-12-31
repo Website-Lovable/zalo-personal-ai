@@ -5,7 +5,9 @@ from common.models import TenantScopedModel
 
 
 class CRSSettings(TenantScopedModel):
-    """Per-tenant CRS connection. Nothing leaves the app until ``enabled`` is on."""
+    """Per-tenant delivery of new leads: push to a CRS (``enabled``) and e-mail
+    (``notify_email``). A lead is always recorded in the app; nothing leaves it until one of
+    the two is on."""
 
     class Adapter(models.TextChoices):
         MOCK = "mock", "Giả lập (chạy thử, không gửi đi đâu)"
@@ -30,6 +32,8 @@ class CRSSettings(TenantScopedModel):
     )
     notify_zalo_user_id = models.CharField(max_length=100, blank=True)
     notify_email = models.BooleanField(default=True)
+    # Comma-separated; empty = the e-mail of every active owner of the tenant.
+    email_recipients = models.CharField(max_length=500, blank=True)
 
     class Meta:
         verbose_name = "Cấu hình CRS"
@@ -48,6 +52,7 @@ class CRSLead(TenantScopedModel):
         SENT = "sent", "Đã gửi"
         FAILED = "failed", "Lỗi"
         HELD = "held", "Giữ lại"
+        SAVED = "saved", "Đã lưu"  # recorded here, no CRS connected
 
     class Action(models.TextChoices):
         CREATED = "created", "Tạo mới"
@@ -112,3 +117,22 @@ class CRSLead(TenantScopedModel):
 
     def __str__(self):
         return f"{self.phone} {self.full_name} ({self.get_status_display()})"
+
+
+class LeadApiKey(TenantScopedModel):
+    """Read-only key for the customer's own tools (AI assistant, n8n, Make...) to fetch
+    this tenant's leads at ``/api/v1/leads/``. Only the SHA-256 of the key is stored."""
+
+    name = models.CharField(max_length=100)
+    prefix = models.CharField(max_length=12)  # shown in the list to tell keys apart
+    key_hash = models.CharField(max_length=64, unique=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        verbose_name = "Khóa API lấy lead"
+        verbose_name_plural = "Khóa API lấy lead"
+
+    def __str__(self):
+        return f"{self.name} ({self.prefix}…)"

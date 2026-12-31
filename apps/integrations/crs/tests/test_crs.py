@@ -45,6 +45,8 @@ LEAD = {
 def _on(settings):
     settings.CRS_INTEGRATION_ENABLED = True
     settings.CELERY_TASK_ALWAYS_EAGER = True
+    # The fake CRS addresses here do not resolve; the address check has its own test.
+    settings.CRS_WEBHOOK_ALLOW_PRIVATE = True
 
 
 @pytest.fixture
@@ -212,7 +214,10 @@ def test_off_by_default(process, llm, config, conversation, settings, flag):
     message = _say(conversation, "Tư vấn giúp em, 0912345678")
     llm(lead=LEAD)
     assert process(message).outcome == "sent"
-    assert not CRSLead.objects.exists()
+    # Nothing goes to a CRS, but the number is still listed in the app (anh Sơn, 31/12/2026).
+    lead = CRSLead.objects.get()
+    assert lead.status == "saved" and lead.attempts == 0 and lead.sent_at is None
+    assert lead.notify_status.startswith("zalo:off")
 
 
 def test_capture_failure_never_breaks_the_reply(process, llm, config, conversation, monkeypatch):
