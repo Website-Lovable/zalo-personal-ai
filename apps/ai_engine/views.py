@@ -17,6 +17,7 @@ from common.tenancy import get_request_tenant
 from . import control, explain, pipeline, skills
 from .llm import LLMError, build_provider
 from .models import AIControl, AIReplyLog, CommunicationStyle, OwnerProfile, TenantLLMConfig
+from .prompt import REPLY_SCHEMA
 from .serializers import (
     AIControlSerializer,
     AIReplyLogSerializer,
@@ -362,9 +363,12 @@ class TestLLMConnectionView(APIView):
                 base_url=data.get("base_url", ""),
                 model_name=data.get("model_name", ""),
             )
+            # Same JSON schema as a real reply: an endpoint that cannot do structured output
+            # must fail here, not silently fall back to the platform key later.
             provider.generate(
                 [LLMMessage(role="user", content="Chào, đây là tin thử kết nối.")],
-                max_tokens=16,
+                max_tokens=256,
+                json_schema=REPLY_SCHEMA,
             )
         except LLMError as exc:
             self._log(request, data, ok=False, kind=exc.kind)

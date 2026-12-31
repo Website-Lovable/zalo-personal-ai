@@ -444,3 +444,135 @@ def test_pipeline_reply_falls_back_to_platform_key_source_on_call_time_error(
     assert result.provider == "mock"  # trả lời được bằng khóa chung, không vỡ cả lượt
     row = LLMUsage.objects.filter(tenant=tenant, purpose="reply").latest("id")
     assert row.key_source == "platform"
+
+
+# --- Model của khóa riêng: không gửi tên model Claude của nền tảng cho khóa khách --------------
+
+
+def _capture_openai(monkeypatch) -> list[dict]:
+    """Fake the SDK client only, so the real ``build_tenant_provider`` runs."""
+    seen: list[dict] = []
+
+    def handler(kwargs):
+        seen.append(kwargs)
+        return _Response('{"reply": "Da vang a."}')
+
+    monkeypatch.setattr(openai, "OpenAI", lambda **kwargs: _FakeClient(handler))
+    return seen
+
+
+@pytest.mark.parametrize(
+    "provider,model_name,base_url,expected",
+    [
+        ("openai", "", "", "gpt-5.1"),
+        ("openai", "gpt-5-mini", "", "gpt-5-mini"),
+        ("openai_compatible", "qwen-3", "https://llm.example.com/v1", "qwen-3"),
+    ],
+)
+def test_tenant_openai_key_is_asked_for_its_own_model(
+    conversation, settings, monkeypatch, provider, model_name, base_url, expected
+):
+    """Lỗi 31/12/2026: tên model Claude của nền tảng bị gửi sang khóa OpenAI của khách."""
+    from apps.ai_engine import pipeline, routing
+    from apps.ai_engine.models import LLMUsage
+
+    settings.LLM_PROVIDER = "mock"
+    tenant = conversation.tenant
+    TenantLLMConfig.objects.create(
+        tenant=tenant,
+        provider=provider,
+        enabled=True,
+        api_key="sk-x",
+        model_name=model_name,
+        base_url=base_url,
+    )
+    seen = _capture_openai(monkeypatch)
+    prompt = type("P", (), {"messages": [LLMMessage("user", "chao")], "stable": ""})()
+
+    for route in (routing.main_route("default"), routing.fast_route()):
+        pipeline._reply(conversation, prompt, "", "reply", route)
+    # A caller outside the reply path that names a platform model (style.polish does).
+    get_llm_provider("main", tenant=tenant).generate(
+        [LLMMessage("user", "chao")], model=settings.LLM_MODEL_FAST
+    )
+
+    assert [call["model"] for call in seen] == [expected] * 3
+    assert LLMUsage.objects.filter(tenant=tenant, key_source="tenant").count() == 2
+
+
+class _FakeMessages:
+    def __init__(self, seen):
+        self._seen = seen
+
+    def create(self, **kwargs):
+        self._seen.append(kwargs)
+        usage = type("U", (), {"input_tokens": 1, "output_tokens": 1})()
+        return type(
+            "R",
+            (),
+            {"content": [], "usage": usage, "model": kwargs["model"], "stop_reason": "end_turn"},
+        )()
+
+
+@pytest.mark.parametrize(
+    "model_name,expected,keeps_hints",
+    [("", "claude-haiku-5-5", True), ("claude-opus-4-8", "claude-opus-4-8", False)],
+)
+def test_tenant_anthropic_key_model_choice(
+    tenant_a, monkeypatch, model_name, expected, keeps_hints
+):
+    """Để trống model: theo phân luồng của nền tảng. Có ghi model: dùng đúng model đó."""
+    import anthropic
+
+    seen: list[dict] = []
+    client = type("C", (), {})()
+    client.messages = _FakeMessages(seen)
+    client.beta = type("B", (), {"messages": _FakeMessages(seen)})()
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kwargs: client)
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a,
+        provider=TenantLLMConfig.Provider.ANTHROPIC,
+        enabled=True,
+        api_key="sk-ant-x",
+        model_name=model_name,
+    )
+
+    get_llm_provider("main", tenant=tenant_a).generate(
+        [LLMMessage("user", "chao")], model="claude-haiku-5-5", effort="low", thinking="disabled"
+    )
+
+    assert seen[0]["model"] == expected
+    assert ("thinking" in seen[0]) is keeps_hints
+    assert ("output_config" in seen[0]) is keeps_hints
+
+
+def test_fallback_is_logged_without_the_key(tenant_a, settings, monkeypatch, caplog):
+    from apps.ai_engine.llm import generate_with_fallback
+
+    settings.LLM_PROVIDER = "mock"
+    TenantLLMConfig.objects.create(
+        tenant=tenant_a, provider="openai", enabled=True, api_key="sk-secret-value"
+    )
+
+    def handler(kwargs):
+        raise _status_error(404, "model not found for sk-secret-value")
+
+    monkeypatch.setattr(openai, "OpenAI", lambda **kwargs: _FakeClient(handler))
+
+    _, key_source = generate_with_fallback("main", tenant_a, [LLMMessage("user", "chao")])
+
+    assert key_source == "platform"
+    assert "(model)" in caplog.text
+    assert "sk-secret-value" not in caplog.text
+
+
+def test_test_connection_sends_the_reply_schema(client_a, monkeypatch):
+    from apps.ai_engine.prompt import REPLY_SCHEMA
+
+    seen = _capture_openai(monkeypatch)
+    response = client_a.post(
+        "/api/ai/llm-config/test/", {"provider": "openai", "api_key": "sk-x"}, format="json"
+    )
+
+    assert response.json()["ok"] is True
+    assert seen[0]["response_format"]["json_schema"]["schema"] == REPLY_SCHEMA

@@ -112,7 +112,7 @@ class OpenAIProvider(LLMProvider):
         effort: str | None = None,
         thinking: str | None = None,
     ) -> LLMResult:
-        model_id = model or self.default_model
+        model_id = self.model_for(model)
         chat: list[dict] = []
         system_text = "\n\n".join(s for s in (cacheable_system, system) if s)
         if system_text:

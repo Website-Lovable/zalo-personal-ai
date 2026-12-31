@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
+
 from django.conf import settings
 
 from .base import LLMError, LLMImage, LLMMessage, LLMProvider, LLMResult, LLMUsageInfo
 from .mock_provider import MockProvider
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "LLMError",
@@ -68,10 +72,20 @@ def build_provider(
 
 
 def build_tenant_provider(config) -> LLMProvider:
-    """Build a provider from one saved ``TenantLLMConfig`` row."""
-    return build_provider(
+    """Build a provider from one saved ``TenantLLMConfig`` row.
+
+    A non-Anthropic key is always asked for its own model. An Anthropic key is too once the
+    tenant names one; with none named it follows the platform's model routing.
+    """
+    from apps.ai_engine.models import TenantLLMConfig
+
+    provider = build_provider(
         config.provider, config.api_key, base_url=config.base_url, model_name=config.model_name
     )
+    provider.pinned_model = config.provider != TenantLLMConfig.Provider.ANTHROPIC or bool(
+        config.model_name
+    )
+    return provider
 
 
 def get_llm_provider(kind: str = "main", tenant=None) -> LLMProvider:
@@ -119,8 +133,13 @@ def generate_with_fallback(kind: str, tenant, messages, **kwargs) -> tuple[LLMRe
             try:
                 provider = build_tenant_provider(config)
                 return provider.generate(messages, **kwargs), "tenant"
-            except LLMError:
-                pass  # falls back to the platform key below
+            except LLMError as exc:
+                # Kind only: a provider's error text can carry part of the key.
+                logger.warning(
+                    "Khóa AI riêng của tenant %s lỗi (%s), dùng khóa chung",
+                    config.tenant_id,
+                    exc.kind,
+                )
     return _platform_provider(kind).generate(messages, **kwargs), "platform"
 
 
